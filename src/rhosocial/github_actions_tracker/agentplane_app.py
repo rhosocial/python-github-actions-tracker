@@ -31,6 +31,7 @@ from rhosocial.agentplane import (
     FieldSpec,
     LoggingConfig,
     McpBinding,
+    NotFound,
     Principal,
     RestBinding,
     SchemaState,
@@ -53,6 +54,7 @@ from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.mcp.tools.trigger import TriggerReporter
 from .adapters.rest.routes.runs import run_response
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
+from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .agentplane_scopes import (
     AGENTPLANE_TOOL_SCOPES,
     WEBHOOK_SCOPE,
@@ -705,6 +707,129 @@ def query_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- workflows REST slice -----------------------------------------------------
+
+ListWorkflowsInput = mapping_input(
+    "ListWorkflowsInput",
+    (FieldSpec("repository", "string", required=True, description="owner/repo"),),
+)
+
+GetWorkflowInput = mapping_input(
+    "GetWorkflowInput",
+    (
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("workflow_id", "integer", required=True),
+    ),
+)
+
+TriggerWorkflowRouteInput = mapping_input(
+    "TriggerWorkflowRouteInput",
+    (
+        FieldSpec("workflow_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("ref", "string", required=True),
+        FieldSpec("inputs", "object"),
+        FieldSpec("if_absent", "boolean", default=False),
+        FieldSpec("commit_sha", "string"),
+    ),
+)
+
+
+class ListWorkflows(AsyncAction):
+    """``GET /api/v1/workflows`` as an Action."""
+
+    def __init__(self, workflow: Any) -> None:
+        self._workflow = workflow
+
+    async def run(self, ctx: ActionContext) -> list[dict[str, Any]]:
+        data = ctx.input
+        workflows = await self._workflow.list_workflows(repository=data.repository)
+        return [workflow_response(wf).model_dump(mode="json") for wf in workflows]
+
+
+class GetWorkflow(AsyncAction):
+    """``GET /api/v1/workflows/{workflow_id}`` as an Action."""
+
+    def __init__(self, workflow: Any) -> None:
+        self._workflow = workflow
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            workflow = await self._workflow.get_workflow(
+                repository=data.repository, workflow=str(data.workflow_id)
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's 404, made semantic
+            raise NotFound(
+                f"workflow {data.workflow_id}",
+                details={"workflow_id": data.workflow_id, "repository": data.repository},
+            ) from exc
+        return workflow_response(workflow).model_dump(mode="json")
+
+
+class TriggerWorkflowRoute(AsyncAction):
+    """``POST /api/v1/workflows/{workflow_id}/trigger`` as an Action."""
+
+    def __init__(self, workflow: Any) -> None:
+        self._workflow = workflow
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        result = await self._workflow.trigger_workflow(
+            repository=data.repository,
+            workflow=str(data.workflow_id),
+            ref=data.ref,
+            inputs=data.inputs,
+            if_absent=data.if_absent,
+            commit_sha=data.commit_sha,
+        )
+        return trigger_response(result).model_dump(mode="json")
+
+
+def workflow_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the workflows REST group once."""
+    return (
+        ActionSpec(
+            id="workflows.list",
+            action=ListWorkflows(container.workflow),
+            track="async",
+            input=ListWorkflowsInput,
+            scopes=frozenset({"ghat.repos:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/workflows", method="GET"),
+        ),
+        ActionSpec(
+            id="workflows.get",
+            action=GetWorkflow(container.workflow),
+            track="async",
+            input=GetWorkflowInput,
+            scopes=frozenset({"ghat.repos:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/workflows/{workflow_id}", method="GET"),
+        ),
+        ActionSpec(
+            id="workflows.trigger",
+            action=TriggerWorkflowRoute(container.workflow),
+            track="async",
+            input=TriggerWorkflowRouteInput,
+            scopes=frozenset({"ghat.runs:write"}),
+            effect="external",
+            idempotent=False,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(
+                path="/api/v1/workflows/{workflow_id}/trigger",
+                method="POST",
+                status=202,
+            ),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -873,7 +998,13 @@ def build_rest_application(
         title="GitHub Actions Tracker",
         settings=None,
         container=AsyncContainer(),
-        actions=(AsyncMountedAction(spec=latest_run_spec(container), surface="rest"),),
+        actions=(
+            AsyncMountedAction(spec=latest_run_spec(container), surface="rest"),
+            *(
+                AsyncMountedAction(spec=spec, surface="rest")
+                for spec in workflow_route_specs(container)
+            ),
+        ),
         surfaces={
             "rest": arest_surface(
                 access=AccessConfig(

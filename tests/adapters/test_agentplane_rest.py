@@ -128,7 +128,9 @@ def test_surface_carries_the_access_feature() -> None:
         def verify_bearer(self, token: str) -> bool:
             return True
 
-    container = SimpleNamespace(query=object(), authorization=_Authorization())
+    container = SimpleNamespace(
+        query=object(), workflow=SimpleNamespace(), authorization=_Authorization()
+    )
     application = build_rest_application(container, scopes=SCOPES)
     surface = application.surfaces["rest"]
     assert isinstance(surface, AsyncSurface)

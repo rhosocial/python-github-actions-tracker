@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request, status
 
 from ...common.errors import NotFoundError
@@ -10,6 +12,30 @@ from ..schemas.requests import TriggerWorkflowRequest
 from ..schemas.responses import TriggerWorkflowResponse, WorkflowResponse
 
 router = APIRouter()
+
+
+def workflow_response(workflow: Any) -> WorkflowResponse:
+    """Project a facade workflow record onto the REST response model."""
+    return WorkflowResponse(
+        id=workflow.id,
+        workflow_id=workflow.workflow_id,
+        name=workflow.name,
+        path=workflow.path,
+        state=workflow.state,
+    )
+
+
+def trigger_response(result: Any) -> TriggerWorkflowResponse:
+    """Project a trigger result onto the REST response model."""
+    return TriggerWorkflowResponse(
+        run_id=result.run_id,
+        status=result.status,
+        message=result.message,
+        html_url=result.html_url,
+        conclusion=result.conclusion,
+        attempt=result.attempt,
+        dispatched=result.dispatched,
+    )
 
 
 def get_workflow_service(request: Request):
@@ -24,16 +50,7 @@ async def list_workflows(
 ) -> list[WorkflowResponse]:
     """List workflows for a repository."""
     workflows = await service.list_workflows(repository=repository)
-    return [
-        WorkflowResponse(
-            id=wf.id,
-            workflow_id=wf.workflow_id,
-            name=wf.name,
-            path=wf.path,
-            state=wf.state,
-        )
-        for wf in workflows
-    ]
+    return [workflow_response(wf) for wf in workflows]
 
 
 @router.get("/workflows/{workflow_id}", response_model=WorkflowResponse)
@@ -52,13 +69,7 @@ async def get_workflow(
         )
     except Exception as e:
         raise NotFoundError("workflow", str(workflow_id)) from e
-    return WorkflowResponse(
-        id=wf.id,
-        workflow_id=wf.workflow_id,
-        name=wf.name,
-        path=wf.path,
-        state=wf.state,
-    )
+    return workflow_response(wf)
 
 
 @router.post(
@@ -87,12 +98,4 @@ async def trigger_workflow(
         if_absent=request.if_absent,
         commit_sha=request.commit_sha,
     )
-    return TriggerWorkflowResponse(
-        run_id=result.run_id,
-        status=result.status,
-        message=result.message,
-        html_url=result.html_url,
-        conclusion=result.conclusion,
-        attempt=result.attempt,
-        dispatched=result.dispatched,
-    )
+    return trigger_response(result)
