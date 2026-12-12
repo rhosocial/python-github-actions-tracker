@@ -17,6 +17,9 @@ The tracker is async end to end, so these slices use the async track only.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 from collections.abc import AsyncIterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
@@ -67,7 +70,6 @@ from .adapters.rest.routes.runs import (
     run_response,
 )
 from .adapters.rest.routes.tokens import token_meta
-from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .agentplane_scopes import (
     AGENTPLANE_TOOL_SCOPES,
@@ -1741,6 +1743,33 @@ def build_rest_application(
 
 
 # --- webhook slice ------------------------------------------------------------
+
+
+def repository_full_name(payload: bytes) -> str:
+    """The ``owner/repo`` a delivery names, or ``""`` when unreadable.
+
+    Read only to choose which secret verifies the body; nothing else from this
+    parse is trusted.
+    """
+    try:
+        parsed = json.loads(payload)
+    except (ValueError, TypeError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    repository = parsed.get("repository")
+    if not isinstance(repository, dict):
+        return ""
+    name = repository.get("full_name")
+    return name.strip() if isinstance(name, str) else ""
+
+
+def signature_matches(payload: bytes, signature: str, secret: str) -> bool:
+    """GitHub's HMAC, compared without leaking the expected value."""
+    if not signature.startswith("sha256="):
+        return False
+    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature[7:])
 
 
 class TrackerWebhookVerifier:

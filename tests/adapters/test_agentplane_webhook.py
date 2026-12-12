@@ -288,3 +288,128 @@ def test_create_app_serves_the_agentplane_webhook_route() -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "processed"
     assert service.calls and service.calls[0]["payload"] == PAYLOAD
+
+
+# --- the rollback path and the zero-connection guarantee ----------------------
+
+
+class _CountingDatabase:
+    def __init__(self) -> None:
+        self.acquisitions = 0
+
+    def connection(self, *, timeout=None):  # noqa: ANN001
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def scope():
+            self.acquisitions += 1
+            yield None
+
+        return scope()
+
+
+class _CachedAuthorization:
+    """Snapshot-backed: the verifier must answer from memory."""
+
+    cache_enabled = True
+
+    def __init__(self, verdict: WebhookVerdict) -> None:
+        self._verdict = verdict
+
+    async def verify_webhook(self, repository: str, payload: bytes, signature: str):
+        return self._verdict
+
+
+class _LookupAuthorization:
+    """Cache disabled: the verifier falls back to the per-request lookup."""
+
+    cache_enabled = False
+
+    async def verify_webhook(self, repository: str, payload: bytes, signature: str):
+        raise AssertionError("the snapshot path must not run when the cache is off")
+
+
+class _LookupWebhook:
+    def __init__(self, secret: str | None) -> None:
+        self._secret = secret
+        self.missing: list[tuple] = []
+        self.failures: list[tuple] = []
+
+    async def resolve_secret(self, repository: str):
+        if self._secret is None:
+            return None
+        return self._secret, repository
+
+    async def record_missing_secret(
+        self, event_type, delivery_id="", repo_full_name=""
+    ):  # noqa: ANN001
+        self.missing.append((event_type, delivery_id, repo_full_name))
+
+    async def record_signature_failure(self, event_type, delivery_id):  # noqa: ANN001
+        self.failures.append((event_type, delivery_id))
+
+
+def _signed(secret: str) -> str:
+    import hashlib
+    import hmac
+
+    return "sha256=" + hmac.new(secret.encode(), PAYLOAD, hashlib.sha256).hexdigest()
+
+
+def test_the_cached_path_never_opens_a_connection() -> None:
+    database = _CountingDatabase()
+    verifier = TrackerWebhookVerifier(
+        _CachedAuthorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo")),
+        webhook=_LookupWebhook("hook-secret"),
+        database=database,
+    )
+    assert (
+        asyncio.run(verifier.verify(payload=PAYLOAD, signature="sha256=ok", headers={})) is not None
+    )
+    assert database.acquisitions == 0
+
+
+def test_with_the_cache_disabled_the_lookup_still_verifies() -> None:
+    database = _CountingDatabase()
+    verifier = TrackerWebhookVerifier(
+        _LookupAuthorization(),
+        webhook=_LookupWebhook("hook-secret"),
+        database=database,
+    )
+    principal = asyncio.run(
+        verifier.verify(payload=PAYLOAD, signature=_signed("hook-secret"), headers={})
+    )
+    assert principal is not None and principal.subject == "webhook:acme/demo"
+    assert database.acquisitions == 1
+
+
+def test_with_the_cache_disabled_a_missing_secret_is_recorded() -> None:
+    webhook = _LookupWebhook(None)
+    verifier = TrackerWebhookVerifier(_LookupAuthorization(), webhook=webhook, database=None)
+    assert (
+        asyncio.run(
+            verifier.verify(
+                payload=PAYLOAD,
+                signature="sha256=x",
+                headers={"x-github-event": "workflow_run", "x-github-delivery": "d1"},
+            )
+        )
+        is None
+    )
+    assert webhook.missing == [("workflow_run", "d1", "acme/demo")]
+
+
+def test_with_the_cache_disabled_a_bad_signature_is_recorded() -> None:
+    webhook = _LookupWebhook("hook-secret")
+    verifier = TrackerWebhookVerifier(_LookupAuthorization(), webhook=webhook, database=None)
+    assert (
+        asyncio.run(
+            verifier.verify(
+                payload=PAYLOAD,
+                signature="sha256=deadbeef",
+                headers={"x-github-event": "workflow_run", "x-github-delivery": "d2"},
+            )
+        )
+        is None
+    )
+    assert webhook.failures == [("workflow_run", "d2")]
