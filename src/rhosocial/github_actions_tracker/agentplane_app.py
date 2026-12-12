@@ -28,6 +28,7 @@ from rhosocial.agentplane import (
     AsyncApplication,
     AsyncMountedAction,
     CliBinding,
+    FieldSpec,
     LoggingConfig,
     McpBinding,
     Principal,
@@ -37,6 +38,7 @@ from rhosocial.agentplane import (
     TablePrefix,
     TracingConfig,
     ValidationError,
+    mapping_input,
 )
 from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
@@ -45,6 +47,7 @@ from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
+from .adapters.mcp.tools.query import QueryReporter
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.mcp.tools.trigger import TriggerReporter
@@ -556,6 +559,152 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- query tools --------------------------------------------------------------
+
+FindRunsInput = mapping_input(
+    "FindRunsInput",
+    (
+        FieldSpec("repository", "string", required=True, description="owner/repo"),
+        FieldSpec("commit_sha", "string", description="Only runs of this commit"),
+        FieldSpec("pull_request", "integer", description="Only runs attributed to this PR"),
+        FieldSpec("branch", "string"),
+        FieldSpec("workflow", "string", description="Workflow path, file name or id"),
+        FieldSpec("status", "string", description="Status or conclusion filter"),
+        FieldSpec("latest", "boolean", default=False),
+        FieldSpec("include_jobs", "string", default="none", description="none | failed"),
+        FieldSpec("limit", "integer", default=10),
+        FieldSpec("offset", "integer", default=0),
+    ),
+)
+
+RecentRunsInput = mapping_input(
+    "RecentRunsInput",
+    (
+        FieldSpec("repositories", "array", required=True, description="owner/repo names"),
+        FieldSpec("branch", "string"),
+        FieldSpec("workflow", "string"),
+        FieldSpec("limit", "integer", default=3, description="Runs per repository (max 10)"),
+    ),
+)
+
+GetRunInput = mapping_input(
+    "GetRunInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", description="Required only for an unseen run"),
+        FieldSpec("attempt", "integer"),
+        FieldSpec("include_jobs", "boolean", default=True),
+    ),
+)
+
+GetJobInput = mapping_input(
+    "GetJobInput",
+    (
+        FieldSpec("job_id", "integer", required=True),
+        FieldSpec("repository", "string"),
+        FieldSpec("refresh_logs", "boolean", default=False),
+    ),
+)
+
+GetJobLogInput = mapping_input(
+    "GetJobLogInput",
+    (
+        FieldSpec("job_id", "integer", required=True),
+        FieldSpec("repository", "string"),
+        FieldSpec("tail", "integer"),
+        FieldSpec("from_line", "integer"),
+        FieldSpec("to_line", "integer"),
+        FieldSpec("grep", "string"),
+        FieldSpec("context", "integer", default=2),
+        FieldSpec("step", "integer"),
+        FieldSpec("failed_steps_only", "boolean", default=False),
+        FieldSpec("whole_job", "boolean", default=False),
+        FieldSpec("ignore_case", "boolean", default=False),
+    ),
+)
+
+SearchJobLogInput = mapping_input(
+    "SearchJobLogInput",
+    (
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("job_id", "integer", required=True),
+        FieldSpec("query", "string", required=True),
+        FieldSpec("step", "integer"),
+        FieldSpec("context", "integer", default=2),
+        FieldSpec("max_matches", "integer", default=20),
+        FieldSpec("ignore_case", "boolean", default=False),
+        FieldSpec("prefer", "string", default="tail"),
+    ),
+)
+
+GetRunFailedLogsInput = mapping_input(
+    "GetRunFailedLogsInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string"),
+        FieldSpec("tail", "integer", default=60),
+    ),
+)
+
+WaitForRunInput = mapping_input(
+    "WaitForRunInput",
+    (
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("timeout_seconds", "number", default=45.0),
+        FieldSpec("poll_interval_seconds", "number", default=5.0),
+        FieldSpec("include_jobs", "boolean", default=False),
+    ),
+)
+
+#: Every query tool and its declared input, in the order the model sees them.
+_QUERY_TOOLS: tuple[tuple[str, Any], ...] = (
+    ("find_runs", FindRunsInput),
+    ("recent_runs", RecentRunsInput),
+    ("get_run", GetRunInput),
+    ("get_job", GetJobInput),
+    ("get_job_log", GetJobLogInput),
+    ("search_job_log", SearchJobLogInput),
+    ("get_run_failed_logs", GetRunFailedLogsInput),
+    ("wait_for_run", WaitForRunInput),
+)
+
+
+def _query_action(method: str, container: Any) -> AsyncAction:
+    """One Action instance per query tool: forward input fields to the reporter."""
+
+    class _Forward(AsyncAction):
+        def __init__(self, source: Any) -> None:
+            self._reporter = QueryReporter(source)
+
+        async def run(self, ctx: ActionContext) -> Any:
+            data = ctx.input
+            kwargs = {spec.name: getattr(data, spec.name) for spec in type(data)._fields}
+            return await getattr(self._reporter, method)(**kwargs)
+
+    _Forward.__name__ = "".join(part.title() for part in method.split("_")) + "Action"
+    _Forward.__qualname__ = _Forward.__name__
+    return _Forward(container)
+
+
+def query_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the eight read tools once."""
+    return tuple(
+        ActionSpec(
+            id=name,
+            action=_query_action(name, container),
+            track="async",
+            input=input_type,
+            scopes=frozenset({AGENTPLANE_TOOL_SCOPES[name]}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp=McpBinding(tool=name, read_only_hint=True),
+        )
+        for name, input_type in _QUERY_TOOLS
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -569,6 +718,7 @@ def build_application(container: Any) -> AsyncApplication:
                 AsyncMountedAction(spec=spec, surface="mcp")
                 for spec in trigger_tool_specs(container)
             ),
+            *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
         ),
         surfaces={
             "mcp": arest_surface(
