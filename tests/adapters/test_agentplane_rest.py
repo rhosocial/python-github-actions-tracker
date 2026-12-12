@@ -132,6 +132,7 @@ def test_surface_carries_the_access_feature() -> None:
         query=object(),
         workflow=SimpleNamespace(),
         token=SimpleNamespace(),
+        repository=SimpleNamespace(),
         authorization=_Authorization(),
     )
     application = build_rest_application(container, scopes=SCOPES)

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request, status
 
 from ...common.errors import DuplicateResourceError, NotFoundError
@@ -10,6 +12,19 @@ from ..schemas.requests import SubscribeRepositoryRequest
 from ..schemas.responses import RepositoryResponse
 
 router = APIRouter()
+
+
+def repository_response(repo: Any) -> RepositoryResponse:
+    """Project a facade repository record onto the REST response model."""
+    return RepositoryResponse(
+        id=repo.id,
+        full_name=repo.full_name,
+        owner=repo.owner,
+        name=repo.name,
+        is_private=repo.is_private,
+        default_branch=repo.default_branch,
+        subscribed_at=repo.created_at,
+    )
 
 
 def get_repository_service(request: Request):
@@ -22,7 +37,7 @@ def get_token_service(request: Request):
     return request.app.state.container.token
 
 
-async def _resolve_credential_ref(token_name: str, tokens) -> int:
+async def resolve_credential_ref(token_name: str, tokens) -> int:
     """Resolve a token alias to the database id the facade binds by.
 
     The REST API identifies tokens by name -- ``TokenMetaResponse`` never
@@ -53,18 +68,7 @@ async def list_repositories(
 ) -> list[RepositoryResponse]:
     """List subscribed repositories."""
     repos = await service.list_repositories()
-    return [
-        RepositoryResponse(
-            id=repo.id,
-            full_name=repo.full_name,
-            owner=repo.owner,
-            name=repo.name,
-            is_private=repo.is_private,
-            default_branch=repo.default_branch,
-            subscribed_at=repo.created_at,
-        )
-        for repo in repos
-    ]
+    return [repository_response(repo) for repo in repos]
 
 
 @router.post(
@@ -81,19 +85,11 @@ async def subscribe_repository(
     try:
         repo = await service.subscribe_repository(
             full_name=request.full_name,
-            token_id=await _resolve_credential_ref(request.token_name, tokens),
+            token_id=await resolve_credential_ref(request.token_name, tokens),
         )
     except ValueError as e:
         raise DuplicateResourceError("repository", request.full_name) from e
-    return RepositoryResponse(
-        id=repo.id,
-        full_name=repo.full_name,
-        owner=repo.owner,
-        name=repo.name,
-        is_private=repo.is_private,
-        default_branch=repo.default_branch,
-        subscribed_at=repo.created_at,
-    )
+    return repository_response(repo)
 
 
 @router.delete("/repositories/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)

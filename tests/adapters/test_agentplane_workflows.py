@@ -77,6 +77,7 @@ def _migrated_client(service: _WorkflowService) -> TestClient:
         workflow=service,
         query=SimpleNamespace(),
         token=SimpleNamespace(),
+        repository=SimpleNamespace(),
         authorization=_Authorization(),
     )
     app = FastAPI()

@@ -58,6 +58,7 @@ from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.mcp.tools.trigger import TriggerReporter
 from .adapters.rest.routes.jobs import job_response, logs_response
+from .adapters.rest.routes.repositories import repository_response, resolve_credential_ref
 from .adapters.rest.routes.runs import run_response
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
@@ -1163,6 +1164,114 @@ def job_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- repositories REST slice --------------------------------------------------
+
+SubscribeRepositoryInput = mapping_input(
+    "SubscribeRepositoryInput",
+    (
+        FieldSpec("full_name", "string", required=True, description="owner/repo"),
+        FieldSpec("token_name", "string", required=True, description="Credential alias"),
+    ),
+)
+
+RepositoryIdInput = mapping_input(
+    "RepositoryIdInput",
+    (FieldSpec("repo_id", "integer", required=True),),
+)
+
+
+class ListRepositories(AsyncAction):
+    """``GET /api/v1/repositories`` as an Action."""
+
+    def __init__(self, repository: Any) -> None:
+        self._repository = repository
+
+    async def run(self, ctx: ActionContext) -> list[dict[str, Any]]:
+        repos = await self._repository.list_repositories()
+        return [repository_response(repo).model_dump(mode="json") for repo in repos]
+
+
+class SubscribeRepository(AsyncAction):
+    """``POST /api/v1/repositories`` as an Action."""
+
+    def __init__(self, repository: Any, tokens: Any) -> None:
+        self._repository = repository
+        self._tokens = tokens
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            token_id = await resolve_credential_ref(data.token_name, self._tokens)
+        except Exception as exc:  # noqa: BLE001 - the adapter's 404, made semantic
+            raise NotFound(
+                f"token {data.token_name}", details={"token_name": data.token_name}
+            ) from exc
+        try:
+            repo = await self._repository.subscribe_repository(
+                full_name=data.full_name,
+                token_id=token_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's 409, made semantic
+            raise DuplicateObject(
+                f"repository {data.full_name}", details={"full_name": data.full_name}
+            ) from exc
+        return repository_response(repo).model_dump(mode="json")
+
+
+class UnsubscribeRepository(AsyncAction):
+    """``DELETE /api/v1/repositories/{repo_id}`` as an Action."""
+
+    def __init__(self, repository: Any) -> None:
+        self._repository = repository
+
+    async def run(self, ctx: ActionContext) -> None:
+        repo_id = ctx.input.repo_id
+        try:
+            await self._repository.unsubscribe_repository(repo_id=repo_id)
+        except Exception as exc:  # noqa: BLE001
+            raise NotFound(f"repository {repo_id}", details={"repo_id": repo_id}) from exc
+
+
+def repository_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the repositories REST group once."""
+    return (
+        ActionSpec(
+            id="repositories.list",
+            action=ListRepositories(container.repository),
+            track="async",
+            scopes=frozenset({"ghat.repos:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/repositories", method="GET"),
+        ),
+        ActionSpec(
+            id="repositories.subscribe",
+            action=SubscribeRepository(container.repository, container.token),
+            track="async",
+            input=SubscribeRepositoryInput,
+            scopes=frozenset({"ghat.admin:admin"}),
+            effect="write",
+            idempotent=False,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/repositories", method="POST", status=201),
+        ),
+        ActionSpec(
+            id="repositories.unsubscribe",
+            action=UnsubscribeRepository(container.repository),
+            track="async",
+            input=RepositoryIdInput,
+            scopes=frozenset({"ghat.admin:admin"}),
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/repositories/{repo_id}", method="DELETE", status=204),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -1342,6 +1451,10 @@ def build_rest_application(
                 for spec in token_route_specs(container)
             ),
             *(AsyncMountedAction(spec=spec, surface="rest") for spec in job_route_specs(container)),
+            *(
+                AsyncMountedAction(spec=spec, surface="rest")
+                for spec in repository_route_specs(container)
+            ),
         ),
         surfaces={
             "rest": arest_surface(
