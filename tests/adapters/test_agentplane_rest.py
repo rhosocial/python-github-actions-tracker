@@ -133,6 +133,7 @@ def test_surface_carries_the_access_feature() -> None:
         workflow=SimpleNamespace(),
         token=SimpleNamespace(),
         repository=SimpleNamespace(),
+        trigger=SimpleNamespace(),
         authorization=_Authorization(),
     )
     application = build_rest_application(container, scopes=SCOPES)

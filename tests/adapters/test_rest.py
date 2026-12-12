@@ -204,7 +204,7 @@ def test_latest_run_without_runs_returns_null(
 def test_the_failed_logs_projection_keeps_every_reference() -> None:
     """The grouping's repeats must survive the REST shape, not collapse to one."""
     from rhosocial.github_actions_tracker.adapters.rest.routes.runs import (
-        _run_failures_response,
+        run_failures_response,
     )
     from rhosocial.github_actions_tracker.views import (
         FailedStepRef,
@@ -241,7 +241,7 @@ def test_the_failed_logs_projection_keeps_every_reference() -> None:
         ],
     )
 
-    response = _run_failures_response(view)
+    response = run_failures_response(view)
 
     assert response.run_id == 9
     assert response.jobs_failed == 2

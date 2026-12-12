@@ -34,6 +34,7 @@ from rhosocial.agentplane import (
     LoggingConfig,
     McpBinding,
     NotFound,
+    PermissionDenied,
     Principal,
     RateLimited,
     RestBinding,
@@ -59,7 +60,12 @@ from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.mcp.tools.trigger import TriggerReporter
 from .adapters.rest.routes.jobs import job_response, logs_response
 from .adapters.rest.routes.repositories import repository_response, resolve_credential_ref
-from .adapters.rest.routes.runs import run_response
+from .adapters.rest.routes.runs import (
+    refresh_response,
+    rerun_response,
+    run_failures_response,
+    run_response,
+)
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
@@ -1272,6 +1278,270 @@ def repository_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- runs REST slice ----------------------------------------------------------
+
+ListRunsInput = mapping_input(
+    "ListRunsInput",
+    (
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("workflow", "string"),
+        FieldSpec("branch", "string"),
+        FieldSpec("status", "string"),
+        FieldSpec("per_page", "integer", default=30),
+        FieldSpec("page", "integer", default=1),
+    ),
+)
+
+RunStatusInput = mapping_input(
+    "RunStatusInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("attempt", "integer"),
+    ),
+)
+
+RunFailedLogsInput = mapping_input(
+    "RunFailedLogsInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+    ),
+)
+
+RerunRunRouteInput = mapping_input(
+    "RerunRunRouteInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("failed_only", "boolean", default=False),
+    ),
+)
+
+RefreshRunInput = mapping_input(
+    "RefreshRunInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+    ),
+)
+
+PullRequestRunsInput = mapping_input(
+    "PullRequestRunsInput",
+    (
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("number", "integer", required=True),
+    ),
+)
+
+
+def _core_error(exc: Exception) -> AgentplaneError:
+    """Reuse the tracker's own core-exception classification."""
+    from .adapters.common.errors import from_core_exception
+
+    mapped = from_core_exception(exc)
+    status = int(getattr(mapped, "status_code", 500))
+    message = str(mapped)
+    if status == 404:
+        return NotFound(message)
+    if status == 403:
+        return PermissionDenied(message)
+    if status == 401:
+        return Unauthenticated(message)
+    if status == 409:
+        return StateConflict(message)
+    if status == 429:
+        return RateLimited(message)
+    if status >= 500:
+        return ServiceUnavailable(message)
+    return ValidationError(message)
+
+
+class ListRuns(AsyncAction):
+    """``GET /api/v1/runs`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> list[dict[str, Any]]:
+        data = ctx.input
+        try:
+            runs = await self._query.list_runs(
+                repository=data.repository,
+                workflow=data.workflow,
+                branch=data.branch,
+                status=data.status,
+                per_page=data.per_page,
+                page=data.page,
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's mapping, made semantic
+            raise _core_error(exc) from exc
+        return [run_response(run).model_dump(mode="json") for run in runs]
+
+
+class GetRunStatus(AsyncAction):
+    """``GET /api/v1/runs/{run_id}`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            run = await self._query.get_run_status(
+                repository=data.repository,
+                run_id=data.run_id,
+                attempt=data.attempt,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _core_error(exc) from exc
+        return run_response(run).model_dump(mode="json")
+
+
+class GetRunFailedLogs(AsyncAction):
+    """``GET /api/v1/runs/{run_id}/failed-logs`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            view = await self._query.get_run_failed_logs(
+                repository=data.repository, run_id=data.run_id
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _core_error(exc) from exc
+        return run_failures_response(view).model_dump(mode="json")
+
+
+class RerunRunRoute(AsyncAction):
+    """``POST /api/v1/runs/{run_id}/rerun`` as an Action."""
+
+    def __init__(self, trigger: Any) -> None:
+        self._trigger = trigger
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            result = await self._trigger.rerun_workflow(
+                repository=data.repository,
+                run_id=data.run_id,
+                failed_only=data.failed_only,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _core_error(exc) from exc
+        return rerun_response(result, data.repository).model_dump(mode="json")
+
+
+class RefreshRun(AsyncAction):
+    """``POST /api/v1/runs/{run_id}/refresh`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            result = await self._query.refresh_run(
+                repository=data.repository,
+                run_id=data.run_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's 404, made semantic
+            raise NotFound(f"run {data.run_id}", details={"run_id": data.run_id}) from exc
+        return refresh_response(result).model_dump(mode="json")
+
+
+class PullRequestRuns(AsyncAction):
+    """``GET /api/v1/pull-request-runs`` as an Action."""
+
+    def __init__(self, repository: Any) -> None:
+        self._repository = repository
+
+    async def run(self, ctx: ActionContext) -> list[dict[str, Any]]:
+        data = ctx.input
+        try:
+            runs = await self._repository.pull_request_runs(
+                repository=data.repository, number=data.number
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _core_error(exc) from exc
+        return [run_response(run).model_dump(mode="json") for run in runs]
+
+
+def run_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the run REST group once (``latest-run`` has its own spec)."""
+    return (
+        ActionSpec(
+            id="runs.list",
+            action=ListRuns(container.query),
+            track="async",
+            input=ListRunsInput,
+            scopes=frozenset({"ghat.runs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/runs", method="GET"),
+        ),
+        ActionSpec(
+            id="runs.get",
+            action=GetRunStatus(container.query),
+            track="async",
+            input=RunStatusInput,
+            scopes=frozenset({"ghat.runs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/runs/{run_id}", method="GET"),
+        ),
+        ActionSpec(
+            id="runs.failed_logs",
+            action=GetRunFailedLogs(container.query),
+            track="async",
+            input=RunFailedLogsInput,
+            scopes=frozenset({"ghat.logs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/runs/{run_id}/failed-logs", method="GET"),
+        ),
+        ActionSpec(
+            id="runs.rerun",
+            action=RerunRunRoute(container.trigger),
+            track="async",
+            input=RerunRunRouteInput,
+            scopes=frozenset({"ghat.runs:write"}),
+            effect="external",
+            idempotent=False,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/runs/{run_id}/rerun", method="POST", status=202),
+        ),
+        ActionSpec(
+            id="runs.refresh",
+            action=RefreshRun(container.query),
+            track="async",
+            input=RefreshRunInput,
+            scopes=frozenset({"ghat.runs:read"}),
+            effect="external",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/runs/{run_id}/refresh", method="POST"),
+        ),
+        ActionSpec(
+            id="runs.pull_request",
+            action=PullRequestRuns(container.repository),
+            track="async",
+            input=PullRequestRunsInput,
+            scopes=frozenset({"ghat.runs:read"}),
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/pull-request-runs", method="GET"),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -1455,6 +1725,7 @@ def build_rest_application(
                 AsyncMountedAction(spec=spec, surface="rest")
                 for spec in repository_route_specs(container)
             ),
+            *(AsyncMountedAction(spec=spec, surface="rest") for spec in run_route_specs(container)),
         ),
         surfaces={
             "rest": arest_surface(

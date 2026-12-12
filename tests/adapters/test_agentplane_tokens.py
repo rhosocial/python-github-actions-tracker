@@ -89,6 +89,7 @@ def _migrated_client(service: _TokenService) -> TestClient:
         query=SimpleNamespace(),
         workflow=SimpleNamespace(),
         repository=SimpleNamespace(),
+        trigger=SimpleNamespace(),
         authorization=_Authorization(),
     )
     app = FastAPI()

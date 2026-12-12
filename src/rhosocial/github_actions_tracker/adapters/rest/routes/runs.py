@@ -90,7 +90,7 @@ def run_response(run: RunRecord) -> RunStatusResponse:
     )
 
 
-def _refresh_response(view: RunRefreshView) -> RunRefreshResponse:
+def refresh_response(view: RunRefreshView) -> RunRefreshResponse:
     """Project a facade ``RunRefreshView`` onto the REST response model."""
     return RunRefreshResponse(
         run_id=view.run_id,
@@ -165,10 +165,10 @@ async def get_run_failed_logs(
     business over HTTP, whereas the MCP tool windows it for a model's context.
     """
     view = await service.get_run_failed_logs(repository=repository, run_id=run_id)
-    return _run_failures_response(view)
+    return run_failures_response(view)
 
 
-def _run_failures_response(view: RunFailuresView) -> RunFailuresResponse:
+def run_failures_response(view: RunFailuresView) -> RunFailuresResponse:
     """Project a facade ``RunFailuresView`` onto the REST response model."""
     return RunFailuresResponse(
         run_id=view.run_id,
@@ -176,11 +176,11 @@ def _run_failures_response(view: RunFailuresView) -> RunFailuresResponse:
         groups=[
             FailureGroupResponse(
                 content=group.content,
-                occurrences=[_failure_ref(item) for item in group.occurrences],
+                occurrences=[failure_ref(item) for item in group.occurrences],
             )
             for group in view.groups
         ],
-        steps_without_logs=[_failure_ref(item) for item in view.steps_without_logs],
+        steps_without_logs=[failure_ref(item) for item in view.steps_without_logs],
         jobs_without_failed_steps=[
             JobRefResponse(job_id=job_id, job_name=job_name)
             for job_id, job_name in view.jobs_without_failed_steps
@@ -188,7 +188,7 @@ def _run_failures_response(view: RunFailuresView) -> RunFailuresResponse:
     )
 
 
-def _failure_ref(reference: Any) -> FailureStepRefResponse:
+def failure_ref(reference: Any) -> FailureStepRefResponse:
     return FailureStepRefResponse(
         job_id=reference.job_id,
         job_name=reference.job_name,
@@ -230,6 +230,11 @@ async def rerun_run(
     result = await service.rerun_workflow(
         repository=repository, run_id=run_id, failed_only=failed_only
     )
+    return rerun_response(result, repository)
+
+
+def rerun_response(result: Any, repository: str) -> RerunRunResponse:
+    """Project a facade rerun result onto the REST response model."""
     return RerunRunResponse(
         run_id=result.run_id,
         repository=repository,
@@ -266,7 +271,7 @@ async def refresh_run(
         )
     except Exception as e:
         raise NotFoundError("run", str(run_id)) from e
-    return _refresh_response(result)
+    return refresh_response(result)
 
 
 @router.get("/latest-run", response_model=RunStatusResponse | None)
