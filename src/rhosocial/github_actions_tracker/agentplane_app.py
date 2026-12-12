@@ -1,17 +1,18 @@
 # src/rhosocial/github_actions_tracker/agentplane_app.py
-"""First agentplane migration slice: the ``ci_status`` MCP tool.
+"""Agentplane migration slices: the ``ci_status`` MCP tool and ``latest-run`` REST.
 
 This is the parallel adapter of the A1.3 migration, not the production
-entrypoint yet. It proves the target shape on one real use case:
+entrypoint yet. It proves the target shape on real use cases:
 
-* the business payload still comes from ``CiStatusReporter`` -- the same object
-  the legacy MCP adapter calls, so nothing is re-implemented;
-* the action is declared once by an ``ActionSpec`` (id, input, scope, effect,
-  MCP tool name) and the shell only translates;
-* the surface carries the access check, so the tool's scope is enforced by the
-  same Feature the REST and delegated paths use.
+* the business payload still comes from the tracker's own objects
+  (``CiStatusReporter``, ``QueryController``, the REST response projection), so
+  nothing is re-implemented;
+* each action is declared once by an ``ActionSpec`` (id, input, scope, effect,
+  protocol bindings) and the shell only translates;
+* the surface carries the access check, so the action's scope is enforced by
+  the same Feature on every protocol.
 
-The tracker is async end to end, so this slice uses the async track only.
+The tracker is async end to end, so these slices use the async track only.
 """
 
 from __future__ import annotations
@@ -28,8 +29,11 @@ from rhosocial.agentplane import (
     AsyncMountedAction,
     LoggingConfig,
     McpBinding,
+    Principal,
+    RestBinding,
     SchemaState,
     TablePrefix,
+    TracingConfig,
     ValidationError,
 )
 from rhosocial.agentplane.action.async_ import AsyncAction
@@ -38,7 +42,8 @@ from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.surfaces.async_ import arest_surface
 
 from .adapters.mcp.tools.status import CiStatusReporter
-from .agentplane_scopes import AGENTPLANE_TOOL_SCOPES, MappedScopeTokenVerifier
+from .adapters.rest.routes.runs import run_response
+from .agentplane_scopes import AGENTPLANE_TOOL_SCOPES, MappedScopeTokenVerifier, map_scopes
 
 TOOL_NAME = "ci_status"
 
@@ -214,3 +219,132 @@ def build_mcp_server(
     server = MCPServer(**kwargs)
     build_application(container).mount_mcp(server)
     return server
+
+
+# --- REST slice ---------------------------------------------------------------
+
+
+class LatestRunInput:
+    """Input of ``GET /api/v1/latest-run``."""
+
+    __slots__ = ("branch", "repository", "workflow")
+
+    def __init__(
+        self,
+        repository: str,
+        branch: str | None = None,
+        workflow: str | None = None,
+    ) -> None:
+        self.repository = repository
+        self.branch = branch
+        self.workflow = workflow
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> LatestRunInput:
+        unknown = set(raw) - {"repository", "branch", "workflow"}
+        if unknown:
+            raise ValidationError(
+                f"unknown fields: {sorted(unknown)}",
+                details={"fields": sorted(unknown)},
+            )
+        repository = raw.get("repository")
+        if not repository:
+            raise ValidationError("repository is required", details={"field": "repository"})
+        return cls(
+            repository=str(repository),
+            branch=raw.get("branch"),
+            workflow=raw.get("workflow"),
+        )
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "required": ["repository"],
+            "properties": {
+                "repository": {"type": "string", "description": "owner/repo"},
+                "branch": {"type": "string", "description": "Narrow to one branch."},
+                "workflow": {"type": "string", "description": "Narrow to one workflow."},
+            },
+        }
+
+
+class GetLatestRun(AsyncAction):
+    """The ``latest-run`` use case; it calls the existing QueryController."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> Any:
+        data: LatestRunInput = ctx.input
+        run = await self._query.get_latest_run(
+            repository=data.repository,
+            branch=data.branch,
+            workflow=data.workflow,
+        )
+        if run is None:
+            return None
+        # The same projection the legacy route returns, already JSON-shaped:
+        # V is plain data and the shell must not guess pydantic serialization.
+        return run_response(run).model_dump(mode="json")
+
+
+def latest_run_spec(container: Any) -> ActionSpec:
+    """Declare the latest-run REST action once."""
+    return ActionSpec(
+        id="runs.latest",
+        action=GetLatestRun(container.query),
+        track="async",
+        summary="The newest run of a repository (optionally per branch/workflow).",
+        input=LatestRunInput,
+        scopes=frozenset({"ghat.runs:read"}),
+        effect="read",
+        credential="required",
+        surfaces=frozenset({"rest"}),
+        rest=RestBinding(path="/api/v1/latest-run", method="GET"),
+    )
+
+
+class TrackerApiKeyResolver:
+    """Adapt the tracker's static-key check to agentplane's PrincipalResolver.
+
+    The check itself is the tracker's (``AuthorizationService.verify_bearer``),
+    including its "empty key means development mode" rule. The scopes the key
+    grants are the tracker's whole vocabulary, translated to the agentplane
+    names.
+    """
+
+    def __init__(self, authorization: Any, scopes: Any) -> None:
+        self._authorization = authorization
+        self._scopes = map_scopes(scopes)
+
+    async def resolve(self, credential: str | None) -> Principal | None:
+        if not self._authorization.verify_bearer(credential or ""):
+            return None
+        return Principal("operator", self._scopes)
+
+
+def build_rest_application(
+    container: Any,
+    *,
+    scopes: Any,
+    authorization: Any = None,
+) -> AsyncApplication:
+    """Assemble the REST slice with the tracker's own credential check."""
+    auth = authorization if authorization is not None else container.authorization
+    return AsyncApplication(
+        title="GitHub Actions Tracker",
+        settings=None,
+        container=AsyncContainer(),
+        actions=(AsyncMountedAction(spec=latest_run_spec(container), surface="rest"),),
+        surfaces={
+            "rest": arest_surface(
+                access=AccessConfig(
+                    credential="bearer",
+                    resolver=TrackerApiKeyResolver(auth, scopes),
+                ),
+                logging=LoggingConfig(),
+                tracing=TracingConfig(),
+            )
+        },
+    )

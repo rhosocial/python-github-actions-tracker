@@ -37,7 +37,7 @@ def get_trigger_service(request: Request):
     return request.app.state.container.trigger
 
 
-def _run_response(run: RunRecord) -> RunStatusResponse:
+def run_response(run: RunRecord) -> RunStatusResponse:
     """Project a facade ``RunRecord`` onto the REST response model.
 
     The mapping stays explicit field by field: the facade already speaks in
@@ -125,7 +125,7 @@ async def list_runs(
         per_page=per_page,
         page=page,
     )
-    return [_run_response(run) for run in runs]
+    return [run_response(run) for run in runs]
 
 
 @router.get("/runs/{run_id}", response_model=RunStatusResponse)
@@ -147,7 +147,7 @@ async def get_run_status(
         run_id=run_id,
         attempt=attempt,
     )
-    return _run_response(run)
+    return run_response(run)
 
 
 @router.get("/runs/{run_id}/failed-logs", response_model=RunFailuresResponse)
@@ -290,7 +290,7 @@ async def get_latest_run(
     )
     if run is None:
         return None
-    return _run_response(run)
+    return run_response(run)
 
 
 @router.get("/pull-request-runs", response_model=list[RunStatusResponse])
@@ -308,4 +308,4 @@ async def get_pull_request_runs(
     """
     service = request.app.state.container.repository
     runs = await service.pull_request_runs(repository=repository, number=number)
-    return [_run_response(run) for run in runs]
+    return [run_response(run) for run in runs]
