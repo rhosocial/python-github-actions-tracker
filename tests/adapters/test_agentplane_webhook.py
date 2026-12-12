@@ -28,7 +28,10 @@ from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.features.async_.access import AsyncAccessFeature
 from rhosocial.agentplane.surfaces.async_ import AsyncSurface
 
-from rhosocial.github_actions_tracker.agentplane_app import TrackerWebhookVerifier
+from rhosocial.github_actions_tracker.agentplane_app import (
+    TrackerWebhookVerifier,
+    build_webhook_application,
+)
 from rhosocial.github_actions_tracker.agentplane_scopes import WEBHOOK_SCOPE
 from rhosocial.github_actions_tracker.authorization.snapshot import (
     WebhookDecision,
@@ -137,3 +140,116 @@ def test_refused_delivery_never_runs_the_action() -> None:
     )
     assert response.status_code == 401
     assert CALLS == []
+
+
+# --- the real route, moved to the agentplane shell ---------------------------
+
+
+class _WebhookService:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def process_webhook(
+        self,
+        *,
+        event_type: str,
+        payload: bytes,
+        delivery_id: str = "",
+        repository_full_name: str = "",
+    ) -> dict:
+        self.calls.append(
+            {
+                "event_type": event_type,
+                "payload": payload,
+                "delivery_id": delivery_id,
+                "repository": repository_full_name,
+            }
+        )
+        return {"handled": True, "reason": "ok"}
+
+
+def _webhook_app(
+    auth: _Authorization, *, limit: int | None = 1024
+) -> tuple[TestClient, _WebhookService]:
+    from types import SimpleNamespace
+
+    service = _WebhookService()
+    container = SimpleNamespace(
+        webhook=service,
+        settings=SimpleNamespace(
+            auth=SimpleNamespace(
+                webhook_max_body_bytes=limit,
+                webhook_read_timeout_seconds=5.0,
+            )
+        ),
+    )
+    app = FastAPI()
+    build_webhook_application(container, authorization=auth).mount_rest(app)
+    return TestClient(app), service
+
+
+def test_real_route_processes_a_verified_delivery() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo"))
+    client, service = _webhook_app(auth)
+    response = client.post(
+        "/webhooks/github",
+        content=PAYLOAD,
+        headers={
+            "Content-Type": "application/json",
+            "X-Hub-Signature-256": "sha256=ok",
+            "X-GitHub-Event": "workflow_run",
+            "X-GitHub-Delivery": "delivery-1",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "processed",
+        "event": "workflow_run",
+        "handled": True,
+        "reason": "ok",
+    }
+    assert service.calls == [
+        {
+            "event_type": "workflow_run",
+            "payload": PAYLOAD,
+            "delivery_id": "delivery-1",
+            "repository": "acme/demo",
+        }
+    ]
+
+
+def test_real_route_refuses_a_bad_signature_before_the_controller() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.BAD_SIGNATURE))
+    client, service = _webhook_app(auth)
+    response = client.post(
+        "/webhooks/github",
+        content=PAYLOAD,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": "sha256=bad"},
+    )
+    assert response.status_code == 401
+    assert service.calls == []
+
+
+def test_real_route_reports_unavailable_snapshot_as_503() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.UNAVAILABLE))
+    client, service = _webhook_app(auth)
+    response = client.post(
+        "/webhooks/github",
+        content=PAYLOAD,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": "sha256=ok"},
+    )
+    assert response.status_code == 503
+    assert service.calls == []
+
+
+def test_real_route_refuses_an_oversized_body() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo"))
+    client, service = _webhook_app(auth, limit=64)
+    response = client.post(
+        "/webhooks/github",
+        content=b"x" * 128,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": "sha256=ok"},
+    )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "payload_too_large"
+    assert service.calls == []

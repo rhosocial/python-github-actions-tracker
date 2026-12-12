@@ -32,6 +32,7 @@ from rhosocial.agentplane import (
     Principal,
     RestBinding,
     SchemaState,
+    ServiceUnavailable,
     TablePrefix,
     TracingConfig,
     ValidationError,
@@ -50,6 +51,7 @@ from .agentplane_scopes import (
     MappedScopeTokenVerifier,
     map_scopes,
 )
+from .authorization.snapshot import WebhookDecision
 
 TOOL_NAME = "ci_status"
 
@@ -380,9 +382,108 @@ class TrackerWebhookVerifier:
     ) -> Principal | None:
         repository = repository_full_name(payload)
         verdict = await self._authorization.verify_webhook(repository, payload, signature)
+        if verdict.decision is WebhookDecision.UNAVAILABLE:
+            # The process cannot read its snapshot: it cannot tell a real
+            # delivery from a forged one. Blame the service, not the caller.
+            raise ServiceUnavailable("webhook verification is unavailable")
         if not verdict.ok:
             return None
         return Principal(
             f"webhook:{verdict.repository}",
             frozenset({WEBHOOK_SCOPE}),
         )
+
+
+class ProcessWebhook(AsyncAction):
+    """Hand one verified delivery to the existing webhook controller."""
+
+    def __init__(self, webhook: Any) -> None:
+        self._webhook = webhook
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        http = ctx.transport.get("http", {})
+        headers = http.get("headers", {})
+        event_type = headers.get("x-github-event", "")
+        repository = (
+            ctx.identity.subject.removeprefix("webhook:") if ctx.identity is not None else ""
+        )
+        payload = ctx.input if isinstance(ctx.input, bytes) else http.get("raw_body", b"")
+        result = await self._webhook.process_webhook(
+            event_type=event_type,
+            payload=payload,
+            delivery_id=headers.get("x-github-delivery", ""),
+            repository_full_name=repository,
+        )
+        return {"status": "processed", "event": event_type, **result}
+
+
+def webhook_deliver_spec(
+    container: Any,
+    *,
+    max_body_bytes: int | None = None,
+    read_timeout: float | None = None,
+) -> ActionSpec:
+    """Declare the GitHub webhook receiver once."""
+    return ActionSpec(
+        id="webhook.deliver",
+        action=ProcessWebhook(container.webhook),
+        track="async",
+        summary="Receive a GitHub webhook delivery.",
+        scopes=frozenset({WEBHOOK_SCOPE}),
+        effect="write",
+        idempotent=False,
+        credential="required",
+        surfaces=frozenset({"rest"}),
+        rest=RestBinding(
+            path="/webhooks/github",
+            method="POST",
+            raw_body=True,
+            body_limit_bytes=max_body_bytes,
+            body_timeout_seconds=read_timeout,
+        ),
+    )
+
+
+def build_webhook_application(
+    container: Any,
+    *,
+    authorization: Any = None,
+    max_body_bytes: int | None = None,
+    read_timeout: float | None = None,
+) -> AsyncApplication:
+    """Assemble the webhook receiver with the tracker's snapshot verification."""
+    auth = authorization if authorization is not None else container.authorization
+    settings = getattr(container, "settings", None)
+    auth_settings = getattr(settings, "auth", None)
+    limit = (
+        max_body_bytes
+        if max_body_bytes is not None
+        else getattr(auth_settings, "webhook_max_body_bytes", None)
+    )
+    timeout = (
+        read_timeout
+        if read_timeout is not None
+        else getattr(auth_settings, "webhook_read_timeout_seconds", None)
+    )
+    return AsyncApplication(
+        title="GitHub Actions Tracker",
+        settings=settings,
+        container=AsyncContainer(),
+        actions=(
+            AsyncMountedAction(
+                spec=webhook_deliver_spec(container, max_body_bytes=limit, read_timeout=timeout),
+                surface="webhook",
+            ),
+        ),
+        surfaces={
+            "webhook": arest_surface(
+                access=AccessConfig(
+                    credential="hmac",
+                    hmac_verifier=TrackerWebhookVerifier(auth),
+                ),
+                logging=LoggingConfig(),
+                tracing=TracingConfig(),
+                name="webhook",
+            )
+        },
+    )
