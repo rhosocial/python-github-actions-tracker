@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.rest.routes import workflows
 from rhosocial.github_actions_tracker.agentplane_app import build_rest_application
 
@@ -82,7 +83,7 @@ def _migrated_client(service: _WorkflowService) -> TestClient:
         authorization=_Authorization(),
     )
     app = FastAPI()
-    build_rest_application(container, scopes=["ghat:read", "ghat:write"]).mount_rest(app)
+    build_rest_application(container, scopes=SCOPES).mount_rest(app)
     return TestClient(app)
 
 

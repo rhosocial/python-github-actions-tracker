@@ -103,8 +103,6 @@ def test_missing_repository_is_422(monkeypatch, fake_client: FakeGithub) -> None
 def test_resolver_uses_the_tracker_key_check() -> None:
     import asyncio
 
-    from rhosocial.github_actions_tracker.agentplane_scopes import map_scopes
-
     seen: list[str] = []
 
     class _Authorization:
@@ -114,7 +112,7 @@ def test_resolver_uses_the_tracker_key_check() -> None:
 
     async def run() -> None:
         resolver = TrackerApiKeyResolver(_Authorization(), SCOPES)
-        assert await resolver.resolve(API_KEY) == Principal("operator", map_scopes(SCOPES))
+        assert await resolver.resolve(API_KEY) == Principal("operator", frozenset(SCOPES))
         assert await resolver.resolve("wrong") is None
 
     asyncio.run(run())

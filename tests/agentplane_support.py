@@ -45,12 +45,12 @@ def _with_operator(fn: Any) -> Any:
         from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
         from mcp.server.auth.provider import AccessToken
 
-        from rhosocial.github_actions_tracker.agentplane_scopes import AGENTPLANE_SCOPES
+        from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 
         access = AccessToken(
             token="test-token",
             client_id="test-client",
-            scopes=sorted(AGENTPLANE_SCOPES),
+            scopes=sorted(SCOPES),
             subject="operator",
         )
         marker = auth_context_var.set(AuthenticatedUser(access))

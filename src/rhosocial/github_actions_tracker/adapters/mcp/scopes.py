@@ -1,42 +1,54 @@
 # src/rhosocial/github_actions_tracker/adapters/mcp/scopes.py
-"""MCP scope definitions for GitHub Actions Tracker.
+"""Scope definitions for GitHub Actions Tracker.
 
-Scopes map one-to-one onto the read/write split the tools already honour, so an
-OAuth grant can express the same limit the tools enforce. Keeping the write
-scope small matters more here than elsewhere: ``ghat:write`` is the
-permission to spend CI minutes and possibly deploy.
+One vocabulary for every surface, in the agentplane shape
+``<service>.<resource>:<action>``: an OAuth grant, the static operator key and
+the webhook receiver all speak these names. Scopes map onto the read/write split
+the tools already honour, so an OAuth grant can express the same limit the tools
+enforce. Keeping the write scope small matters more here than elsewhere:
+``ghat.runs:write`` is the permission to spend CI minutes and possibly deploy.
 """
 
 from __future__ import annotations
 
+#: Operator-only scope (credentials, repository subscriptions).
+ADMIN_SCOPE = "ghat.admin:admin"
+#: Granted to a verified GitHub webhook delivery.
+WEBHOOK_SCOPE = "ghat.webhooks:deliver"
+
 #: Scope vocabulary.
 SCOPES: list[str] = [
-    # Reading runs, jobs, steps, logs and repository metadata.
-    "ghat:read",
+    # Reading the service's own status and the tracked repositories.
+    "ghat.status:read",
+    "ghat.repos:read",
+    # Reading runs, jobs and logs.
+    "ghat.runs:read",
+    "ghat.jobs:read",
+    "ghat.logs:read",
     # Triggering and re-running workflows -- spends CI minutes.
-    "ghat:write",
-    # Operator-only surface (credentials, repository subscriptions).
-    "ghat:admin",
+    "ghat.runs:write",
+    ADMIN_SCOPE,
+    WEBHOOK_SCOPE,
 ]
 
 #: Tool to scope mapping. Every registered tool must appear here; a tool missing
 #: from this table would be reachable without a scope check.
 TOOL_SCOPES: dict[str, str] = {
     # Read-only surface.
-    "ci_status": "ghat:read",
-    "list_repos": "ghat:read",
-    "find_runs": "ghat:read",
-    "recent_runs": "ghat:read",
-    "get_run": "ghat:read",
-    "get_job": "ghat:read",
-    "get_job_log": "ghat:read",
-    "search_job_log": "ghat:read",
-    "get_run_failed_logs": "ghat:read",
-    "wait_for_run": "ghat:read",
+    "ci_status": "ghat.status:read",
+    "list_repos": "ghat.repos:read",
+    "find_runs": "ghat.runs:read",
+    "recent_runs": "ghat.runs:read",
+    "get_run": "ghat.runs:read",
+    "get_job": "ghat.jobs:read",
+    "get_job_log": "ghat.logs:read",
+    "search_job_log": "ghat.logs:read",
+    "get_run_failed_logs": "ghat.logs:read",
+    "wait_for_run": "ghat.runs:read",
     # Write surface.
-    "trigger_workflow": "ghat:write",
-    "cancel_run": "ghat:write",
-    "rerun_run": "ghat:write",
+    "trigger_workflow": "ghat.runs:write",
+    "cancel_run": "ghat.runs:write",
+    "rerun_run": "ghat.runs:write",
 }
 
 #: Credential and subscription management stay out of MCP entirely; they live in

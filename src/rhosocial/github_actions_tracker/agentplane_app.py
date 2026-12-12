@@ -58,6 +58,7 @@ from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
+from .adapters.mcp.scopes import TOOL_SCOPES, WEBHOOK_SCOPE
 from .adapters.mcp.tools.query import QueryReporter
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
@@ -72,12 +73,6 @@ from .adapters.rest.routes.runs import (
 )
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
-from .agentplane_scopes import (
-    AGENTPLANE_TOOL_SCOPES,
-    WEBHOOK_SCOPE,
-    MappedScopeTokenVerifier,
-    map_scopes,
-)
 from .authorization.snapshot import WebhookDecision
 
 TOOL_NAME = "ci_status"
@@ -193,9 +188,8 @@ class CiStatus(AsyncAction):
 def ci_status_spec(container: Any) -> ActionSpec:
     """Declare the action once; every shell reads this.
 
-    The scope is the agentplane vocabulary (``ghat.status:read``). Tokens issued
-    with the legacy ``ghat:read`` are translated by
-    :class:`~.agentplane_scopes.MappedScopeTokenVerifier` until the cutover.
+    The scope is the shared vocabulary (``ghat.status:read``): the same name an
+    OAuth grant, the static operator key and the webhook receiver use.
     """
     return ActionSpec(
         id="ci_status",
@@ -203,7 +197,7 @@ def ci_status_spec(container: Any) -> ActionSpec:
         track="async",
         summary="Describe this service, what the caller may do and its health.",
         input=CiStatusInput,
-        scopes=frozenset({AGENTPLANE_TOOL_SCOPES[TOOL_NAME]}),
+        scopes=frozenset({TOOL_SCOPES[TOOL_NAME]}),
         effect="read",
         credential="required",
         surfaces=frozenset({"mcp"}),
@@ -295,7 +289,7 @@ def list_repos_spec(container: Any) -> ActionSpec:
         track="async",
         summary="List the repositories this service tracks, or describe one.",
         input=ListReposInput,
-        scopes=frozenset({AGENTPLANE_TOOL_SCOPES["list_repos"]}),
+        scopes=frozenset({TOOL_SCOPES["list_repos"]}),
         effect="read",
         credential="required",
         surfaces=frozenset({"mcp"}),
@@ -530,7 +524,7 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             track="async",
             summary="Dispatch a workflow and register the run it creates.",
             input=TriggerWorkflowInput,
-            scopes=frozenset({AGENTPLANE_TOOL_SCOPES["trigger_workflow"]}),
+            scopes=frozenset({TOOL_SCOPES["trigger_workflow"]}),
             effect="external",
             idempotent=False,
             credential="required",
@@ -550,7 +544,7 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             track="async",
             summary="Re-run a run, whole or only its failed jobs.",
             input=RerunRunInput,
-            scopes=frozenset({AGENTPLANE_TOOL_SCOPES["rerun_run"]}),
+            scopes=frozenset({TOOL_SCOPES["rerun_run"]}),
             effect="external",
             idempotent=False,
             credential="required",
@@ -570,7 +564,7 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             track="async",
             summary="Cancel a queued or in-progress run.",
             input=CancelRunInput,
-            scopes=frozenset({AGENTPLANE_TOOL_SCOPES["cancel_run"]}),
+            scopes=frozenset({TOOL_SCOPES["cancel_run"]}),
             effect="write",
             idempotent=True,
             credential="required",
@@ -723,7 +717,7 @@ def query_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             action=_query_action(name, container),
             track="async",
             input=input_type,
-            scopes=frozenset({AGENTPLANE_TOOL_SCOPES[name]}),
+            scopes=frozenset({TOOL_SCOPES[name]}),
             effect="read",
             credential="required",
             surfaces=frozenset({"mcp"}),
@@ -1590,8 +1584,7 @@ def build_mcp_server(
     ``credential_source`` is any object with the SDK's
     ``verify_token(token) -> AccessToken | None`` shape -- the tracker's
     ``StaticBearerCredentialSource`` already is one, so this adapter adds no
-    second comparison. Its scopes are translated to the agentplane vocabulary
-    by ``MappedScopeTokenVerifier``.
+    second comparison and no second vocabulary.
     """
     from mcp.server.mcpserver import MCPServer
 
@@ -1601,7 +1594,7 @@ def build_mcp_server(
     if auth is not None:
         kwargs["auth"] = auth
     if credential_source is not None:
-        kwargs["token_verifier"] = MappedScopeTokenVerifier(credential_source)
+        kwargs["token_verifier"] = credential_source
     server = MCPServer(**kwargs)
     build_application(container).mount_mcp(server)
     return server
@@ -1702,7 +1695,7 @@ class TrackerApiKeyResolver:
 
     def __init__(self, authorization: Any, scopes: Any) -> None:
         self._authorization = authorization
-        self._scopes = map_scopes(scopes)
+        self._scopes = frozenset(scopes)
 
     async def resolve(self, credential: str | None) -> Principal | None:
         if not self._authorization.verify_bearer(credential or ""):

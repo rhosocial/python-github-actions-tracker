@@ -354,20 +354,19 @@ def _auth_settings() -> object:
 
 
 def test_real_mcp_server_with_the_tracker_verifier() -> None:
-    """The tracker's static bearer stays the only comparison; scopes are mapped."""
+    """The tracker's static bearer stays the only comparison and vocabulary."""
     from mcp.server.auth.middleware.auth_context import auth_context_var
     from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 
     from rhosocial.github_actions_tracker.adapters.mcp.auth import StaticBearerCredentialSource
     from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
-    from rhosocial.github_actions_tracker.agentplane_scopes import MappedScopeTokenVerifier
 
     source = StaticBearerCredentialSource("operator-key", SCOPES)
     server = build_mcp_server(_container(), credential_source=source, auth=_auth_settings())
     tool = server._tool_manager.get_tool("ci_status")
     assert tool is not None
 
-    access = asyncio.run(MappedScopeTokenVerifier(source).verify_token("operator-key"))
+    access = asyncio.run(source.verify_token("operator-key"))
     assert access is not None
     assert "ghat.status:read" in access.scopes
     marker = auth_context_var.set(AuthenticatedUser(access))

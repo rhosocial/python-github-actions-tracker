@@ -28,11 +28,11 @@ from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.features.async_.access import AsyncAccessFeature
 from rhosocial.agentplane.surfaces.async_ import AsyncSurface
 
+from rhosocial.github_actions_tracker.adapters.mcp.scopes import WEBHOOK_SCOPE
 from rhosocial.github_actions_tracker.agentplane_app import (
     TrackerWebhookVerifier,
     build_webhook_application,
 )
-from rhosocial.github_actions_tracker.agentplane_scopes import WEBHOOK_SCOPE
 from rhosocial.github_actions_tracker.authorization.snapshot import (
     WebhookDecision,
     WebhookVerdict,
