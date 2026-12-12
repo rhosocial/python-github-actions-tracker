@@ -364,7 +364,7 @@ def test_core_exception_vocabulary() -> None:
 
 def test_the_log_response_carries_the_step_sections() -> None:
     """The REST view must expose the same source/sections the facade returns."""
-    from rhosocial.github_actions_tracker.adapters.rest.routes.jobs import _logs_response
+    from rhosocial.github_actions_tracker.adapters.rest.routes.jobs import logs_response
     from rhosocial.github_actions_tracker.views import JobLogsView, StepSection
 
     view = JobLogsView(
@@ -385,7 +385,7 @@ def test_the_log_response_carries_the_step_sections() -> None:
         reason=None,
     )
 
-    payload = _logs_response(view)
+    payload = logs_response(view)
 
     assert payload.source == "step"
     assert [section.model_dump() for section in payload.sections] == [

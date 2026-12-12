@@ -57,6 +57,7 @@ from .adapters.mcp.tools.query import QueryReporter
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.mcp.tools.trigger import TriggerReporter
+from .adapters.rest.routes.jobs import job_response, logs_response
 from .adapters.rest.routes.runs import run_response
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
@@ -1033,6 +1034,135 @@ def token_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- jobs REST slice ----------------------------------------------------------
+
+RunJobsInput = mapping_input(
+    "RunJobsInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+    ),
+)
+
+JobDetailInput = mapping_input(
+    "JobDetailInput",
+    (
+        FieldSpec("job_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+    ),
+)
+
+JobLogsInput = mapping_input(
+    "JobLogsInput",
+    (
+        FieldSpec("job_id", "integer", required=True),
+        FieldSpec("repository", "string", required=True),
+        FieldSpec("tail", "integer"),
+        FieldSpec("step", "integer"),
+        FieldSpec("failed_steps_only", "boolean", default=False),
+    ),
+)
+
+
+class GetRunJobs(AsyncAction):
+    """``GET /api/v1/runs/{run_id}/jobs`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> list[dict[str, Any]]:
+        data = ctx.input
+        jobs = await self._query.get_run_jobs(
+            repository=data.repository,
+            run_id=data.run_id,
+        )
+        return [job_response(job).model_dump(mode="json") for job in jobs]
+
+
+class GetJobDetail(AsyncAction):
+    """``GET /api/v1/jobs/{job_id}`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            job = await self._query.get_job_detail(
+                repository=data.repository,
+                job_id=data.job_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's 404, made semantic
+            raise NotFound(
+                f"job {data.job_id}",
+                details={"job_id": data.job_id, "repository": data.repository},
+            ) from exc
+        return job_response(job).model_dump(mode="json")
+
+
+class GetJobLogs(AsyncAction):
+    """``GET /api/v1/jobs/{job_id}/logs`` as an Action."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            logs = await self._query.get_job_logs(
+                repository=data.repository,
+                job_id=data.job_id,
+                tail=data.tail,
+                step=data.step,
+                failed_steps_only=data.failed_steps_only,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise NotFound(
+                f"job {data.job_id}",
+                details={"job_id": data.job_id, "repository": data.repository},
+            ) from exc
+        return logs_response(logs).model_dump(mode="json")
+
+
+def job_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the jobs REST group once."""
+    return (
+        ActionSpec(
+            id="jobs.run",
+            action=GetRunJobs(container.query),
+            track="async",
+            input=RunJobsInput,
+            scopes=frozenset({"ghat.jobs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/runs/{run_id}/jobs", method="GET"),
+        ),
+        ActionSpec(
+            id="jobs.detail",
+            action=GetJobDetail(container.query),
+            track="async",
+            input=JobDetailInput,
+            scopes=frozenset({"ghat.jobs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/jobs/{job_id}", method="GET"),
+        ),
+        ActionSpec(
+            id="jobs.logs",
+            action=GetJobLogs(container.query),
+            track="async",
+            input=JobLogsInput,
+            scopes=frozenset({"ghat.logs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/jobs/{job_id}/logs", method="GET"),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -1211,6 +1341,7 @@ def build_rest_application(
                 AsyncMountedAction(spec=spec, surface="rest")
                 for spec in token_route_specs(container)
             ),
+            *(AsyncMountedAction(spec=spec, surface="rest") for spec in job_route_specs(container)),
         ),
         surfaces={
             "rest": arest_surface(

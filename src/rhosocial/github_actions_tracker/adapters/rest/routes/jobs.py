@@ -26,7 +26,7 @@ def get_query_service(request: Request):
     return request.app.state.container.query
 
 
-def _job_response(job: JobRecord) -> JobDetailResponse:
+def job_response(job: JobRecord) -> JobDetailResponse:
     """Project a facade ``JobRecord`` onto the REST response model.
 
     The mapping stays explicit field by field -- the facade already speaks in
@@ -62,7 +62,7 @@ def _job_response(job: JobRecord) -> JobDetailResponse:
     )
 
 
-def _logs_response(logs: JobLogsView) -> JobLogsResponse:
+def logs_response(logs: JobLogsView) -> JobLogsResponse:
     """Project a facade ``JobLogsView`` onto the REST response model.
 
     ``line_count`` is presentation-only: the facade carries the raw log text,
@@ -100,7 +100,7 @@ async def get_run_jobs(
         repository=repository,
         run_id=run_id,
     )
-    return [_job_response(job) for job in jobs]
+    return [job_response(job) for job in jobs]
 
 
 @router.get("/jobs/{job_id}", response_model=JobDetailResponse)
@@ -117,7 +117,7 @@ async def get_job_detail(
         )
     except Exception as e:
         raise NotFoundError("job", str(job_id)) from e
-    return _job_response(job)
+    return job_response(job)
 
 
 @router.get("/jobs/{job_id}/logs", response_model=JobLogsResponse)
@@ -148,4 +148,4 @@ async def get_job_logs(
         )
     except Exception as e:
         raise NotFoundError("job", str(job_id)) from e
-    return _logs_response(logs)
+    return logs_response(logs)
