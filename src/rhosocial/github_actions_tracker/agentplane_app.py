@@ -43,7 +43,13 @@ from rhosocial.agentplane.surfaces.async_ import arest_surface
 
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.rest.routes.runs import run_response
-from .agentplane_scopes import AGENTPLANE_TOOL_SCOPES, MappedScopeTokenVerifier, map_scopes
+from .adapters.rest.routes.webhooks import repository_full_name
+from .agentplane_scopes import (
+    AGENTPLANE_TOOL_SCOPES,
+    WEBHOOK_SCOPE,
+    MappedScopeTokenVerifier,
+    map_scopes,
+)
 
 TOOL_NAME = "ci_status"
 
@@ -348,3 +354,35 @@ def build_rest_application(
             )
         },
     )
+
+
+# --- webhook slice ------------------------------------------------------------
+
+
+class TrackerWebhookVerifier:
+    """Adapt the tracker's snapshot verification to agentplane's HMAC seam.
+
+    The framework does not know GitHub's signing scheme: it hands the raw body,
+    the signature header and the headers to this object. The repository is read
+    from the body only to choose the secret, exactly as the legacy route does,
+    and the authorization service makes the decision.
+    """
+
+    def __init__(self, authorization: Any) -> None:
+        self._authorization = authorization
+
+    async def verify(
+        self,
+        *,
+        payload: bytes,
+        signature: str,
+        headers: Mapping[str, str],
+    ) -> Principal | None:
+        repository = repository_full_name(payload)
+        verdict = await self._authorization.verify_webhook(repository, payload, signature)
+        if not verdict.ok:
+            return None
+        return Principal(
+            f"webhook:{verdict.repository}",
+            frozenset({WEBHOOK_SCOPE}),
+        )

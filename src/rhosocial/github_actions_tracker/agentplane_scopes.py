@@ -26,6 +26,9 @@ from .adapters.mcp.scopes import TOOL_SCOPES
 #: Operator-only scope; the management surface is not exposed over MCP.
 ADMIN_SCOPE = "ghat.admin:admin"
 
+#: Granted to a verified GitHub webhook delivery.
+WEBHOOK_SCOPE = "ghat.webhooks:deliver"
+
 #: Target vocabulary: one scope per MCP tool, grouped by resource.
 AGENTPLANE_TOOL_SCOPES: dict[str, str] = {
     "ci_status": "ghat.status:read",
@@ -44,7 +47,10 @@ AGENTPLANE_TOOL_SCOPES: dict[str, str] = {
 }
 
 #: Every scope the migrated surface may ask for.
-AGENTPLANE_SCOPES: frozenset[str] = frozenset(AGENTPLANE_TOOL_SCOPES.values()) | {ADMIN_SCOPE}
+AGENTPLANE_SCOPES: frozenset[str] = frozenset(AGENTPLANE_TOOL_SCOPES.values()) | {
+    ADMIN_SCOPE,
+    WEBHOOK_SCOPE,
+}
 
 
 def _derive_legacy_mapping() -> dict[str, frozenset[str]]:
