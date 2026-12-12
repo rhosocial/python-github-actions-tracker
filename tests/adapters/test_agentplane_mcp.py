@@ -15,9 +15,11 @@ from types import SimpleNamespace
 from mcp.server import MCPServer
 from rhosocial.agentplane import ActionContext, Principal
 
+from rhosocial.github_actions_tracker.adapters.mcp.tools import repository as repository_tools
 from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status_tools
 from rhosocial.github_actions_tracker.agentplane_app import (
     CiStatusInput,
+    ListReposInput,
     build_application,
     build_mcp_server,
 )
@@ -67,6 +69,38 @@ def _container() -> SimpleNamespace:
     return SimpleNamespace(repository=_Repositories(), token=_Tokens(), status=_Status())
 
 
+class _RepositoriesForListing:
+    async def list_repositories(self, filter=None):  # noqa: ANN001, ANN202
+        return [
+            SimpleNamespace(
+                full_name="acme/demo",
+                is_private=False,
+                default_branch="main",
+                created_at=None,
+            )
+        ]
+
+    async def get_repository_info(self, name):  # noqa: ANN001, ANN202
+        return {
+            "full_name": name,
+            "owner": "acme",
+            "name": "demo",
+            "is_private": False,
+            "default_branch": "main",
+            "subscribed_at": None,
+        }
+
+    async def list_workflows(self, name):  # noqa: ANN001, ANN202
+        return [
+            SimpleNamespace(
+                path=".github/workflows/ci.yml", name="CI", workflow_id=1, state="active"
+            )
+        ]
+
+    async def refresh_workflows(self, name):  # noqa: ANN001, ANN202
+        return await self.list_workflows(name)
+
+
 class _Recorder:
     def __init__(self) -> None:
         self.registered: dict[str, object] = {}
@@ -101,6 +135,47 @@ def _agentplane_payload(container) -> dict:
 def test_action_and_legacy_tool_return_the_same_payload() -> None:
     container = _container()
     assert _agentplane_payload(container) == _legacy_payload(container)
+
+
+def test_list_repos_action_and_legacy_tool_agree() -> None:
+    container = SimpleNamespace(repository=_RepositoriesForListing())
+
+    recorder = _Recorder()
+    repository_tools.register_repository_tools(recorder, container)  # type: ignore[arg-type]
+    legacy = asyncio.run(recorder.registered["list_repos"](limit=10))  # type: ignore[operator]
+
+    application = build_application(container)
+    ctx = ActionContext(
+        identity=Principal("alice", frozenset({"ghat.repos:read"})),
+        input=ListReposInput(limit=10),
+    )
+
+    async def run() -> dict:
+        return await application.dispatch("list_repos", ctx)
+
+    migrated = asyncio.run(run())
+    assert migrated == legacy
+    assert migrated["items"][0]["full_name"] == "acme/demo"
+
+
+def test_list_repos_without_its_scope_is_refused() -> None:
+    from rhosocial.agentplane import PermissionDenied
+
+    application = build_application(SimpleNamespace(repository=_RepositoriesForListing()))
+    ctx = ActionContext(
+        identity=Principal("alice", frozenset({"ghat.status:read"})),
+        input=ListReposInput(),
+    )
+
+    async def run() -> None:
+        await application.dispatch("list_repos", ctx)
+
+    try:
+        asyncio.run(run())
+    except PermissionDenied as exc:
+        assert "ghat.repos:read" in str(exc)
+    else:  # pragma: no cover - the assertion above is the contract
+        raise AssertionError("a principal without ghat.repos:read was allowed")
 
 
 def test_a_principal_without_the_status_scope_is_refused() -> None:

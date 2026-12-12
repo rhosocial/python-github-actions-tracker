@@ -45,6 +45,7 @@ from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
+from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.rest.routes.runs import run_response
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
@@ -187,13 +188,106 @@ def ci_status_spec(container: Any) -> ActionSpec:
     )
 
 
+class ListReposInput:
+    """Input of the ``list_repos`` action."""
+
+    __slots__ = ("limit", "offset", "refresh", "repository")
+
+    def __init__(
+        self,
+        repository: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        refresh: bool = False,
+    ) -> None:
+        self.repository = repository
+        self.limit = limit
+        self.offset = offset
+        self.refresh = refresh
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> ListReposInput:
+        unknown = set(raw) - {"repository", "limit", "offset", "refresh"}
+        if unknown:
+            raise ValidationError(
+                f"unknown fields: {sorted(unknown)}",
+                details={"fields": sorted(unknown)},
+            )
+        repository = raw.get("repository")
+        if repository is not None and not isinstance(repository, str):
+            raise ValidationError("repository must be a string")
+        try:
+            limit = int(raw.get("limit", 50))
+            offset = int(raw.get("offset", 0))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("limit and offset must be integers") from exc
+        refresh = raw.get("refresh", False)
+        if not isinstance(refresh, bool):
+            raise ValidationError("refresh must be a boolean")
+        return cls(repository=repository, limit=limit, offset=offset, refresh=refresh)
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "repository": {
+                    "type": "string",
+                    "description": "owner/repo; omit to list every subscription.",
+                },
+                "limit": {"type": "integer", "default": 50, "description": "Page size (max 50)."},
+                "offset": {"type": "integer", "default": 0, "description": "Rows to skip."},
+                "refresh": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Re-read the workflow list from GitHub.",
+                },
+            },
+        }
+
+
+class ListRepos(AsyncAction):
+    """The ``list_repos`` use case as a standalone Action."""
+
+    def __init__(self, container: Any) -> None:
+        self._reporter = ListReposReporter(container)
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: ListReposInput = ctx.input
+        return await self._reporter.report(
+            repository=data.repository,
+            limit=data.limit,
+            offset=data.offset,
+            refresh=data.refresh,
+        )
+
+
+def list_repos_spec(container: Any) -> ActionSpec:
+    """Declare the repository listing action once."""
+    return ActionSpec(
+        id="list_repos",
+        action=ListRepos(container),
+        track="async",
+        summary="List the repositories this service tracks, or describe one.",
+        input=ListReposInput,
+        scopes=frozenset({AGENTPLANE_TOOL_SCOPES["list_repos"]}),
+        effect="read",
+        credential="required",
+        surfaces=frozenset({"mcp"}),
+        mcp=McpBinding(tool="list_repos", read_only_hint=True),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
         title="GitHub Actions Tracker",
         settings=None,
         container=AsyncContainer(),
-        actions=(AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),),
+        actions=(
+            AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
+            AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
+        ),
         surfaces={
             "mcp": arest_surface(
                 access=AccessConfig(credential="bearer"),

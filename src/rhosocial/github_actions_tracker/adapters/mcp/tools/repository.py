@@ -41,21 +41,19 @@ def _workflow_entry(workflow: Any) -> dict[str, Any]:
     }
 
 
-def register_repository_tools(server: MCPServer, container: Any) -> None:
-    """Register the repository MCP tool."""
+class ListReposReporter:
+    """Assemble the list_repos payload from service answers.
 
-    @server.tool(
-        name="list_repos",
-        description=(
-            "List the repositories this service tracks. Pass a repository to get "
-            "that one's details and its workflows (name, path, state) instead of "
-            "the whole list. Start here when you do not know what the user has "
-            "authorized; the tool only reports what is already subscribed and "
-            "never adds anything."
-        ),
-        annotations=READ_ONLY,
-    )
-    async def list_repos(
+    Protocol-neutral: the legacy MCP adapter and the agentplane Action both
+    call :meth:`report`, so the migration moves wiring, not business logic.
+    """
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def report(
+        self,
+        *,
         repository: str | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -76,6 +74,7 @@ def register_repository_tools(server: MCPServer, container: Any) -> None:
             because "not read for this entry" and "this repository has none" are
             different answers and an empty list cannot express both.
         """
+        container = self._container
         size = max(1, min(limit, 50))
         page_offset = max(0, offset)
 
@@ -133,3 +132,33 @@ def register_repository_tools(server: MCPServer, container: Any) -> None:
 
         except Exception as exc:  # noqa: BLE001 - shaped for the caller
             raise error_envelope(exc) from exc
+
+
+def register_repository_tools(server: MCPServer, container: Any) -> None:
+    """Register the repository MCP tool."""
+    reporter = ListReposReporter(container)
+
+    @server.tool(
+        name="list_repos",
+        description=(
+            "List the repositories this service tracks. Pass a repository to get "
+            "that one's details and its workflows (name, path, state) instead of "
+            "the whole list. Start here when you do not know what the user has "
+            "authorized; the tool only reports what is already subscribed and "
+            "never adds anything."
+        ),
+        annotations=READ_ONLY,
+    )
+    async def list_repos(
+        repository: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        refresh: bool = False,
+    ) -> dict[str, Any]:
+        """List tracked repositories, or describe one of them."""
+        return await reporter.report(
+            repository=repository,
+            limit=limit,
+            offset=offset,
+            refresh=refresh,
+        )
