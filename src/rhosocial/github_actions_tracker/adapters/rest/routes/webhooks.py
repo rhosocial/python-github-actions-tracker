@@ -176,7 +176,7 @@ def _refuse(decision: WebhookDecision, delivery_id: str) -> HTTPException:
     return HTTPException(status_code=STATUS_OF[decision], detail=MESSAGE_OF[decision])
 
 
-def _signature_matches(payload: bytes, signature: str, secret: str) -> bool:
+def signature_matches(payload: bytes, signature: str, secret: str) -> bool:
     """GitHub's HMAC, compared without leaking the expected value."""
     if not signature.startswith("sha256="):
         return False
@@ -295,7 +295,7 @@ async def _verify_by_lookup(
         raise HTTPException(status_code=401, detail="No webhook secret for this repository")
 
     secret, name = resolved
-    if not _signature_matches(payload, signature, secret):
+    if not signature_matches(payload, signature, secret):
         await service.record_signature_failure(event_type or "unknown", delivery_id)
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
     _count_verify(WebhookDecision.OK.value)

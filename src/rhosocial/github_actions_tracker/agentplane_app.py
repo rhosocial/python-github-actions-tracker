@@ -47,7 +47,7 @@ from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.rest.routes.runs import run_response
-from .adapters.rest.routes.webhooks import repository_full_name
+from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
 from .agentplane_scopes import (
     AGENTPLANE_TOOL_SCOPES,
     WEBHOOK_SCOPE,
@@ -371,10 +371,24 @@ class TrackerWebhookVerifier:
     the signature header and the headers to this object. The repository is read
     from the body only to choose the secret, exactly as the legacy route does,
     and the authorization service makes the decision.
+
+    When the authorization cache is disabled (the documented rollback switch)
+    the snapshot cannot answer, so this falls back to the legacy per-request
+    lookup -- including the ledger rows the old route wrote for a missing
+    secret or a bad signature. Without a webhook service the fallback refuses
+    instead of accepting.
     """
 
-    def __init__(self, authorization: Any) -> None:
+    def __init__(
+        self,
+        authorization: Any,
+        *,
+        webhook: Any = None,
+        database: Any = None,
+    ) -> None:
         self._authorization = authorization
+        self._webhook = webhook
+        self._database = database
 
     async def verify(
         self,
@@ -384,6 +398,10 @@ class TrackerWebhookVerifier:
         headers: Mapping[str, str],
     ) -> Principal | None:
         repository = repository_full_name(payload)
+        if self._authorization is None:
+            return None
+        if getattr(self._authorization, "cache_enabled", True) is False:
+            return await self._verify_by_lookup(repository, payload, signature, headers)
         verdict = await self._authorization.verify_webhook(repository, payload, signature)
         if verdict.decision is WebhookDecision.UNAVAILABLE:
             # The process cannot read its snapshot: it cannot tell a real
@@ -395,6 +413,33 @@ class TrackerWebhookVerifier:
             f"webhook:{verdict.repository}",
             frozenset({WEBHOOK_SCOPE}),
         )
+
+    async def _verify_by_lookup(
+        self,
+        repository: str,
+        payload: bytes,
+        signature: str,
+        headers: Mapping[str, str],
+    ) -> Principal | None:
+        """The pre-cache path, kept working as the rollback switch."""
+        if self._webhook is None:
+            return None
+        if self._database is not None:
+            async with self._database.connection():
+                resolved = await self._webhook.resolve_secret(repository)
+        else:
+            resolved = await self._webhook.resolve_secret(repository)
+
+        event_type = headers.get("x-github-event", "") or "unknown"
+        delivery_id = headers.get("x-github-delivery", "")
+        if resolved is None:
+            await self._webhook.record_missing_secret(event_type, delivery_id, repository)
+            return None
+        secret, name = resolved
+        if not signature_matches(payload, signature, secret):
+            await self._webhook.record_signature_failure(event_type, delivery_id)
+            return None
+        return Principal(f"webhook:{name}", frozenset({WEBHOOK_SCOPE}))
 
 
 class ProcessWebhook(AsyncAction):
@@ -451,11 +496,15 @@ def build_webhook_application(
     container: Any,
     *,
     authorization: Any = None,
+    webhook: Any = None,
+    database: Any = None,
     max_body_bytes: int | None = None,
     read_timeout: float | None = None,
 ) -> AsyncApplication:
     """Assemble the webhook receiver with the tracker's snapshot verification."""
     auth = authorization if authorization is not None else container.authorization
+    hook = webhook if webhook is not None else getattr(container, "webhook", None)
+    store = database if database is not None else getattr(container, "database", None)
     settings = getattr(container, "settings", None)
     auth_settings = getattr(settings, "auth", None)
     limit = (
@@ -482,7 +531,7 @@ def build_webhook_application(
             "webhook": arest_surface(
                 access=AccessConfig(
                     credential="hmac",
-                    hmac_verifier=TrackerWebhookVerifier(auth),
+                    hmac_verifier=TrackerWebhookVerifier(auth, webhook=hook, database=store),
                 ),
                 logging=LoggingConfig(),
                 tracing=TracingConfig(),

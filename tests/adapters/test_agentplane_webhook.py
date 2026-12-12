@@ -253,3 +253,38 @@ def test_real_route_refuses_an_oversized_body() -> None:
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "payload_too_large"
     assert service.calls == []
+
+
+def test_create_app_serves_the_agentplane_webhook_route() -> None:
+    """The real app registers the shell route from the lifespan (cutover proof)."""
+    from types import SimpleNamespace
+
+    from rhosocial.github_actions_tracker.adapters.rest.app import create_app
+
+    service = _WebhookService()
+    auth = _Authorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo"))
+    container = SimpleNamespace(
+        webhook=service,
+        authorization=auth,
+        database=None,
+        settings=SimpleNamespace(
+            auth=SimpleNamespace(
+                webhook_max_body_bytes=1024,
+                webhook_read_timeout_seconds=5.0,
+            )
+        ),
+    )
+    app = create_app(container)
+    with TestClient(app) as client:
+        response = client.post(
+            "/webhooks/github",
+            content=PAYLOAD,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": "sha256=ok",
+                "X-GitHub-Event": "workflow_run",
+            },
+        )
+    assert response.status_code == 200
+    assert response.json()["status"] == "processed"
+    assert service.calls and service.calls[0]["payload"] == PAYLOAD

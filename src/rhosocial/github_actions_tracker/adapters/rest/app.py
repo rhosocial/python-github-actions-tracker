@@ -18,7 +18,7 @@ from ...database import Database
 from ...observability.exposition import MetricsMiddleware
 from ..common.errors import GhatError, from_core_exception
 from .middleware.auth import ApiKeyMiddleware
-from .routes import jobs, repositories, runs, tokens, webhooks, workflows
+from .routes import jobs, repositories, runs, tokens, workflows
 
 #: The path prefix the webhook receiver owns. Kept here so the middleware and
 #: the route module cannot spell it differently.
@@ -35,6 +35,31 @@ def _error_response(exc: GhatError) -> JSONResponse:
             "details": exc.details,
         },
     )
+
+
+def _mount_webhook_shell(app: FastAPI, container: Container) -> None:
+    """Register the agentplane webhook receiver (replaces the legacy router).
+
+    Mounted from the lifespan because the container may be built there. The
+    shell owns ``/webhooks/github``; the tracker's own probes and middleware
+    stay where they are (``probes=False``). A container with no webhook
+    controller (a bare test double) gets no receiver.
+    """
+    if getattr(app.state, "agentplane_webhook_mounted", False):
+        return
+    webhook = getattr(container, "webhook", None)
+    if webhook is None:
+        return
+    from ...agentplane_app import build_webhook_application
+
+    application = build_webhook_application(
+        container,
+        authorization=getattr(container, "authorization", None),
+        webhook=webhook,
+        database=getattr(container, "database", None),
+    )
+    application.mount_rest(app, probes=False)
+    app.state.agentplane_webhook_mounted = True
 
 
 def create_app(
@@ -86,6 +111,11 @@ def create_app(
             async with startup():
                 ready = await Container.start(owned)
         app.state.container = ready
+
+        # The webhook receiver is mounted once the container exists: `serve
+        # webhook` builds it inside this lifespan, so assembly-time wiring
+        # would capture None. Registered before any request is served.
+        _mount_webhook_shell(app, ready)
         # Webhook-triggered log capture runs in this process only. Start its
         # bounded drain with the app and let in-flight writes finish before the
         # pool closes; nothing else in this service starts it.
@@ -172,7 +202,9 @@ def create_app(
     app.include_router(jobs.router, prefix="/api/v1")
     app.include_router(repositories.router, prefix="/api/v1")
     app.include_router(tokens.router, prefix="/api/v1")
-    app.include_router(webhooks.router)
+    # /webhooks/github is registered by the agentplane webhook shell from the
+    # lifespan (see _mount_webhook_shell): it is one ActionSpec-driven route,
+    # not a legacy router.
 
     # Probes. Two questions, deliberately answered by two paths:
     #
