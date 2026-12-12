@@ -129,7 +129,10 @@ def test_surface_carries_the_access_feature() -> None:
             return True
 
     container = SimpleNamespace(
-        query=object(), workflow=SimpleNamespace(), authorization=_Authorization()
+        query=object(),
+        workflow=SimpleNamespace(),
+        token=SimpleNamespace(),
+        authorization=_Authorization(),
     )
     application = build_rest_application(container, scopes=SCOPES)
     surface = application.surfaces["rest"]

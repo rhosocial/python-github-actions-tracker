@@ -12,7 +12,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, status
 
-from ....views import TokenRecord
 from ...common.errors import (
     ConflictError,
     DuplicateResourceError,
@@ -65,8 +64,22 @@ def _map_token_error(name: str, exc: Exception) -> GhatError:
     return InternalError(f"Token operation for '{name}' failed: {exc}")
 
 
-def _token_meta(record: TokenRecord) -> TokenMetaResponse:
-    """Shape a credential's metadata; the value never leaves the service."""
+def token_meta(record: Any) -> TokenMetaResponse:
+    """Shape a credential's metadata; the value never leaves the service.
+
+    Accepts both a ``TokenRecord`` (mutation results) and the mapping the list
+    path returns; neither carries the token value.
+    """
+    if isinstance(record, dict):
+        return TokenMetaResponse(
+            id=record["id"] or 0,
+            token_name=record["token_name"],
+            scope=record["scope"],
+            is_active=record["is_active"],
+            expires_at=record["expires_at"],
+            created_at=record["created_at"],
+            updated_at=record["updated_at"],
+        )
     return TokenMetaResponse(
         id=record.id or 0,
         token_name=record.name,
@@ -83,18 +96,7 @@ async def list_tokens(
     service=Depends(get_token_service),
 ) -> list[TokenMetaResponse]:
     """List token metadata; token values are never included."""
-    return [
-        TokenMetaResponse(
-            id=item["id"] or 0,
-            token_name=item["token_name"],
-            scope=item["scope"],
-            is_active=item["is_active"],
-            expires_at=item["expires_at"],
-            created_at=item["created_at"],
-            updated_at=item["updated_at"],
-        )
-        for item in await service.list_tokens()
-    ]
+    return [token_meta(item) for item in await service.list_tokens()]
 
 
 @router.post(
@@ -104,6 +106,7 @@ async def list_tokens(
 )
 async def add_token(
     request: AddTokenRequest,
+    http_request: Request,
 ) -> TokenMetaResponse:
     """Register a credential.
 
@@ -113,12 +116,12 @@ async def add_token(
     """
     from ....core import exceptions as core_errors
 
-    service = get_token_service()
+    service = get_token_service(http_request)
     try:
         record = await service.add_token(name=request.name, token=request.token)
     except core_errors.GhatError as e:
         raise _map_token_error(request.name, e) from e
-    return _token_meta(record)
+    return token_meta(record)
 
 
 @router.post("/tokens/{name}/verify")
@@ -139,18 +142,19 @@ async def verify_token(
 async def rotate_token(
     name: str,
     request: RotateTokenRequest,
+    http_request: Request,
 ) -> TokenMetaResponse:
     """Rotate a credential's value, keeping its identity and bindings."""
     from ....core import exceptions as core_errors
 
-    service = get_token_service()
+    service = get_token_service(http_request)
     try:
         record = await service.rotate_token(
             name=name, token=request.token, expires_at=request.expires_at
         )
     except core_errors.GhatError as e:
         raise _map_token_error(name, e) from e
-    return _token_meta(record)
+    return token_meta(record)
 
 
 @router.delete("/tokens/{name}", status_code=status.HTTP_204_NO_CONTENT)

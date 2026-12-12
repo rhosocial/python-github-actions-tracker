@@ -25,19 +25,24 @@ from rhosocial.agentplane import (
     AccessConfig,
     ActionContext,
     ActionSpec,
+    AgentplaneError,
     AsyncApplication,
     AsyncMountedAction,
     CliBinding,
+    DuplicateObject,
     FieldSpec,
     LoggingConfig,
     McpBinding,
     NotFound,
     Principal,
+    RateLimited,
     RestBinding,
     SchemaState,
     ServiceUnavailable,
+    StateConflict,
     TablePrefix,
     TracingConfig,
+    Unauthenticated,
     ValidationError,
     mapping_input,
 )
@@ -53,6 +58,7 @@ from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.mcp.tools.trigger import TriggerReporter
 from .adapters.rest.routes.runs import run_response
+from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .agentplane_scopes import (
@@ -830,6 +836,203 @@ def workflow_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- tokens REST slice --------------------------------------------------------
+
+TokenNameInput = mapping_input(
+    "TokenNameInput",
+    (FieldSpec("name", "string", required=True, description="Token alias"),),
+)
+
+AddTokenInput = mapping_input(
+    "AddTokenInput",
+    (
+        FieldSpec("name", "string", required=True),
+        FieldSpec("token", "string", required=True, description="fine-grained PAT"),
+        FieldSpec("repos", "array", description="Accepted by the route, not stored here"),
+        FieldSpec("expires_at", "string"),
+    ),
+)
+
+RotateTokenInput = mapping_input(
+    "RotateTokenInput",
+    (
+        FieldSpec("name", "string", required=True),
+        FieldSpec("token", "string", required=True),
+        FieldSpec("expires_at", "string"),
+    ),
+)
+
+
+def _token_error(name: str, exc: Exception) -> AgentplaneError:
+    """Map a core token error onto the framework's semantic vocabulary."""
+    from .core import exceptions as core_errors
+
+    if isinstance(exc, core_errors.TokenNotFoundError):
+        return NotFound(f"token {name}")
+    if isinstance(exc, core_errors.TokenAlreadyExistsError):
+        return DuplicateObject(f"token {name} already exists")
+    if isinstance(exc, core_errors.TokenInUseError):
+        return StateConflict(str(exc), details={"token_name": name})
+    if isinstance(exc, core_errors.TokenInvalidError):
+        return Unauthenticated(str(exc))
+    if isinstance(exc, core_errors.RateLimitError):
+        return RateLimited(str(exc))
+    if isinstance(exc, core_errors.ValidationError):
+        return ValidationError(str(exc))
+    if isinstance(exc, core_errors.GithubAPIError):
+        return ServiceUnavailable(str(exc))
+    return AgentplaneError(f"token operation for {name!r} failed: {exc}")
+
+
+def _expiry(value: str | None) -> Any:
+    if not value:
+        return None
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValidationError("expires_at must be ISO-8601") from exc
+
+
+class ListTokens(AsyncAction):
+    """``GET /api/v1/tokens`` as an Action."""
+
+    def __init__(self, token: Any) -> None:
+        self._token = token
+
+    async def run(self, ctx: ActionContext) -> list[dict[str, Any]]:
+        items = await self._token.list_tokens()
+        return [token_meta(item).model_dump(mode="json") for item in items]
+
+
+class AddToken(AsyncAction):
+    """``POST /api/v1/tokens`` as an Action."""
+
+    def __init__(self, token: Any) -> None:
+        self._token = token
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            record = await self._token.add_token(name=data.name, token=data.token)
+        except Exception as exc:  # noqa: BLE001 - the adapter's mapping, made semantic
+            raise _token_error(data.name, exc) from exc
+        return token_meta(record).model_dump(mode="json")
+
+
+class VerifyToken(AsyncAction):
+    """``POST /api/v1/tokens/{name}/verify`` as an Action."""
+
+    def __init__(self, token: Any) -> None:
+        self._token = token
+
+    async def run(self, ctx: ActionContext) -> Any:
+        name = ctx.input.name
+        try:
+            return await self._token.verify_token(name=name)
+        except Exception as exc:  # noqa: BLE001
+            raise _token_error(name, exc) from exc
+
+
+class RotateToken(AsyncAction):
+    """``PATCH /api/v1/tokens/{name}`` as an Action."""
+
+    def __init__(self, token: Any) -> None:
+        self._token = token
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        try:
+            record = await self._token.rotate_token(
+                name=data.name, token=data.token, expires_at=_expiry(data.expires_at)
+            )
+        except AgentplaneError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise _token_error(data.name, exc) from exc
+        return token_meta(record).model_dump(mode="json")
+
+
+class DeleteToken(AsyncAction):
+    """``DELETE /api/v1/tokens/{name}`` as an Action."""
+
+    def __init__(self, token: Any) -> None:
+        self._token = token
+
+    async def run(self, ctx: ActionContext) -> None:
+        name = ctx.input.name
+        try:
+            await self._token.delete_token(name=name)
+        except Exception as exc:  # noqa: BLE001
+            raise _token_error(name, exc) from exc
+
+
+def token_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the tokens REST group once (operator-only surface)."""
+    admin = frozenset({"ghat.admin:admin"})
+    return (
+        ActionSpec(
+            id="tokens.list",
+            action=ListTokens(container.token),
+            track="async",
+            input=None,
+            scopes=admin,
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/tokens", method="GET"),
+        ),
+        ActionSpec(
+            id="tokens.add",
+            action=AddToken(container.token),
+            track="async",
+            input=AddTokenInput,
+            scopes=admin,
+            effect="write",
+            idempotent=False,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/tokens", method="POST", status=201),
+        ),
+        ActionSpec(
+            id="tokens.verify",
+            action=VerifyToken(container.token),
+            track="async",
+            input=TokenNameInput,
+            scopes=admin,
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/tokens/{name}/verify", method="POST"),
+        ),
+        ActionSpec(
+            id="tokens.rotate",
+            action=RotateToken(container.token),
+            track="async",
+            input=RotateTokenInput,
+            scopes=admin,
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/tokens/{name}", method="PATCH"),
+        ),
+        ActionSpec(
+            id="tokens.delete",
+            action=DeleteToken(container.token),
+            track="async",
+            input=TokenNameInput,
+            scopes=admin,
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/tokens/{name}", method="DELETE", status=204),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -1003,6 +1206,10 @@ def build_rest_application(
             *(
                 AsyncMountedAction(spec=spec, surface="rest")
                 for spec in workflow_route_specs(container)
+            ),
+            *(
+                AsyncMountedAction(spec=spec, surface="rest")
+                for spec in token_route_specs(container)
             ),
         ),
         surfaces={

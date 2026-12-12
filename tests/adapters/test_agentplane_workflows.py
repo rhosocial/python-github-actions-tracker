@@ -74,7 +74,10 @@ def _legacy_client(service: _WorkflowService) -> TestClient:
 
 def _migrated_client(service: _WorkflowService) -> TestClient:
     container = SimpleNamespace(
-        workflow=service, query=SimpleNamespace(), authorization=_Authorization()
+        workflow=service,
+        query=SimpleNamespace(),
+        token=SimpleNamespace(),
+        authorization=_Authorization(),
     )
     app = FastAPI()
     build_rest_application(container, scopes=["ghat:read", "ghat:write"]).mount_rest(app)
