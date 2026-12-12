@@ -28,10 +28,6 @@ from ... import __version__
 from ...build import build_info
 from .resources.run_status import register_run_status_resources
 from .scopes import SCOPES, TOOL_SCOPES
-from .tools.query import register_query_tools
-from .tools.repository import register_repository_tools
-from .tools.status import register_status_tools
-from .tools.trigger import register_trigger_tools
 
 log = logging.getLogger(__name__)
 
@@ -89,12 +85,12 @@ def create_mcp_server(
     _count_tool_calls(server)
     services = container if container is not None else _UnboundContainer()
 
-    # Read-only tools first: they are the ones a model should reach for.
-    register_status_tools(server, services)
-    register_repository_tools(server, services)
-    register_query_tools(server, services)
-    # Writes last, so they are the tail of the list rather than the opening.
-    register_trigger_tools(server, services)
+    # Tools are declared by agentplane ActionSpecs (one declaration, four
+    # protocol shells). MCP resources are not part of the agentplane contract
+    # yet, so the run-status resources stay registered through the SDK here.
+    from ...agentplane_app import build_application
+
+    build_application(services).mount_mcp(server)
 
     register_run_status_resources(server, services)
 

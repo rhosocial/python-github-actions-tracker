@@ -57,6 +57,7 @@ from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
+from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
 from .adapters.mcp.tools.query import QueryReporter
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
@@ -206,7 +207,9 @@ def ci_status_spec(container: Any) -> ActionSpec:
         effect="read",
         credential="required",
         surfaces=frozenset({"mcp"}),
-        mcp=McpBinding(tool=TOOL_NAME, read_only_hint=True),
+        mcp=McpBinding(
+            tool=TOOL_NAME, description=TOOL_DESCRIPTIONS[TOOL_NAME], read_only_hint=True
+        ),
     )
 
 
@@ -296,7 +299,11 @@ def list_repos_spec(container: Any) -> ActionSpec:
         effect="read",
         credential="required",
         surfaces=frozenset({"mcp"}),
-        mcp=McpBinding(tool="list_repos", read_only_hint=True),
+        mcp=McpBinding(
+            tool="list_repos",
+            description=TOOL_DESCRIPTIONS["list_repos"],
+            read_only_hint=True,
+        ),
     )
 
 
@@ -530,6 +537,7 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             surfaces=frozenset({"mcp"}),
             mcp=McpBinding(
                 tool="trigger_workflow",
+                description=TOOL_DESCRIPTIONS["trigger_workflow"],
                 read_only_hint=False,
                 destructive_hint=False,
                 idempotent_hint=False,
@@ -549,6 +557,7 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             surfaces=frozenset({"mcp"}),
             mcp=McpBinding(
                 tool="rerun_run",
+                description=TOOL_DESCRIPTIONS["rerun_run"],
                 read_only_hint=False,
                 destructive_hint=False,
                 idempotent_hint=False,
@@ -568,6 +577,7 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             surfaces=frozenset({"mcp"}),
             mcp=McpBinding(
                 tool="cancel_run",
+                description=TOOL_DESCRIPTIONS["cancel_run"],
                 read_only_hint=False,
                 destructive_hint=False,
                 idempotent_hint=True,
@@ -717,7 +727,7 @@ def query_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
             effect="read",
             credential="required",
             surfaces=frozenset({"mcp"}),
-            mcp=McpBinding(tool=name, read_only_hint=True),
+            mcp=McpBinding(tool=name, description=TOOL_DESCRIPTIONS[name], read_only_hint=True),
         )
         for name, input_type in _QUERY_TOOLS
     )
@@ -1553,11 +1563,11 @@ def build_application(container: Any) -> AsyncApplication:
         actions=(
             AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
             AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
+            *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
             *(
                 AsyncMountedAction(spec=spec, surface="mcp")
                 for spec in trigger_tool_specs(container)
             ),
-            *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
         ),
         surfaces={
             "mcp": arest_surface(

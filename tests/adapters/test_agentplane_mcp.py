@@ -321,6 +321,17 @@ def test_missing_identity_is_refused_before_the_action() -> None:
         raise AssertionError("an anonymous caller reached the action")
 
 
+def test_tool_descriptions_are_the_legacy_text() -> None:
+    from rhosocial.github_actions_tracker.adapters.mcp.descriptions import TOOL_DESCRIPTIONS
+
+    server = MCPServer("test")
+    build_application(_container()).mount_mcp(server)
+    for name, expected in TOOL_DESCRIPTIONS.items():
+        tool = server._tool_manager.get_tool(name)
+        assert tool is not None, name
+        assert tool.description == expected, name
+
+
 def test_tool_is_registered_with_spec_schema_and_annotations() -> None:
     server = MCPServer("test")
     build_application(_container()).mount_mcp(server)
