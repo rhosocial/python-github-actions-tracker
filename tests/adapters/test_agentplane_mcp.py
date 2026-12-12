@@ -1,0 +1,131 @@
+# tests/adapters/test_agentplane_mcp.py
+"""A1.3 slice: the ci_status tool through the agentplane MCP shell.
+
+The point of the slice is equivalence: the legacy adapter and the agentplane
+Action call the same ``CiStatusReporter``, so their payloads must be identical.
+The shell adds declaration (ActionSpec), scope enforcement (AccessFeature) and
+schema generation -- not behaviour.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+from mcp.server import MCPServer
+from rhosocial.agentplane import ActionContext, Principal
+
+from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status_tools
+from rhosocial.github_actions_tracker.agentplane_app import (
+    CiStatusInput,
+    build_application,
+)
+from rhosocial.github_actions_tracker.views import (
+    BindingSummary,
+    StatusSnapshot,
+    StreamHealth,
+)
+
+
+class _Repositories:
+    async def list_repositories(self, filter=None):  # noqa: ANN001, ANN202
+        return [SimpleNamespace(full_name="acme/demo", is_private=False, default_branch="main")]
+
+    async def binding_summary(self):  # noqa: ANN202
+        return BindingSummary(bound=1, anonymous=0)
+
+    async def workflows_of(self, names):  # noqa: ANN001, ANN202
+        workflow = SimpleNamespace(path=".github/workflows/ci.yml", name="CI")
+        return {"acme/demo": [workflow]}
+
+
+class _Tokens:
+    async def list_tokens(self, limit=100, offset=0):  # noqa: ANN001, ANN202
+        return [
+            {
+                "credential": "pat/work",
+                "owner_login": "alice",
+                "is_active": True,
+                "expires_at": None,
+                "can_write_actions": True,
+            }
+        ]
+
+
+class _Status:
+    async def snapshot(self):  # noqa: ANN202
+        return StatusSnapshot(
+            repository_count=1,
+            runs_tracked=2,
+            streams={"workflow_run": StreamHealth(event_type="workflow_run")},
+            push_channel="unknown",
+        )
+
+
+def _container() -> SimpleNamespace:
+    return SimpleNamespace(repository=_Repositories(), token=_Tokens(), status=_Status())
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.registered: dict[str, object] = {}
+
+    def tool(self, *, name: str, **_: object):
+        def decorate(function):
+            self.registered[name] = function
+            return function
+
+        return decorate
+
+
+def _legacy_payload(container) -> dict:
+    recorder = _Recorder()
+    status_tools.register_status_tools(recorder, container)  # type: ignore[arg-type]
+    return asyncio.run(recorder.registered["ci_status"](include_repositories=True))  # type: ignore[operator]
+
+
+def _agentplane_payload(container) -> dict:
+    application = build_application(container)
+    ctx = ActionContext(
+        identity=Principal("alice", frozenset({"ghat:read"})),
+        input=CiStatusInput(),
+    )
+
+    async def run() -> dict:
+        return await application.dispatch("ci_status", ctx)
+
+    return asyncio.run(run())
+
+
+def test_action_and_legacy_tool_return_the_same_payload() -> None:
+    container = _container()
+    assert _agentplane_payload(container) == _legacy_payload(container)
+
+
+def test_missing_identity_is_refused_before_the_action() -> None:
+    from rhosocial.agentplane import Unauthenticated
+
+    application = build_application(_container())
+    ctx = ActionContext(input=CiStatusInput())
+
+    async def run() -> None:
+        await application.dispatch("ci_status", ctx)
+
+    try:
+        asyncio.run(run())
+    except Unauthenticated:
+        pass
+    else:  # pragma: no cover - the assertion above is the contract
+        raise AssertionError("an anonymous caller reached the action")
+
+
+def test_tool_is_registered_with_spec_schema_and_annotations() -> None:
+    server = MCPServer("test")
+    build_application(_container()).mount_mcp(server)
+    tool = server._tool_manager.get_tool("ci_status")
+    assert tool is not None
+    properties = tool.parameters["properties"]
+    assert properties["repository"]["type"] == "string"
+    assert properties["include_repositories"]["type"] == "boolean"
+    assert tool.annotations is not None
+    assert tool.annotations.read_only_hint is True

@@ -278,22 +278,19 @@ def _trigger_scope(
     ]
 
 
-def register_status_tools(server: MCPServer, container: Any) -> None:
-    """Register the status MCP tool."""
+class CiStatusReporter:
+    """Assemble the ``ci_status`` payload from service answers.
 
-    @server.tool(
-        name="ci_status",
-        description=(
-            "Describe this service and what you may do with it: identity, tracked "
-            "repositories, whether triggering is possible and for which workflows, "
-            "the limits that shape results (log window, page size, wait budget), "
-            "health signals and how full the database is. Call it once when unsure "
-            "what is permitted, instead of discovering limits by triggering errors. "
-            "It never changes anything."
-        ),
-        annotations=READ_ONLY,
-    )
-    async def ci_status(
+    Protocol-neutral: the legacy MCP adapter and the agentplane Action both call
+    :meth:`report`, so the migration moves wiring, not business logic.
+    """
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def report(
+        self,
+        *,
         repository: str | None = None,
         include_repositories: bool = True,
     ) -> dict[str, Any]:
@@ -309,6 +306,7 @@ def register_status_tools(server: MCPServer, container: Any) -> None:
             A self-description: ``mode``, ``identity``, ``capabilities``,
             ``limits``, ``health`` and ``storage``.
         """
+        container = self._container
 
         try:
             tokens = await container.token.list_tokens()
@@ -424,3 +422,30 @@ def register_status_tools(server: MCPServer, container: Any) -> None:
 
         except Exception as exc:  # noqa: BLE001 - shaped for the caller
             raise error_envelope(exc) from exc
+
+
+def register_status_tools(server: MCPServer, container: Any) -> None:
+    """Register the status MCP tool."""
+    reporter = CiStatusReporter(container)
+
+    @server.tool(
+        name="ci_status",
+        description=(
+            "Describe this service and what you may do with it: identity, tracked "
+            "repositories, whether triggering is possible and for which workflows, "
+            "the limits that shape results (log window, page size, wait budget), "
+            "health signals and how full the database is. Call it once when unsure "
+            "what is permitted, instead of discovering limits by triggering errors. "
+            "It never changes anything."
+        ),
+        annotations=READ_ONLY,
+    )
+    async def ci_status(
+        repository: str | None = None,
+        include_repositories: bool = True,
+    ) -> dict[str, Any]:
+        """Report identity, capabilities, limits and health."""
+        return await reporter.report(
+            repository=repository,
+            include_repositories=include_repositories,
+        )
