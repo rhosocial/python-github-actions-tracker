@@ -36,6 +36,7 @@ from rhosocial.agentplane import (
     FieldSpec,
     LoggingConfig,
     McpBinding,
+    McpResourceBinding,
     NotFound,
     PermissionDenied,
     Principal,
@@ -1548,6 +1549,110 @@ def run_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- MCP resources ------------------------------------------------------------
+
+
+RunStatusResourceInput = mapping_input(
+    "RunStatusResourceInput",
+    (FieldSpec("run_id", "string", required=True, description="GitHub run id"),),
+)
+
+RepositoryRunsResourceInput = mapping_input(
+    "RepositoryRunsResourceInput",
+    (FieldSpec("repo_full_name", "string", required=True, description="owner/repo"),),
+)
+
+
+class ReadRunStatusResource(AsyncAction):
+    """``the tracker://runs/{run_id}/status``: the stored status of one run."""
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        raw = ctx.input.run_id
+        try:
+            run = await self._container.query.get_run_status_by_id(int(raw))
+        except Exception as exc:  # noqa: BLE001 - resources report, never raise
+            return {"run_id": raw, "error": f"{exc.__class__.__name__}: {exc}"}
+        return {
+            "run_id": run.run_id,
+            "status": run.status,
+            "conclusion": run.conclusion,
+            "branch": run.branch,
+            "commit_sha": run.commit_sha,
+            "completed_at": run.completed_at.isoformat() if run.completed_at else None,
+            "hint": (
+                "Read from GitHub. Call get_run for the job roster, then get_job "
+                "for the steps of the job that failed."
+            ),
+        }
+
+
+class ReadRepositoryRunsResource(AsyncAction):
+    """``the tracker://repositories/{repo_full_name}/runs``: recent stored runs."""
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        repository = ctx.input.repo_full_name
+        try:
+            runs = await self._container.query.list_runs(repository, per_page=10)
+        except Exception as exc:  # noqa: BLE001 - resources report, never raise
+            return {"repository": repository, "error": f"{exc.__class__.__name__}: {exc}"}
+        return {
+            "repository": repository,
+            "runs": [
+                {
+                    "run_id": run.run_id,
+                    "run_number": run.run_number,
+                    "status": run.status,
+                    "conclusion": run.conclusion,
+                    "branch": run.branch,
+                    "created_at": run.created_at.isoformat() if run.created_at else None,
+                }
+                for run in runs
+            ],
+        }
+
+
+def mcp_resource_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the MCP resources once (read-only, local-only reads)."""
+    return (
+        ActionSpec(
+            id="resources.run_status",
+            action=ReadRunStatusResource(container),
+            track="async",
+            input=RunStatusResourceInput,
+            scopes=frozenset({"ghat.runs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp_resource=McpResourceBinding(
+                uri="the tracker://runs/{run_id}/status",
+                name="run-status",
+                description="A run's stored status, read locally.",
+            ),
+        ),
+        ActionSpec(
+            id="resources.repository_runs",
+            action=ReadRepositoryRunsResource(container),
+            track="async",
+            input=RepositoryRunsResourceInput,
+            scopes=frozenset({"ghat.runs:read"}),
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp_resource=McpResourceBinding(
+                uri="the tracker://repositories/{repo_full_name}/runs",
+                name="repository-runs",
+                description="The most recent stored runs of a repository.",
+            ),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -1561,6 +1666,10 @@ def build_application(container: Any) -> AsyncApplication:
             *(
                 AsyncMountedAction(spec=spec, surface="mcp")
                 for spec in trigger_tool_specs(container)
+            ),
+            *(
+                AsyncMountedAction(spec=spec, surface="mcp")
+                for spec in mcp_resource_specs(container)
             ),
         ),
         surfaces={

@@ -26,7 +26,6 @@ from mcp.server import MCPServer
 
 from ... import __version__
 from ...build import build_info
-from .resources.run_status import register_run_status_resources
 from .scopes import SCOPES, TOOL_SCOPES
 
 log = logging.getLogger(__name__)
@@ -85,14 +84,11 @@ def create_mcp_server(
     _count_tool_calls(server)
     services = container if container is not None else _UnboundContainer()
 
-    # Tools are declared by agentplane ActionSpecs (one declaration, four
-    # protocol shells). MCP resources are not part of the agentplane contract
-    # yet, so the run-status resources stay registered through the SDK here.
+    # Tools and resources are declared by agentplane ActionSpecs (one
+    # declaration, four protocol shells).
     from ...agentplane_app import build_application
 
     build_application(services).mount_mcp(server)
-
-    register_run_status_resources(server, services)
 
     return server
 
