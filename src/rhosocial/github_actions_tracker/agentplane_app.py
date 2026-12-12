@@ -17,6 +17,7 @@ The tracker is async end to end, so this slice uses the async track only.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 from rhosocial.agentplane import (
@@ -27,15 +28,63 @@ from rhosocial.agentplane import (
     AsyncMountedAction,
     LoggingConfig,
     McpBinding,
+    SchemaState,
+    TablePrefix,
     ValidationError,
 )
 from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
+from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.surfaces.async_ import arest_surface
 
 from .adapters.mcp.tools.status import CiStatusReporter
 
 TOOL_NAME = "ci_status"
+
+
+class TrackerStorage(AsyncStorageModule):
+    """Adapt the tracker's ``Database`` to agentplane's storage seam.
+
+    The tracker already owns pooling and a per-operation scope; this adapter
+    only translates names (``timeout`` vs keyword-only ``timeout``,
+    ``ping(timeout=)`` vs ``ping(timeout_seconds=)``) and the schema-state
+    vocabulary (a string on the tracker, a structured value here).
+    """
+
+    def __init__(self, database: Any = None, *, schema_state: str = "") -> None:
+        self._database = database
+        self._schema_state = schema_state
+        self.prefix = TablePrefix("ghat_")
+
+    def connection(self, timeout: float = 2.0) -> AbstractAsyncContextManager[Any]:
+        if self._database is None:
+            return _null_scope()
+        return self._database.connection(timeout=timeout)
+
+    async def ping(self, timeout_seconds: float = 2.0) -> bool:
+        if self._database is None:
+            return True
+        try:
+            await self._database.ping(timeout=timeout_seconds)
+        except Exception:  # noqa: BLE001 - a probe answers, it never raises
+            return False
+        return True
+
+    def schema_state(self) -> SchemaState:
+        text = self._schema_state.strip()
+        if text == "ok":
+            return SchemaState()
+        if text.startswith("missing:"):
+            names = tuple(
+                part.strip() for part in text[len("missing:") :].split(",") if part.strip()
+            )
+            return SchemaState(missing_tables=names)
+        return SchemaState(not_applicable=True)
+
+
+@asynccontextmanager
+async def _null_scope():
+    yield None
 
 
 class CiStatusInput:
