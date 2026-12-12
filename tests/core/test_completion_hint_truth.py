@@ -67,9 +67,9 @@ class TestWaitForRunHint:
         """
         import inspect
 
-        from rhosocial.github_actions_tracker.adapters.mcp.tools import query as tool
+        from rhosocial.github_actions_tracker.adapters.mcp.tools.query import QueryReporter
 
-        source = inspect.getsource(tool.register_query_tools)
+        source = inspect.getsource(QueryReporter.wait_for_run)
         assert WINDOW in source, (
             "wait_for_run's completion hint no longer says how long GitHub keeps "
             "serving the per-step archive, so a caller reading a failed step "

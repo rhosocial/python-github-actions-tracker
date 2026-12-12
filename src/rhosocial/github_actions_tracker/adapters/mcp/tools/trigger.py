@@ -23,12 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server import MCPServer
-
 from ..result import (
-    NOT_IDEMPOTENT,
-    NOT_IDEMPOTENT_RERUN,
-    SAFE_WRITE,
     duration_block,
     error_envelope,
     with_hint,
@@ -217,127 +212,6 @@ class TriggerReporter:
             "Cancellation is asynchronous. Call get_run after a few seconds to "
             "confirm the final state; do not cancel again.",
         )
-
-
-def register_trigger_tools(server: MCPServer, container: Any) -> None:
-    """Register the trigger MCP tools."""
-    reporter = TriggerReporter(container)
-
-    @server.tool(
-        name="trigger_workflow",
-        description=(
-            "Dispatch a GitHub Actions workflow and register the run it creates. "
-            "This spends CI minutes and may deploy: call it only when the user "
-            "explicitly asked for a run on this workflow and ref. It is NOT "
-            "idempotent -- if the call times out or the outcome is unclear, call "
-            "find_runs for this ref before retrying, because a retry starts a "
-            "second run. The workflow must declare workflow_dispatch and must "
-            "already be known to this service. Pass if_absent=true when the goal "
-            'is "this commit has run" rather than "start another run": it '
-            "returns the existing run for the ref's head commit instead of "
-            "spending CI minutes a second time."
-        ),
-        annotations=NOT_IDEMPOTENT,
-    )
-    async def trigger_workflow(
-        repository: str,
-        workflow: str,
-        ref: str,
-        inputs: dict[str, str] | None = None,
-        if_absent: bool = False,
-        commit_sha: str | None = None,
-    ) -> dict[str, Any]:
-        """Trigger a workflow run.
-
-        Args:
-            repository: ``owner/repo``.
-            workflow: Workflow path or file name (stable), or its numeric id; a
-                display name does not resolve, because it differs per branch. It must exist in
-                the repository's workflow list.
-            ref: Branch or tag to run on.
-            inputs: ``workflow_dispatch`` inputs, as strings.
-            if_absent: Return the run this workflow already has for the ref's
-                head commit, when there is one, instead of dispatching again.
-                The answer says ``dispatched: false`` in that case.
-            commit_sha: The commit ``if_absent`` checks. Read from the ref's head
-                when omitted; pass it when the credential cannot read branches
-                (Actions-only tokens) -- the error says so.
-
-        Returns:
-            The run's id, and whether this call started it.
-        """
-        return await reporter.trigger_workflow(
-            repository=repository,
-            workflow=workflow,
-            ref=ref,
-            inputs=inputs,
-            if_absent=if_absent,
-            commit_sha=commit_sha,
-        )
-
-    @server.tool(
-        name="rerun_run",
-        description=(
-            "Re-run an existing workflow run. This spends CI minutes and repeats "
-            "whatever the original run did -- including a deployment -- so call it "
-            "only when the user asked for it. It is NOT idempotent: check get_run "
-            "first, and do not retry blindly after an unclear response. A re-run "
-            "keeps the same run_id and starts a new attempt (run_attempt + 1), so "
-            "the jobs you see afterwards belong to the new attempt. Pass "
-            "failed_only=true to re-run just the jobs that failed (plus the jobs "
-            "they depend on, which GitHub re-runs too): the run must be completed "
-            "and its latest attempt must have at least one failed job, otherwise "
-            "nothing is sent to GitHub and the call reports why."
-        ),
-        annotations=NOT_IDEMPOTENT_RERUN,
-    )
-    async def rerun_run(
-        repository: str,
-        run_id: int,
-        failed_only: bool = False,
-    ) -> dict[str, Any]:
-        """Re-run a workflow run.
-
-        Args:
-            repository: ``owner/repo``.
-            run_id: GitHub run id to re-run.
-            failed_only: Re-run only the failed jobs of the latest attempt instead
-                of every job. GitHub also re-runs their dependencies; the
-                ``reran_jobs`` answer names the ones this service selected, from
-                its own stored rows. Off by default, and off means every job.
-
-        Returns:
-            The run that was re-triggered.
-        """
-        return await reporter.rerun_run(
-            repository=repository, run_id=run_id, failed_only=failed_only
-        )
-
-    @server.tool(
-        name="cancel_run",
-        description=(
-            "Cancel a queued or in-progress run. Use it when a push superseded a "
-            "run that is still burning CI minutes -- cheaper than letting a wide "
-            "matrix finish work nobody will read. Cancellation is asynchronous: "
-            "GitHub acknowledges the request and the runner stops a moment later, "
-            "so the returned status may still be in_progress. Safe to repeat."
-        ),
-        annotations=SAFE_WRITE,
-    )
-    async def cancel_run(
-        repository: str,
-        run_id: int,
-    ) -> dict[str, Any]:
-        """Cancel a workflow run.
-
-        Args:
-            repository: ``owner/repo``.
-            run_id: GitHub run id to cancel.
-
-        Returns:
-            The run state GitHub reports right after the request.
-        """
-        return await reporter.cancel_run(repository=repository, run_id=run_id)
 
 
 def _credential_error(repository: str) -> Exception:

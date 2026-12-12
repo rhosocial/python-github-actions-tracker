@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
+from agentplane_support import register_tools
 
 #: The query controller the registered tools serve from, set by ``_patch``.
 _SERVICE: object = None
@@ -32,7 +32,7 @@ def _load_tools() -> dict[str, object]:
             return decorate
 
     recorder = Recorder()
-    query_tools.register_query_tools(recorder, SimpleNamespace(query=_SERVICE))  # type: ignore[arg-type]
+    register_tools(recorder, SimpleNamespace(query=_SERVICE))  # type: ignore[arg-type]
     return recorder.registered
 
 

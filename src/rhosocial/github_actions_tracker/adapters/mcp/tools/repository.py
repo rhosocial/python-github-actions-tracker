@@ -12,10 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server import MCPServer
-
 from ....views import as_utc
-from ..result import READ_ONLY, error_envelope, paged, with_hint
+from ..result import error_envelope, paged, with_hint
 
 
 def _repository_entry(repo: Any) -> dict[str, Any]:
@@ -132,33 +130,3 @@ class ListReposReporter:
 
         except Exception as exc:  # noqa: BLE001 - shaped for the caller
             raise error_envelope(exc) from exc
-
-
-def register_repository_tools(server: MCPServer, container: Any) -> None:
-    """Register the repository MCP tool."""
-    reporter = ListReposReporter(container)
-
-    @server.tool(
-        name="list_repos",
-        description=(
-            "List the repositories this service tracks. Pass a repository to get "
-            "that one's details and its workflows (name, path, state) instead of "
-            "the whole list. Start here when you do not know what the user has "
-            "authorized; the tool only reports what is already subscribed and "
-            "never adds anything."
-        ),
-        annotations=READ_ONLY,
-    )
-    async def list_repos(
-        repository: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-        refresh: bool = False,
-    ) -> dict[str, Any]:
-        """List tracked repositories, or describe one of them."""
-        return await reporter.report(
-            repository=repository,
-            limit=limit,
-            offset=offset,
-            refresh=refresh,
-        )

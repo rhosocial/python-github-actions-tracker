@@ -23,6 +23,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from agentplane_support import register_tools
 
 from rhosocial.github_actions_tracker.controllers.dispatch import DispatchController
 from rhosocial.github_actions_tracker.controllers.trigger import TriggerController
@@ -198,7 +199,7 @@ class TestTheAdapterPassesItThrough:
 
         tools = _registered(
             trigger_tools,
-            trigger_tools.register_trigger_tools,
+            register_tools,
             monkeypatch,
             result=None,
             trigger=_Trigger(),

@@ -20,8 +20,9 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+from agentplane_support import register_tools
+
 from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
-from rhosocial.github_actions_tracker.adapters.mcp.tools import trigger as trigger_tools
 from rhosocial.github_actions_tracker.views import DurationSample, RunView, RunWaitView
 
 SAMPLE = DurationSample(samples=5, p50_seconds=120.0, p90_seconds=240.0)
@@ -43,8 +44,8 @@ class _Recorder:
 
 def _tools(container: SimpleNamespace) -> dict[str, Any]:
     recorder = _Recorder()
-    query_tools.register_query_tools(recorder, container)
-    trigger_tools.register_trigger_tools(recorder, container)
+    register_tools(recorder, container)
+    register_tools(recorder, container)
     return recorder.registered
 
 

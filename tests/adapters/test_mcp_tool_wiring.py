@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
+from agentplane_support import register_tools
+
 from rhosocial.github_actions_tracker.views import JobLogsView, RunRecord
 
 
@@ -38,7 +39,7 @@ class _Recorder:
 
 def _tools(container: SimpleNamespace) -> dict[str, object]:
     recorder = _Recorder()
-    query_tools.register_query_tools(recorder, container)
+    register_tools(recorder, container)
     return recorder.registered
 
 

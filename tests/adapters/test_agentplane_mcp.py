@@ -12,12 +12,10 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+from agentplane_support import register_tools
 from mcp.server import MCPServer
 from rhosocial.agentplane import ActionContext, Principal
 
-from rhosocial.github_actions_tracker.adapters.mcp.tools import repository as repository_tools
-from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status_tools
-from rhosocial.github_actions_tracker.adapters.mcp.tools import trigger as trigger_tools
 from rhosocial.github_actions_tracker.agentplane_app import (
     CancelRunInput,
     CiStatusInput,
@@ -119,7 +117,7 @@ class _Recorder:
 
 def _legacy_payload(container) -> dict:
     recorder = _Recorder()
-    status_tools.register_status_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     return asyncio.run(recorder.registered["ci_status"](include_repositories=True))  # type: ignore[operator]
 
 
@@ -145,7 +143,7 @@ def test_list_repos_action_and_legacy_tool_agree() -> None:
     container = SimpleNamespace(repository=_RepositoriesForListing())
 
     recorder = _Recorder()
-    repository_tools.register_repository_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     legacy = asyncio.run(recorder.registered["list_repos"](limit=10))  # type: ignore[operator]
 
     application = build_application(container)
@@ -217,7 +215,7 @@ def _trigger_container(result) -> tuple[SimpleNamespace, _TriggerService]:  # no
 
 def _legacy_trigger_tool(name: str, container: SimpleNamespace):
     recorder = _Recorder()
-    trigger_tools.register_trigger_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     return recorder.registered[name]
 
 

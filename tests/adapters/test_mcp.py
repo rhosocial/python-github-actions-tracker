@@ -16,6 +16,8 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+from agentplane_support import register_tools
+
 from rhosocial.github_actions_tracker.adapters.mcp.logs import (
     DEFAULT_TAIL,
     MAX_CHARS,
@@ -347,7 +349,6 @@ def test_the_trigger_scope_lists_the_workflows_it_was_given() -> None:
 
 def test_ci_status_reports_what_the_services_say(monkeypatch) -> None:
     """The payload is assembled from service answers, never from a query."""
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status_tools
     from rhosocial.github_actions_tracker.views import BindingSummary, StatusSnapshot, StreamHealth
 
     repo = SimpleNamespace(full_name="acme/demo", is_private=False, default_branch="main")
@@ -399,7 +400,7 @@ def test_ci_status_reports_what_the_services_say(monkeypatch) -> None:
             return decorate
 
     recorder = _Recorder()
-    status_tools.register_status_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     payload = asyncio.run(
         recorder.registered["ci_status"](include_repositories=True)  # type: ignore[operator]
     )
@@ -428,7 +429,6 @@ def test_ci_status_storage_is_the_advisor_answer_verbatim(monkeypatch) -> None:
     ``None`` -- nothing is capable of measuring, which is not the same as
     measuring and finding zero.
     """
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status_tools
     from rhosocial.github_actions_tracker.introspection import StorageReport, TableUsage
 
     repo = SimpleNamespace(full_name="acme/demo", is_private=False, default_branch="main")
@@ -478,7 +478,7 @@ def test_ci_status_storage_is_the_advisor_answer_verbatim(monkeypatch) -> None:
 
     def _payload(container) -> dict:
         recorder = _Recorder()
-        status_tools.register_status_tools(recorder, container)
+        register_tools(recorder, container)
         return asyncio.run(recorder.registered["ci_status"](include_repositories=False))
 
     built = SimpleNamespace(
@@ -566,7 +566,7 @@ def test_a_rerun_reports_the_attempt_it_started(monkeypatch) -> None:
 
     tools = _registered(
         trigger_tools,
-        trigger_tools.register_trigger_tools,
+        register_tools,
         monkeypatch,
         result=RunView(
             run_id=90_001,
@@ -592,7 +592,7 @@ def test_a_rerun_github_has_not_reflected_yet_says_so(monkeypatch) -> None:
 
     tools = _registered(
         trigger_tools,
-        trigger_tools.register_trigger_tools,
+        register_tools,
         monkeypatch,
         result=RunView(run_id=90_001, status="queued", attempt=1, previous_attempt=1),
     )
@@ -609,7 +609,7 @@ def test_a_trigger_says_which_attempt_it_created(monkeypatch) -> None:
 
     tools = _registered(
         trigger_tools,
-        trigger_tools.register_trigger_tools,
+        register_tools,
         monkeypatch,
         result=RunView(run_id=90_002, status="queued", attempt=1),
     )
@@ -629,7 +629,7 @@ def test_a_reused_run_says_nothing_was_dispatched(monkeypatch) -> None:
 
     tools = _registered(
         trigger_tools,
-        trigger_tools.register_trigger_tools,
+        register_tools,
         monkeypatch,
         result=RunView(
             run_id=90_003,
@@ -692,7 +692,6 @@ def test_run_payload_timestamps_are_utc() -> None:
 
 def test_get_run_can_report_a_past_attempt(monkeypatch) -> None:
     """A past attempt is read, and its jobs are the ones stored for it."""
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
     from rhosocial.github_actions_tracker.views import JobRecord, RunRecord
 
     record = RunRecord(
@@ -739,7 +738,7 @@ def test_get_run_can_report_a_past_attempt(monkeypatch) -> None:
             return decorate
 
     recorder = _Recorder()
-    query_tools.register_query_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     payload = asyncio.run(
         recorder.registered["get_run"](  # type: ignore[operator]
             run_id=90_001, repository="acme/demo", attempt=1
@@ -755,7 +754,6 @@ def test_get_run_can_report_a_past_attempt(monkeypatch) -> None:
 
 def test_the_attempt_hint_survives_include_jobs_false(monkeypatch) -> None:
     """Omitting jobs must not hide the fact that this is a past attempt."""
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
     from rhosocial.github_actions_tracker.views import RunRecord
 
     record = RunRecord(run_id=90_001, run_number=7, attempt=1, is_latest=False, attempts_total=2)
@@ -778,7 +776,7 @@ def test_the_attempt_hint_survives_include_jobs_false(monkeypatch) -> None:
             return decorate
 
     recorder = _Recorder()
-    query_tools.register_query_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     payload = asyncio.run(
         recorder.registered["get_run"](  # type: ignore[operator]
             run_id=90_001, repository="acme/demo", attempt=1, include_jobs=False
@@ -797,8 +795,6 @@ def test_list_repos_omits_workflows_the_list_form_never_read() -> None:
     thing this payload gets wrong when it renders a database row as-is.
     """
     from datetime import datetime, timedelta, timezone
-
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import repository as repo_tools
 
     shanghai = timezone(timedelta(hours=8))
     repo = SimpleNamespace(
@@ -824,7 +820,7 @@ def test_list_repos_omits_workflows_the_list_form_never_read() -> None:
             return decorate
 
     recorder = _Recorder()
-    repo_tools.register_repository_tools(
+    register_tools(
         recorder,
         SimpleNamespace(repository=_Repositories()),  # type: ignore[arg-type]
     )
@@ -921,8 +917,6 @@ def _log_tool(stub):
     """Register the query tools against a container with one stub service."""
     from types import SimpleNamespace
 
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
-
     class _Recorder:
         def __init__(self) -> None:
             self.registered: dict[str, object] = {}
@@ -935,7 +929,7 @@ def _log_tool(stub):
             return decorate
 
     recorder = _Recorder()
-    query_tools.register_query_tools(recorder, SimpleNamespace(query=stub, token=SimpleNamespace()))
+    register_tools(recorder, SimpleNamespace(query=stub, token=SimpleNamespace()))
     return recorder.registered
 
 

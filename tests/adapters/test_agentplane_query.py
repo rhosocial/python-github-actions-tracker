@@ -12,9 +12,9 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from agentplane_support import register_tools
 from rhosocial.agentplane import ActionContext, Principal
 
-from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
 from rhosocial.github_actions_tracker.adapters.mcp.tools.query import QueryReporter
 from rhosocial.github_actions_tracker.agentplane_app import build_application
 
@@ -55,7 +55,7 @@ def test_both_paths_forward_the_same_arguments(monkeypatch, method, values) -> N
 
     container = SimpleNamespace()
     recorder = _Recorder()
-    query_tools.register_query_tools(recorder, container)  # type: ignore[arg-type]
+    register_tools(recorder, container)  # type: ignore[arg-type]
     asyncio.run(recorder.registered[method](**values))  # type: ignore[operator]
 
     spec = next(s for s in _query_specs(container) if s.id == method)

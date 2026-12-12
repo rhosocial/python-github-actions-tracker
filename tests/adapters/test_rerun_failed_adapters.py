@@ -16,6 +16,8 @@ import asyncio
 import inspect
 from typing import Any
 
+from agentplane_support import register_tools
+
 from rhosocial.github_actions_tracker.views import RunView
 
 
@@ -30,8 +32,6 @@ def _tool_container(monkeypatch, calls: _Calls, *, result: RunView) -> Any:
     """Register the trigger tools against a container whose trigger records calls."""
     from types import SimpleNamespace
 
-    from rhosocial.github_actions_tracker.adapters.mcp.tools import trigger as trigger_tools
-
     class _Trigger:
         async def rerun_workflow(
             self, repository, run_id, failed_only=False
@@ -44,7 +44,7 @@ def _tool_container(monkeypatch, calls: _Calls, *, result: RunView) -> Any:
             return [{"is_active": True}]
 
     def _register(recorder, container) -> None:
-        trigger_tools.register_trigger_tools(recorder, container)
+        register_tools(recorder, container)
 
     recorder = _Recorder()
     _register(recorder, SimpleNamespace(token=_Tokens(), trigger=_Trigger()))
@@ -74,10 +74,18 @@ RERAN = RunView(
 
 class TestTheMcpTool:
     def test_the_parameter_exists_and_defaults_to_the_whole_run(self, monkeypatch) -> None:
+        from types import SimpleNamespace
+
+        from rhosocial.github_actions_tracker.agentplane_app import trigger_tool_specs
+
         calls = _Calls()
-        tools = _tool_container(monkeypatch, calls, result=RERAN)
-        signature = inspect.signature(tools["rerun_run"])
-        assert signature.parameters["failed_only"].default is False
+        _tool_container(monkeypatch, calls, result=RERAN)
+        spec = next(
+            item
+            for item in trigger_tool_specs(SimpleNamespace(trigger=calls))
+            if item.id == "rerun_run"
+        )
+        assert spec.input.protocol_schema()["properties"]["failed_only"]["default"] is False
 
     def test_a_true_is_passed_through_and_answered(self, monkeypatch) -> None:
         calls = _Calls()
