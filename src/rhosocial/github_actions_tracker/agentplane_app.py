@@ -1653,8 +1653,12 @@ def mcp_resource_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
-def build_application(container: Any) -> AsyncApplication:
-    """Assemble the parallel agentplane application for this slice."""
+def build_application(container: Any, *, anonymous_principal: Any = None) -> AsyncApplication:
+    """Assemble the parallel agentplane application for this slice.
+
+    ``anonymous_principal`` is the development-only identity of deployments
+    with no credential at all; production leaves it ``None``.
+    """
     return AsyncApplication(
         title="GitHub Actions Tracker",
         settings=None,
@@ -1674,7 +1678,7 @@ def build_application(container: Any) -> AsyncApplication:
         ),
         surfaces={
             "mcp": arest_surface(
-                access=AccessConfig(credential="bearer"),
+                access=AccessConfig(credential="bearer", anonymous_principal=anonymous_principal),
                 logging=LoggingConfig(),
             )
         },
@@ -1846,6 +1850,14 @@ def build_rest_application(
                 access=AccessConfig(
                     credential="bearer",
                     resolver=TrackerApiKeyResolver(auth, scopes),
+                    # Development mode: no API key configured means every local
+                    # caller acts as the operator, as the legacy middleware did.
+                    # A configured key keeps the strict 401-before-resolver path.
+                    anonymous_principal=(
+                        None
+                        if getattr(auth, "api_key_configured", True)
+                        else Principal("dev-operator", frozenset(scopes))
+                    ),
                 ),
                 logging=LoggingConfig(),
                 tracing=TracingConfig(),

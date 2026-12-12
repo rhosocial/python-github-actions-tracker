@@ -59,6 +59,8 @@ def create_mcp_server(
     auth: Any | None = None,
     token_verifier: Any | None = None,
     container: Any | None = None,
+    *,
+    anonymous_principal: Any = None,
 ) -> MCPServer:
     """Create and configure the MCP Server.
 
@@ -88,7 +90,7 @@ def create_mcp_server(
     # declaration, four protocol shells).
     from ...agentplane_app import build_application
 
-    build_application(services).mount_mcp(server)
+    build_application(services, anonymous_principal=anonymous_principal).mount_mcp(server)
 
     return server
 
@@ -277,7 +279,12 @@ def create_mcp_app(
         "verifier are configured, so every tool is reachable without a "
         "credential. Set GHAT_API_KEY before exposing this port publicly."
     )
-    server = create_mcp_server(container=services)
+    from rhosocial.mcpserver import Principal
+
+    server = create_mcp_server(
+        container=services,
+        anonymous_principal=Principal("dev-operator", frozenset(SCOPES)),
+    )
     return _serving(server.streamable_http_app(stateless_http=True), services)
 
 
