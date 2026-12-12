@@ -16,7 +16,7 @@ The tracker is async end to end, so this slice uses the async track only.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
@@ -59,7 +59,8 @@ class TrackerStorage(AsyncStorageModule):
     def connection(self, timeout: float = 2.0) -> AbstractAsyncContextManager[Any]:
         if self._database is None:
             return _null_scope()
-        return self._database.connection(timeout=timeout)
+        scope: AbstractAsyncContextManager[Any] = self._database.connection(timeout=timeout)
+        return scope
 
     async def ping(self, timeout_seconds: float = 2.0) -> bool:
         if self._database is None:
@@ -83,7 +84,7 @@ class TrackerStorage(AsyncStorageModule):
 
 
 @asynccontextmanager
-async def _null_scope():
+async def _null_scope() -> AsyncIterator[None]:
     yield None
 
 
@@ -184,3 +185,31 @@ def build_application(container: Any) -> AsyncApplication:
             )
         },
     )
+
+
+def build_mcp_server(
+    container: Any,
+    *,
+    credential_source: Any = None,
+    auth: Any = None,
+    instructions: str = "",
+) -> Any:
+    """Mount the slice on a real ``MCPServer``.
+
+    ``credential_source`` is any object with the SDK's
+    ``verify_token(token) -> AccessToken | None`` shape -- the tracker's
+    ``StaticBearerCredentialSource`` already is one, so this adapter adds no
+    second comparison. Scope vocabulary is unchanged (see ``ci_status_spec``).
+    """
+    from mcp.server.mcpserver import MCPServer
+
+    kwargs: dict[str, Any] = {"name": "GitHub Actions Tracker"}
+    if instructions:
+        kwargs["instructions"] = instructions
+    if auth is not None:
+        kwargs["auth"] = auth
+    if credential_source is not None:
+        kwargs["token_verifier"] = credential_source
+    server = MCPServer(**kwargs)
+    build_application(container).mount_mcp(server)
+    return server

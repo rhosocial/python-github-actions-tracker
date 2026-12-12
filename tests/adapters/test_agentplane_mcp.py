@@ -19,6 +19,7 @@ from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status
 from rhosocial.github_actions_tracker.agentplane_app import (
     CiStatusInput,
     build_application,
+    build_mcp_server,
 )
 from rhosocial.github_actions_tracker.views import (
     BindingSummary,
@@ -129,3 +130,56 @@ def test_tool_is_registered_with_spec_schema_and_annotations() -> None:
     assert properties["include_repositories"]["type"] == "boolean"
     assert tool.annotations is not None
     assert tool.annotations.read_only_hint is True
+
+
+def _auth_settings() -> object:
+    from mcp.server.auth.settings import AuthSettings
+
+    return AuthSettings(
+        issuer_url="https://tracker.example",
+        resource_server_url="https://tracker.example",
+        required_scopes=[],
+        validate_token_resource=False,
+    )
+
+
+def test_real_mcp_server_with_the_tracker_verifier() -> None:
+    """The tracker's existing static bearer is the SDK verifier, unchanged."""
+    from mcp.server.auth.middleware.auth_context import auth_context_var
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+
+    from rhosocial.github_actions_tracker.adapters.mcp.auth import StaticBearerCredentialSource
+    from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
+
+    source = StaticBearerCredentialSource("operator-key", SCOPES)
+    server = build_mcp_server(_container(), credential_source=source, auth=_auth_settings())
+    tool = server._tool_manager.get_tool("ci_status")
+    assert tool is not None
+
+    access = asyncio.run(source.verify_token("operator-key"))
+    assert access is not None
+    marker = auth_context_var.set(AuthenticatedUser(access))
+    try:
+        payload = asyncio.run(tool.fn(include_repositories=True))
+    finally:
+        auth_context_var.reset(marker)
+    assert payload == _legacy_payload(_container())
+
+
+def test_real_mcp_server_refuses_an_unknown_key() -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from rhosocial.github_actions_tracker.adapters.mcp.auth import StaticBearerCredentialSource
+    from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
+
+    source = StaticBearerCredentialSource("operator-key", SCOPES)
+    server = build_mcp_server(_container(), credential_source=source, auth=_auth_settings())
+    tool = server._tool_manager.get_tool("ci_status")
+    assert tool is not None
+    assert asyncio.run(source.verify_token("wrong")) is None
+    try:
+        asyncio.run(tool.fn())
+    except ToolError as exc:
+        assert "unauthorized" in str(exc)
+    else:  # pragma: no cover - the assertion above is the contract
+        raise AssertionError("an anonymous caller reached the action")
