@@ -27,6 +27,7 @@ from rhosocial.agentplane import (
     ActionSpec,
     AsyncApplication,
     AsyncMountedAction,
+    CliBinding,
     LoggingConfig,
     McpBinding,
     Principal,
@@ -40,8 +41,10 @@ from rhosocial.agentplane import (
 from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
-from rhosocial.agentplane.surfaces.async_ import arest_surface
+from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
+from .adapters.cli.commands.status import status_payload
+from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.tools.status import CiStatusReporter
 from .adapters.rest.routes.runs import run_response
 from .adapters.rest.routes.webhooks import repository_full_name
@@ -484,6 +487,99 @@ def build_webhook_application(
                 logging=LoggingConfig(),
                 tracing=TracingConfig(),
                 name="webhook",
+            )
+        },
+    )
+
+
+# --- CLI slice ----------------------------------------------------------------
+
+
+class StatusInput:
+    """Input of the ``status`` CLI command."""
+
+    __slots__ = ("repo", "run_id")
+
+    def __init__(self, repo: str, run_id: int) -> None:
+        self.repo = repo
+        self.run_id = run_id
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> StatusInput:
+        unknown = set(raw) - {"repo", "run_id"}
+        if unknown:
+            raise ValidationError(
+                f"unknown fields: {sorted(unknown)}",
+                details={"fields": sorted(unknown)},
+            )
+        repo = raw.get("repo")
+        if not repo:
+            raise ValidationError("repo is required", details={"field": "repo"})
+        raw_run_id = raw.get("run_id")
+        if raw_run_id is None:
+            raise ValidationError("run_id is required", details={"field": "run_id"})
+        try:
+            run_id = int(raw_run_id)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("run_id must be an integer") from exc
+        return cls(str(repo), run_id)
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "required": ["repo", "run_id"],
+            "properties": {
+                "repo": {"type": "string", "description": "owner/repo"},
+                "run_id": {"type": "integer", "description": "GitHub run id"},
+            },
+        }
+
+
+class ShowRunStatus(AsyncAction):
+    """The ``status`` use case; it calls the existing QueryController."""
+
+    def __init__(self, query: Any) -> None:
+        self._query = query
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: StatusInput = ctx.input
+        status = await self._query.get_run_status(
+            repository=data.repo,
+            run_id=data.run_id,
+        )
+        return status_payload(status)
+
+
+def status_spec(container: Any) -> ActionSpec:
+    """Declare the ``status`` command once, with its human renderer."""
+    return ActionSpec(
+        id="runs.status",
+        action=ShowRunStatus(container.query),
+        track="async",
+        summary="Get run status",
+        input=StatusInput,
+        effect="read",
+        credential="none",
+        surfaces=frozenset({"cli"}),
+        cli=CliBinding(
+            command=("status",),
+            help="Get run status",
+            render=lambda payload: format_run_status(payload, "text"),
+        ),
+    )
+
+
+def build_cli_application(container: Any) -> AsyncApplication:
+    """Assemble the CLI slice (local operator commands need no credential)."""
+    return AsyncApplication(
+        title="GitHub Actions Tracker",
+        settings=None,
+        container=AsyncContainer(),
+        actions=(AsyncMountedAction(spec=status_spec(container), surface="command"),),
+        surfaces={
+            "command": acommand_surface(
+                logging=LoggingConfig(),
             )
         },
     )

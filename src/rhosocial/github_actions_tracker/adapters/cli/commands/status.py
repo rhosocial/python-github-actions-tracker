@@ -9,6 +9,35 @@ from typing import Any
 from ..formatters import format_run_status
 
 
+def status_payload(status: Any) -> dict[str, Any]:
+    """Project a run-status object onto the CLI's plain-data payload.
+
+    Shared by the legacy command and the agentplane action so the migration
+    moves the shell, not the projection.
+    """
+    return {
+        "run_id": status.run_id,
+        "status": status.status,
+        "conclusion": status.conclusion,
+        "branch": status.branch,
+        "commit_sha": status.commit_sha,
+        "commit_message": status.commit_message,
+        "actor": status.actor,
+        "started_at": status.started_at.isoformat() if status.started_at else None,
+        "completed_at": status.completed_at.isoformat() if status.completed_at else None,
+        "duration_seconds": status.duration_seconds,
+        "timings": status.timings.as_dict(),
+        "jobs": [
+            {
+                "name": job.name,
+                "status": job.status,
+                "conclusion": job.conclusion,
+            }
+            for job in status.jobs
+        ],
+    }
+
+
 async def run(args: argparse.Namespace, container: Any) -> None:
     """Execute the status command.
 
@@ -22,29 +51,4 @@ async def run(args: argparse.Namespace, container: Any) -> None:
         repository=args.repo,
         run_id=args.run_id,
     )
-
-    output = format_run_status(
-        {
-            "run_id": status.run_id,
-            "status": status.status,
-            "conclusion": status.conclusion,
-            "branch": status.branch,
-            "commit_sha": status.commit_sha,
-            "commit_message": status.commit_message,
-            "actor": status.actor,
-            "started_at": status.started_at.isoformat() if status.started_at else None,
-            "completed_at": status.completed_at.isoformat() if status.completed_at else None,
-            "duration_seconds": status.duration_seconds,
-            "timings": status.timings.as_dict(),
-            "jobs": [
-                {
-                    "name": job.name,
-                    "status": job.status,
-                    "conclusion": job.conclusion,
-                }
-                for job in status.jobs
-            ],
-        },
-        args.format,
-    )
-    print(output)
+    print(format_run_status(status_payload(status), args.format))
