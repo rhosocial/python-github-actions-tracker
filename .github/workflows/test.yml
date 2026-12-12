@@ -110,6 +110,15 @@ jobs:
           repository: rhosocial/python-mcpserver
           path: .deps/python-mcpserver
 
+      - name: Check out the agentplane framework
+        # The Controller/Action framework this service migrates onto.
+        # `ref` is the migration branch until it merges into main.
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-agentplane
+          ref: feature/c-layer
+          path: .deps/python-agentplane
+
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
@@ -126,6 +135,7 @@ jobs:
           python -m pip install -e .deps/python-activerecord
           python -m pip install -e .deps/python-activerecord-postgres
           python -m pip install -e .deps/python-mcpserver
+          python -m pip install -e .deps/python-agentplane
           python -m pip install -e ".[dev]"
 
       - name: Lint
@@ -203,6 +213,15 @@ jobs:
           repository: rhosocial/python-mcpserver
           path: .deps/python-mcpserver
 
+      - name: Check out the agentplane framework
+        # The Controller/Action framework this service migrates onto.
+        # `ref` is the migration branch until it merges into main.
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-agentplane
+          ref: feature/c-layer
+          path: .deps/python-agentplane
+
       - name: Set up Python 3.15
         uses: actions/setup-python@v5
         with:
@@ -219,6 +238,7 @@ jobs:
           python -m pip install -e .deps/python-activerecord
           python -m pip install -e .deps/python-activerecord-postgres
           python -m pip install -e .deps/python-mcpserver
+          python -m pip install -e .deps/python-agentplane
           python -m pip install -e ".[dev]"
 
       - name: Initialize the database schema
@@ -295,6 +315,15 @@ jobs:
           repository: rhosocial/python-mcpserver
           path: .deps/python-mcpserver
 
+      - name: Check out the agentplane framework
+        # The Controller/Action framework this service migrates onto.
+        # `ref` is the migration branch until it merges into main.
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-agentplane
+          ref: feature/c-layer
+          path: .deps/python-agentplane
+
       - name: Set up Python 3.15
         uses: actions/setup-python@v5
         with:
@@ -308,6 +337,7 @@ jobs:
           python -m pip install -e .deps/python-activerecord
           python -m pip install -e .deps/python-activerecord-postgres
           python -m pip install -e .deps/python-mcpserver
+          python -m pip install -e .deps/python-agentplane
           python -m pip install -e ".[dev]"
 
       - name: Run the standalone model tests
