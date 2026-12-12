@@ -38,6 +38,7 @@ from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.surfaces.async_ import arest_surface
 
 from .adapters.mcp.tools.status import CiStatusReporter
+from .agentplane_scopes import AGENTPLANE_TOOL_SCOPES, MappedScopeTokenVerifier
 
 TOOL_NAME = "ci_status"
 
@@ -152,11 +153,9 @@ class CiStatus(AsyncAction):
 def ci_status_spec(container: Any) -> ActionSpec:
     """Declare the action once; every shell reads this.
 
-    ``scopes`` is empty on purpose: the tracker's MCP vocabulary is flat
-    (``ghat:read``) while agentplane scopes are
-    ``<service>.<resource>:<action>``. Reconciling the two is an open migration
-    item; until then the SDK transport keeps enforcing the legacy scope and
-    this spec only enforces that a verified identity is present.
+    The scope is the agentplane vocabulary (``ghat.status:read``). Tokens issued
+    with the legacy ``ghat:read`` are translated by
+    :class:`~.agentplane_scopes.MappedScopeTokenVerifier` until the cutover.
     """
     return ActionSpec(
         id="ci_status",
@@ -164,6 +163,7 @@ def ci_status_spec(container: Any) -> ActionSpec:
         track="async",
         summary="Describe this service, what the caller may do and its health.",
         input=CiStatusInput,
+        scopes=frozenset({AGENTPLANE_TOOL_SCOPES[TOOL_NAME]}),
         effect="read",
         credential="required",
         surfaces=frozenset({"mcp"}),
@@ -199,7 +199,8 @@ def build_mcp_server(
     ``credential_source`` is any object with the SDK's
     ``verify_token(token) -> AccessToken | None`` shape -- the tracker's
     ``StaticBearerCredentialSource`` already is one, so this adapter adds no
-    second comparison. Scope vocabulary is unchanged (see ``ci_status_spec``).
+    second comparison. Its scopes are translated to the agentplane vocabulary
+    by ``MappedScopeTokenVerifier``.
     """
     from mcp.server.mcpserver import MCPServer
 
@@ -209,7 +210,7 @@ def build_mcp_server(
     if auth is not None:
         kwargs["auth"] = auth
     if credential_source is not None:
-        kwargs["token_verifier"] = credential_source
+        kwargs["token_verifier"] = MappedScopeTokenVerifier(credential_source)
     server = MCPServer(**kwargs)
     build_application(container).mount_mcp(server)
     return server

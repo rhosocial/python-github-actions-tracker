@@ -88,7 +88,7 @@ def _legacy_payload(container) -> dict:
 def _agentplane_payload(container) -> dict:
     application = build_application(container)
     ctx = ActionContext(
-        identity=Principal("alice", frozenset({"ghat:read"})),
+        identity=Principal("alice", frozenset({"ghat.status:read"})),
         input=CiStatusInput(),
     )
 
@@ -101,6 +101,26 @@ def _agentplane_payload(container) -> dict:
 def test_action_and_legacy_tool_return_the_same_payload() -> None:
     container = _container()
     assert _agentplane_payload(container) == _legacy_payload(container)
+
+
+def test_a_principal_without_the_status_scope_is_refused() -> None:
+    from rhosocial.agentplane import PermissionDenied
+
+    application = build_application(_container())
+    ctx = ActionContext(
+        identity=Principal("writer", frozenset({"ghat.runs:write"})),
+        input=CiStatusInput(),
+    )
+
+    async def run() -> None:
+        await application.dispatch("ci_status", ctx)
+
+    try:
+        asyncio.run(run())
+    except PermissionDenied as exc:
+        assert "ghat.status:read" in str(exc)
+    else:  # pragma: no cover - the assertion above is the contract
+        raise AssertionError("a principal without ghat.status:read was allowed")
 
 
 def test_missing_identity_is_refused_before_the_action() -> None:
@@ -144,20 +164,22 @@ def _auth_settings() -> object:
 
 
 def test_real_mcp_server_with_the_tracker_verifier() -> None:
-    """The tracker's existing static bearer is the SDK verifier, unchanged."""
+    """The tracker's static bearer stays the only comparison; scopes are mapped."""
     from mcp.server.auth.middleware.auth_context import auth_context_var
     from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 
     from rhosocial.github_actions_tracker.adapters.mcp.auth import StaticBearerCredentialSource
     from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
+    from rhosocial.github_actions_tracker.agentplane_scopes import MappedScopeTokenVerifier
 
     source = StaticBearerCredentialSource("operator-key", SCOPES)
     server = build_mcp_server(_container(), credential_source=source, auth=_auth_settings())
     tool = server._tool_manager.get_tool("ci_status")
     assert tool is not None
 
-    access = asyncio.run(source.verify_token("operator-key"))
+    access = asyncio.run(MappedScopeTokenVerifier(source).verify_token("operator-key"))
     assert access is not None
+    assert "ghat.status:read" in access.scopes
     marker = auth_context_var.set(AuthenticatedUser(access))
     try:
         payload = asyncio.run(tool.fn(include_repositories=True))
