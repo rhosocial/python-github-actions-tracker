@@ -47,6 +47,7 @@ from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
+from .adapters.mcp.tools.trigger import TriggerReporter
 from .adapters.rest.routes.runs import run_response
 from .adapters.rest.routes.webhooks import repository_full_name, signature_matches
 from .agentplane_scopes import (
@@ -278,6 +279,283 @@ def list_repos_spec(container: Any) -> ActionSpec:
     )
 
 
+def _reject_unknown(raw: Mapping[str, Any], allowed: set[str]) -> None:
+    unknown = set(raw) - allowed
+    if unknown:
+        raise ValidationError(
+            f"unknown fields: {sorted(unknown)}",
+            details={"fields": sorted(unknown)},
+        )
+
+
+def _required_str(raw: Mapping[str, Any], name: str) -> str:
+    value = raw.get(name)
+    if not isinstance(value, str) or not value:
+        raise ValidationError(f"{name} is required", details={"field": name})
+    return value
+
+
+def _required_int(raw: Mapping[str, Any], name: str) -> int:
+    value = raw.get(name)
+    if value is None:
+        raise ValidationError(f"{name} is required", details={"field": name})
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(f"{name} must be an integer") from exc
+
+
+class TriggerWorkflowInput:
+    """Input of the ``trigger_workflow`` action."""
+
+    __slots__ = ("commit_sha", "if_absent", "inputs", "ref", "repository", "workflow")
+
+    def __init__(
+        self,
+        repository: str,
+        workflow: str,
+        ref: str,
+        inputs: dict[str, str] | None = None,
+        if_absent: bool = False,
+        commit_sha: str | None = None,
+    ) -> None:
+        self.repository = repository
+        self.workflow = workflow
+        self.ref = ref
+        self.inputs = inputs
+        self.if_absent = if_absent
+        self.commit_sha = commit_sha
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> TriggerWorkflowInput:
+        _reject_unknown(raw, {"repository", "workflow", "ref", "inputs", "if_absent", "commit_sha"})
+        inputs = raw.get("inputs")
+        if inputs is not None:
+            if not isinstance(inputs, Mapping):
+                raise ValidationError("inputs must be an object of strings")
+            inputs = {str(key): str(value) for key, value in inputs.items()}
+        if_absent = raw.get("if_absent", False)
+        if not isinstance(if_absent, bool):
+            raise ValidationError("if_absent must be a boolean")
+        commit_sha = raw.get("commit_sha")
+        if commit_sha is not None and not isinstance(commit_sha, str):
+            raise ValidationError("commit_sha must be a string")
+        return cls(
+            repository=_required_str(raw, "repository"),
+            workflow=_required_str(raw, "workflow"),
+            ref=_required_str(raw, "ref"),
+            inputs=inputs,
+            if_absent=if_absent,
+            commit_sha=commit_sha,
+        )
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "required": ["repository", "workflow", "ref"],
+            "properties": {
+                "repository": {"type": "string", "description": "owner/repo"},
+                "workflow": {"type": "string", "description": "Workflow path, file name or id"},
+                "ref": {"type": "string", "description": "Branch or tag to run on"},
+                "inputs": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "workflow_dispatch inputs",
+                },
+                "if_absent": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Return the existing run for the ref's head instead of dispatching"
+                    ),
+                },
+                "commit_sha": {
+                    "type": "string",
+                    "description": "Commit if_absent checks (default: the ref's head)",
+                },
+            },
+        }
+
+
+class RerunRunInput:
+    """Input of the ``rerun_run`` action."""
+
+    __slots__ = ("failed_only", "repository", "run_id")
+
+    def __init__(self, repository: str, run_id: int, failed_only: bool = False) -> None:
+        self.repository = repository
+        self.run_id = run_id
+        self.failed_only = failed_only
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> RerunRunInput:
+        _reject_unknown(raw, {"repository", "run_id", "failed_only"})
+        failed_only = raw.get("failed_only", False)
+        if not isinstance(failed_only, bool):
+            raise ValidationError("failed_only must be a boolean")
+        return cls(
+            repository=_required_str(raw, "repository"),
+            run_id=_required_int(raw, "run_id"),
+            failed_only=failed_only,
+        )
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "required": ["repository", "run_id"],
+            "properties": {
+                "repository": {"type": "string", "description": "owner/repo"},
+                "run_id": {"type": "integer", "description": "GitHub run id"},
+                "failed_only": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Re-run only the failed jobs of the latest attempt",
+                },
+            },
+        }
+
+
+class CancelRunInput:
+    """Input of the ``cancel_run`` action."""
+
+    __slots__ = ("repository", "run_id")
+
+    def __init__(self, repository: str, run_id: int) -> None:
+        self.repository = repository
+        self.run_id = run_id
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> CancelRunInput:
+        _reject_unknown(raw, {"repository", "run_id"})
+        return cls(
+            repository=_required_str(raw, "repository"),
+            run_id=_required_int(raw, "run_id"),
+        )
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "required": ["repository", "run_id"],
+            "properties": {
+                "repository": {"type": "string", "description": "owner/repo"},
+                "run_id": {"type": "integer", "description": "GitHub run id"},
+            },
+        }
+
+
+class TriggerWorkflow(AsyncAction):
+    """The ``trigger_workflow`` use case as a standalone Action."""
+
+    def __init__(self, container: Any) -> None:
+        self._reporter = TriggerReporter(container)
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: TriggerWorkflowInput = ctx.input
+        return await self._reporter.trigger_workflow(
+            repository=data.repository,
+            workflow=data.workflow,
+            ref=data.ref,
+            inputs=data.inputs,
+            if_absent=data.if_absent,
+            commit_sha=data.commit_sha,
+        )
+
+
+class RerunRun(AsyncAction):
+    """The ``rerun_run`` use case as a standalone Action."""
+
+    def __init__(self, container: Any) -> None:
+        self._reporter = TriggerReporter(container)
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: RerunRunInput = ctx.input
+        return await self._reporter.rerun_run(
+            repository=data.repository,
+            run_id=data.run_id,
+            failed_only=data.failed_only,
+        )
+
+
+class CancelRun(AsyncAction):
+    """The ``cancel_run`` use case as a standalone Action."""
+
+    def __init__(self, container: Any) -> None:
+        self._reporter = TriggerReporter(container)
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: CancelRunInput = ctx.input
+        return await self._reporter.cancel_run(
+            repository=data.repository,
+            run_id=data.run_id,
+        )
+
+
+def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the three write tools once; they are the CI-spending surface."""
+    return (
+        ActionSpec(
+            id="trigger_workflow",
+            action=TriggerWorkflow(container),
+            track="async",
+            summary="Dispatch a workflow and register the run it creates.",
+            input=TriggerWorkflowInput,
+            scopes=frozenset({AGENTPLANE_TOOL_SCOPES["trigger_workflow"]}),
+            effect="external",
+            idempotent=False,
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp=McpBinding(
+                tool="trigger_workflow",
+                read_only_hint=False,
+                destructive_hint=False,
+                idempotent_hint=False,
+                open_world_hint=True,
+            ),
+        ),
+        ActionSpec(
+            id="rerun_run",
+            action=RerunRun(container),
+            track="async",
+            summary="Re-run a run, whole or only its failed jobs.",
+            input=RerunRunInput,
+            scopes=frozenset({AGENTPLANE_TOOL_SCOPES["rerun_run"]}),
+            effect="external",
+            idempotent=False,
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp=McpBinding(
+                tool="rerun_run",
+                read_only_hint=False,
+                destructive_hint=False,
+                idempotent_hint=False,
+                open_world_hint=True,
+            ),
+        ),
+        ActionSpec(
+            id="cancel_run",
+            action=CancelRun(container),
+            track="async",
+            summary="Cancel a queued or in-progress run.",
+            input=CancelRunInput,
+            scopes=frozenset({AGENTPLANE_TOOL_SCOPES["cancel_run"]}),
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp=McpBinding(
+                tool="cancel_run",
+                read_only_hint=False,
+                destructive_hint=False,
+                idempotent_hint=True,
+                open_world_hint=False,
+            ),
+        ),
+    )
+
+
 def build_application(container: Any) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice."""
     return AsyncApplication(
@@ -287,6 +565,10 @@ def build_application(container: Any) -> AsyncApplication:
         actions=(
             AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
             AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
+            *(
+                AsyncMountedAction(spec=spec, surface="mcp")
+                for spec in trigger_tool_specs(container)
+            ),
         ),
         surfaces={
             "mcp": arest_surface(

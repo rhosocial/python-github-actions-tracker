@@ -17,9 +17,13 @@ from rhosocial.agentplane import ActionContext, Principal
 
 from rhosocial.github_actions_tracker.adapters.mcp.tools import repository as repository_tools
 from rhosocial.github_actions_tracker.adapters.mcp.tools import status as status_tools
+from rhosocial.github_actions_tracker.adapters.mcp.tools import trigger as trigger_tools
 from rhosocial.github_actions_tracker.agentplane_app import (
+    CancelRunInput,
     CiStatusInput,
     ListReposInput,
+    RerunRunInput,
+    TriggerWorkflowInput,
     build_application,
     build_mcp_server,
 )
@@ -176,6 +180,108 @@ def test_list_repos_without_its_scope_is_refused() -> None:
         assert "ghat.repos:read" in str(exc)
     else:  # pragma: no cover - the assertion above is the contract
         raise AssertionError("a principal without ghat.repos:read was allowed")
+
+
+# --- the three write tools ----------------------------------------------------
+
+
+class _TriggerTokens:
+    async def list_tokens(self, limit=100, offset=0):  # noqa: ANN001, ANN202
+        return [{"is_active": True}]
+
+
+class _TriggerService:
+    def __init__(self, result) -> None:  # noqa: ANN001
+        self._result = result
+        self.calls: list[tuple] = []
+
+    async def trigger_workflow(
+        self, repository, workflow, ref, inputs=None, *, if_absent=False, commit_sha=None
+    ):  # noqa: ANN001, ANN202
+        self.calls.append(("trigger", repository, workflow, ref, if_absent, commit_sha))
+        return self._result
+
+    async def rerun_workflow(self, repository, run_id, failed_only=False):  # noqa: ANN001, ANN202
+        self.calls.append(("rerun", repository, run_id, failed_only))
+        return self._result
+
+    async def cancel_run(self, repository, run_id):  # noqa: ANN001, ANN202
+        self.calls.append(("cancel", repository, run_id))
+        return self._result
+
+
+def _trigger_container(result) -> tuple[SimpleNamespace, _TriggerService]:  # noqa: ANN001
+    trigger = _TriggerService(result)
+    return SimpleNamespace(token=_TriggerTokens(), trigger=trigger), trigger
+
+
+def _legacy_trigger_tool(name: str, container: SimpleNamespace):
+    recorder = _Recorder()
+    trigger_tools.register_trigger_tools(recorder, container)  # type: ignore[arg-type]
+    return recorder.registered[name]
+
+
+def _migrated_tool(name: str, container: SimpleNamespace, input_value) -> dict:  # noqa: ANN001
+    application = build_application(container)
+    ctx = ActionContext(
+        identity=Principal("alice", frozenset({"ghat.runs:write"})),
+        input=input_value,
+    )
+
+    async def run() -> dict:
+        return await application.dispatch(name, ctx)
+
+    return asyncio.run(run())
+
+
+def test_trigger_workflow_action_matches_the_legacy_tool() -> None:
+    from rhosocial.github_actions_tracker.views import RunView
+
+    container, trigger = _trigger_container(RunView(run_id=90_002, status="queued", attempt=1))
+    legacy = asyncio.run(
+        _legacy_trigger_tool("trigger_workflow", container)(
+            repository="acme/demo", workflow="ci.yml", ref="main"
+        )
+    )
+    migrated = _migrated_tool(
+        "trigger_workflow",
+        container,
+        TriggerWorkflowInput(repository="acme/demo", workflow="ci.yml", ref="main"),
+    )
+    assert migrated == legacy
+    assert trigger.calls[-1] == ("trigger", "acme/demo", "ci.yml", "main", False, None)
+
+
+def test_rerun_action_matches_the_legacy_tool() -> None:
+    from rhosocial.github_actions_tracker.views import RunView
+
+    container, trigger = _trigger_container(
+        RunView(run_id=90_001, status="queued", attempt=2, previous_attempt=1)
+    )
+    legacy = asyncio.run(
+        _legacy_trigger_tool("rerun_run", container)(repository="acme/demo", run_id=90_001)
+    )
+    migrated = _migrated_tool(
+        "rerun_run", container, RerunRunInput(repository="acme/demo", run_id=90_001)
+    )
+    assert migrated == legacy
+    assert trigger.calls[-1] == ("rerun", "acme/demo", 90_001, False)
+
+
+def test_cancel_action_matches_the_legacy_tool() -> None:
+    from rhosocial.github_actions_tracker.views import RunView
+
+    container, trigger = _trigger_container(
+        RunView(run_id=90_003, status="cancelled", message="requested", html_url="u")
+    )
+    legacy = asyncio.run(
+        _legacy_trigger_tool("cancel_run", container)(repository="acme/demo", run_id=90_003)
+    )
+    migrated = _migrated_tool(
+        "cancel_run", container, CancelRunInput(repository="acme/demo", run_id=90_003)
+    )
+    assert migrated == legacy
+    assert trigger.calls[-1] == ("cancel", "acme/demo", 90_003)
 
 
 def test_a_principal_without_the_status_scope_is_refused() -> None:
