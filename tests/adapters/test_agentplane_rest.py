@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import pytest
 from conftest import FakeGithub, bound_schema
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -33,6 +34,12 @@ from rhosocial.github_actions_tracker.models.binding import AsyncRepositoryBindi
 API_KEY = "test-api-key"
 AUTH = {"Authorization": f"Bearer {API_KEY}"}
 PATH = "/api/v1/latest-run"
+
+
+@pytest.fixture(autouse=True)
+async def _ensure_test_database(pg_database):
+    """``bound_schema`` binds to ``ghat_test``; the session fixture creates it."""
+    return pg_database
 
 
 @asynccontextmanager
