@@ -31,7 +31,7 @@ from rhosocial.github_actions_tracker.certificates import (
     hostname_of,
 )
 
-NOW = datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc)
+NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
 def _key():
