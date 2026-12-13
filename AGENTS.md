@@ -402,6 +402,10 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 5. **行结束符**: 使用 LF（Unix 风格）
 6. **面向对象**: 领域逻辑放在对象上，不写成模块级自由函数。模块级函数只允许是协议适配层的
    路由/tool/命令处理器，或纯粹的格式化助手
+7. **类型化 I/O（胖模型瘦控制器）**: web / REST / CLI / MCP 的输入输出必须落在数据类上
+   （应用层用 Pydantic，如 `agentplane_app` 的 `PydanticInput` 子类）；字段校验只写在
+   Pydantic 类内，不得写在 Action / 路由 / shell 的执行逻辑里。`rhosocial.agentplane.guard`
+   的 `assert_typed_action_io` / `assert_validation_lives_in_models` 是可引用的检查基元。
 
 ## 测试规范
 
