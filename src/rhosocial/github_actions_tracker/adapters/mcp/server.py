@@ -222,8 +222,18 @@ def create_mcp_app(
     configured_resource = resource_url or os.getenv("GHAT_RESOURCE_URL")
     issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
 
-    if verifier is not None and issuer:
+    if issuer:
         resource = configured_resource or "https://tracker.example.com/mcp"
+        if verifier is None:
+            # Keycloak is the platform issuer: build the local JWKS verifier
+            # from the same settings the rest of the deployment reads.
+            from ...agentplane_oauth import keycloak_source
+
+            verifier = keycloak_source(
+                issuer,
+                resource,
+                jwks_uri=os.getenv("GHAT_OAUTH_JWKS_URI") or None,
+            )
         config = ServiceConfig(
             resource=resource,
             scopes=SCOPES,

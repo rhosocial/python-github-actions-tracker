@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
+from pydantic import Field
 from rhosocial.agentplane import (
     AccessConfig,
     ActionContext,
@@ -33,7 +34,6 @@ from rhosocial.agentplane import (
     AsyncMountedAction,
     CliBinding,
     DuplicateObject,
-    FieldSpec,
     LoggingConfig,
     McpBinding,
     McpResourceBinding,
@@ -49,11 +49,11 @@ from rhosocial.agentplane import (
     TracingConfig,
     Unauthenticated,
     ValidationError,
-    mapping_input,
 )
 from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
+from rhosocial.agentplane.extras.pydantic import PydanticInput
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
 from .adapters.cli.commands.status import status_payload
@@ -125,51 +125,11 @@ async def _null_scope() -> AsyncIterator[None]:
     yield None
 
 
-class CiStatusInput:
-    """Protocol-neutral input of the ``ci_status`` action."""
-
-    __slots__ = ("include_repositories", "repository")
-
-    def __init__(
-        self,
-        repository: str | None = None,
-        include_repositories: bool = True,
-    ) -> None:
-        self.repository = repository
-        self.include_repositories = include_repositories
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> CiStatusInput:
-        unknown = set(raw) - {"repository", "include_repositories"}
-        if unknown:
-            raise ValidationError(
-                f"unknown fields: {sorted(unknown)}",
-                details={"fields": sorted(unknown)},
-            )
-        repository = raw.get("repository")
-        include = raw.get("include_repositories", True)
-        if repository is not None and not isinstance(repository, str):
-            raise ValidationError("repository must be a string")
-        if not isinstance(include, bool):
-            raise ValidationError("include_repositories must be a boolean")
-        return cls(repository=repository, include_repositories=include)
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": {
-                "repository": {
-                    "type": "string",
-                    "description": "Optional owner/repo to report capabilities for.",
-                },
-                "include_repositories": {
-                    "type": "boolean",
-                    "default": True,
-                    "description": "List tracked repositories in the answer.",
-                },
-            },
-        }
+class CiStatusInput(PydanticInput):
+    repository: str | None = Field(
+        None, description="Optional owner/repo to report capabilities for."
+    )
+    include_repositories: bool = Field(True, description="List tracked repositories in the answer.")
 
 
 class CiStatus(AsyncAction):
@@ -208,62 +168,11 @@ def ci_status_spec(container: Any) -> ActionSpec:
     )
 
 
-class ListReposInput:
-    """Input of the ``list_repos`` action."""
-
-    __slots__ = ("limit", "offset", "refresh", "repository")
-
-    def __init__(
-        self,
-        repository: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-        refresh: bool = False,
-    ) -> None:
-        self.repository = repository
-        self.limit = limit
-        self.offset = offset
-        self.refresh = refresh
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> ListReposInput:
-        unknown = set(raw) - {"repository", "limit", "offset", "refresh"}
-        if unknown:
-            raise ValidationError(
-                f"unknown fields: {sorted(unknown)}",
-                details={"fields": sorted(unknown)},
-            )
-        repository = raw.get("repository")
-        if repository is not None and not isinstance(repository, str):
-            raise ValidationError("repository must be a string")
-        try:
-            limit = int(raw.get("limit", 50))
-            offset = int(raw.get("offset", 0))
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("limit and offset must be integers") from exc
-        refresh = raw.get("refresh", False)
-        if not isinstance(refresh, bool):
-            raise ValidationError("refresh must be a boolean")
-        return cls(repository=repository, limit=limit, offset=offset, refresh=refresh)
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": {
-                "repository": {
-                    "type": "string",
-                    "description": "owner/repo; omit to list every subscription.",
-                },
-                "limit": {"type": "integer", "default": 50, "description": "Page size (max 50)."},
-                "offset": {"type": "integer", "default": 0, "description": "Rows to skip."},
-                "refresh": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "Re-read the workflow list from GitHub.",
-                },
-            },
-        }
+class ListReposInput(PydanticInput):
+    repository: str | None = Field(None, description="owner/repo; omit to list every subscription.")
+    limit: int = Field(50, description="Page size (max 50).")
+    offset: int = Field(0, description="Rows to skip.")
+    refresh: bool = Field(False, description="Re-read the workflow list from GitHub.")
 
 
 class ListRepos(AsyncAction):
@@ -311,162 +220,28 @@ def _reject_unknown(raw: Mapping[str, Any], allowed: set[str]) -> None:
         )
 
 
-def _required_str(raw: Mapping[str, Any], name: str) -> str:
-    value = raw.get(name)
-    if not isinstance(value, str) or not value:
-        raise ValidationError(f"{name} is required", details={"field": name})
-    return value
+class TriggerWorkflowInput(PydanticInput):
+    repository: str
+    workflow: str = Field(description="Workflow path, file name or id.")
+    ref: str = Field(description="Branch or tag to run on.")
+    inputs: dict[str, str] | None = Field(None, description="workflow_dispatch inputs.")
+    if_absent: bool = Field(
+        False, description="Return the existing run for the ref's head instead of dispatching."
+    )
+    commit_sha: str | None = Field(None, description="Commit if_absent checks.")
 
 
-def _required_int(raw: Mapping[str, Any], name: str) -> int:
-    value = raw.get(name)
-    if value is None:
-        raise ValidationError(f"{name} is required", details={"field": name})
-    try:
-        return int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValidationError(f"{name} must be an integer") from exc
+class RerunRunInput(PydanticInput):
+    repository: str
+    run_id: int
+    failed_only: bool = Field(
+        False, description="Re-run only the failed jobs of the latest attempt."
+    )
 
 
-class TriggerWorkflowInput:
-    """Input of the ``trigger_workflow`` action."""
-
-    __slots__ = ("commit_sha", "if_absent", "inputs", "ref", "repository", "workflow")
-
-    def __init__(
-        self,
-        repository: str,
-        workflow: str,
-        ref: str,
-        inputs: dict[str, str] | None = None,
-        if_absent: bool = False,
-        commit_sha: str | None = None,
-    ) -> None:
-        self.repository = repository
-        self.workflow = workflow
-        self.ref = ref
-        self.inputs = inputs
-        self.if_absent = if_absent
-        self.commit_sha = commit_sha
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> TriggerWorkflowInput:
-        _reject_unknown(raw, {"repository", "workflow", "ref", "inputs", "if_absent", "commit_sha"})
-        inputs = raw.get("inputs")
-        if inputs is not None:
-            if not isinstance(inputs, Mapping):
-                raise ValidationError("inputs must be an object of strings")
-            inputs = {str(key): str(value) for key, value in inputs.items()}
-        if_absent = raw.get("if_absent", False)
-        if not isinstance(if_absent, bool):
-            raise ValidationError("if_absent must be a boolean")
-        commit_sha = raw.get("commit_sha")
-        if commit_sha is not None and not isinstance(commit_sha, str):
-            raise ValidationError("commit_sha must be a string")
-        return cls(
-            repository=_required_str(raw, "repository"),
-            workflow=_required_str(raw, "workflow"),
-            ref=_required_str(raw, "ref"),
-            inputs=inputs,
-            if_absent=if_absent,
-            commit_sha=commit_sha,
-        )
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "required": ["repository", "workflow", "ref"],
-            "properties": {
-                "repository": {"type": "string", "description": "owner/repo"},
-                "workflow": {"type": "string", "description": "Workflow path, file name or id"},
-                "ref": {"type": "string", "description": "Branch or tag to run on"},
-                "inputs": {
-                    "type": "object",
-                    "additionalProperties": {"type": "string"},
-                    "description": "workflow_dispatch inputs",
-                },
-                "if_absent": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": (
-                        "Return the existing run for the ref's head instead of dispatching"
-                    ),
-                },
-                "commit_sha": {
-                    "type": "string",
-                    "description": "Commit if_absent checks (default: the ref's head)",
-                },
-            },
-        }
-
-
-class RerunRunInput:
-    """Input of the ``rerun_run`` action."""
-
-    __slots__ = ("failed_only", "repository", "run_id")
-
-    def __init__(self, repository: str, run_id: int, failed_only: bool = False) -> None:
-        self.repository = repository
-        self.run_id = run_id
-        self.failed_only = failed_only
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> RerunRunInput:
-        _reject_unknown(raw, {"repository", "run_id", "failed_only"})
-        failed_only = raw.get("failed_only", False)
-        if not isinstance(failed_only, bool):
-            raise ValidationError("failed_only must be a boolean")
-        return cls(
-            repository=_required_str(raw, "repository"),
-            run_id=_required_int(raw, "run_id"),
-            failed_only=failed_only,
-        )
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "required": ["repository", "run_id"],
-            "properties": {
-                "repository": {"type": "string", "description": "owner/repo"},
-                "run_id": {"type": "integer", "description": "GitHub run id"},
-                "failed_only": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "Re-run only the failed jobs of the latest attempt",
-                },
-            },
-        }
-
-
-class CancelRunInput:
-    """Input of the ``cancel_run`` action."""
-
-    __slots__ = ("repository", "run_id")
-
-    def __init__(self, repository: str, run_id: int) -> None:
-        self.repository = repository
-        self.run_id = run_id
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> CancelRunInput:
-        _reject_unknown(raw, {"repository", "run_id"})
-        return cls(
-            repository=_required_str(raw, "repository"),
-            run_id=_required_int(raw, "run_id"),
-        )
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "required": ["repository", "run_id"],
-            "properties": {
-                "repository": {"type": "string", "description": "owner/repo"},
-                "run_id": {"type": "integer", "description": "GitHub run id"},
-            },
-        }
+class CancelRunInput(PydanticInput):
+    repository: str
+    run_id: int
 
 
 class TriggerWorkflow(AsyncAction):
@@ -584,101 +359,78 @@ def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
 
 # --- query tools --------------------------------------------------------------
 
-FindRunsInput = mapping_input(
-    "FindRunsInput",
-    (
-        FieldSpec("repository", "string", required=True, description="owner/repo"),
-        FieldSpec("commit_sha", "string", description="Only runs of this commit"),
-        FieldSpec("pull_request", "integer", description="Only runs attributed to this PR"),
-        FieldSpec("branch", "string"),
-        FieldSpec("workflow", "string", description="Workflow path, file name or id"),
-        FieldSpec("status", "string", description="Status or conclusion filter"),
-        FieldSpec("latest", "boolean", default=False),
-        FieldSpec("include_jobs", "string", default="none", description="none | failed"),
-        FieldSpec("limit", "integer", default=10),
-        FieldSpec("offset", "integer", default=0),
-    ),
-)
 
-RecentRunsInput = mapping_input(
-    "RecentRunsInput",
-    (
-        FieldSpec("repositories", "array", required=True, description="owner/repo names"),
-        FieldSpec("branch", "string"),
-        FieldSpec("workflow", "string"),
-        FieldSpec("limit", "integer", default=3, description="Runs per repository (max 10)"),
-    ),
-)
+class FindRunsInput(PydanticInput):
+    repository: str = Field(description="owner/repo")
+    commit_sha: str | None = Field(None, description="Only runs of this commit")
+    pull_request: int | None = Field(None, description="Only runs attributed to this PR")
+    branch: str | None = None
+    workflow: str | None = Field(None, description="Workflow path, file name or id")
+    status: str | None = Field(None, description="Status or conclusion filter")
+    latest: bool = False
+    include_jobs: str = Field("none", description="none | failed")
+    limit: int = 10
+    offset: int = 0
 
-GetRunInput = mapping_input(
-    "GetRunInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string", description="Required only for an unseen run"),
-        FieldSpec("attempt", "integer"),
-        FieldSpec("include_jobs", "boolean", default=True),
-    ),
-)
 
-GetJobInput = mapping_input(
-    "GetJobInput",
-    (
-        FieldSpec("job_id", "integer", required=True),
-        FieldSpec("repository", "string"),
-        FieldSpec("refresh_logs", "boolean", default=False),
-    ),
-)
+class RecentRunsInput(PydanticInput):
+    repositories: list[Any] = Field(description="owner/repo names")
+    branch: str | None = None
+    workflow: str | None = None
+    limit: int = Field(3, description="Runs per repository (max 10)")
 
-GetJobLogInput = mapping_input(
-    "GetJobLogInput",
-    (
-        FieldSpec("job_id", "integer", required=True),
-        FieldSpec("repository", "string"),
-        FieldSpec("tail", "integer"),
-        FieldSpec("from_line", "integer"),
-        FieldSpec("to_line", "integer"),
-        FieldSpec("grep", "string"),
-        FieldSpec("context", "integer", default=2),
-        FieldSpec("step", "integer"),
-        FieldSpec("failed_steps_only", "boolean", default=False),
-        FieldSpec("whole_job", "boolean", default=False),
-        FieldSpec("ignore_case", "boolean", default=False),
-    ),
-)
 
-SearchJobLogInput = mapping_input(
-    "SearchJobLogInput",
-    (
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("job_id", "integer", required=True),
-        FieldSpec("query", "string", required=True),
-        FieldSpec("step", "integer"),
-        FieldSpec("context", "integer", default=2),
-        FieldSpec("max_matches", "integer", default=20),
-        FieldSpec("ignore_case", "boolean", default=False),
-        FieldSpec("prefer", "string", default="tail"),
-    ),
-)
+class GetRunInput(PydanticInput):
+    run_id: int
+    repository: str | None = Field(None, description="Required only for an unseen run")
+    attempt: int | None = None
+    include_jobs: bool = True
 
-GetRunFailedLogsInput = mapping_input(
-    "GetRunFailedLogsInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string"),
-        FieldSpec("tail", "integer", default=60),
-    ),
-)
 
-WaitForRunInput = mapping_input(
-    "WaitForRunInput",
-    (
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("timeout_seconds", "number", default=45.0),
-        FieldSpec("poll_interval_seconds", "number", default=5.0),
-        FieldSpec("include_jobs", "boolean", default=False),
-    ),
-)
+class GetJobInput(PydanticInput):
+    job_id: int
+    repository: str | None = None
+    refresh_logs: bool = False
+
+
+class GetJobLogInput(PydanticInput):
+    job_id: int
+    repository: str | None = None
+    tail: int | None = None
+    from_line: int | None = None
+    to_line: int | None = None
+    grep: str | None = None
+    context: int = 2
+    step: int | None = None
+    failed_steps_only: bool = False
+    whole_job: bool = False
+    ignore_case: bool = False
+
+
+class SearchJobLogInput(PydanticInput):
+    repository: str
+    job_id: int
+    query: str
+    step: int | None = None
+    context: int = 2
+    max_matches: int = 20
+    ignore_case: bool = False
+    prefer: str = "tail"
+
+
+class GetRunFailedLogsInput(PydanticInput):
+    run_id: int
+    repository: str | None = None
+    tail: int = 60
+
+
+class WaitForRunInput(PydanticInput):
+    repository: str
+    run_id: int
+    timeout_seconds: float = 45.0
+    poll_interval_seconds: float = 5.0
+    include_jobs: bool = False
+
 
 #: Every query tool and its declared input, in the order the model sees them.
 _QUERY_TOOLS: tuple[tuple[str, Any], ...] = (
@@ -702,7 +454,7 @@ def _query_action(method: str, container: Any) -> AsyncAction:
 
         async def run(self, ctx: ActionContext) -> Any:
             data = ctx.input
-            kwargs = {spec.name: getattr(data, spec.name) for spec in type(data)._fields}
+            kwargs = {name: getattr(data, name) for name in type(data).model_fields}
             return await getattr(self._reporter, method)(**kwargs)
 
     _Forward.__name__ = "".join(part.title() for part in method.split("_")) + "Action"
@@ -730,30 +482,23 @@ def query_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
 
 # --- workflows REST slice -----------------------------------------------------
 
-ListWorkflowsInput = mapping_input(
-    "ListWorkflowsInput",
-    (FieldSpec("repository", "string", required=True, description="owner/repo"),),
-)
 
-GetWorkflowInput = mapping_input(
-    "GetWorkflowInput",
-    (
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("workflow_id", "integer", required=True),
-    ),
-)
+class ListWorkflowsInput(PydanticInput):
+    repository: str = Field(description="owner/repo")
 
-TriggerWorkflowRouteInput = mapping_input(
-    "TriggerWorkflowRouteInput",
-    (
-        FieldSpec("workflow_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("ref", "string", required=True),
-        FieldSpec("inputs", "object"),
-        FieldSpec("if_absent", "boolean", default=False),
-        FieldSpec("commit_sha", "string"),
-    ),
-)
+
+class GetWorkflowInput(PydanticInput):
+    repository: str
+    workflow_id: int
+
+
+class TriggerWorkflowRouteInput(PydanticInput):
+    workflow_id: int
+    repository: str
+    ref: str
+    inputs: dict[str, Any] | None = None
+    if_absent: bool = False
+    commit_sha: str | None = None
 
 
 class ListWorkflows(AsyncAction):
@@ -853,29 +598,22 @@ def workflow_route_specs(container: Any) -> tuple[ActionSpec, ...]:
 
 # --- tokens REST slice --------------------------------------------------------
 
-TokenNameInput = mapping_input(
-    "TokenNameInput",
-    (FieldSpec("name", "string", required=True, description="Token alias"),),
-)
 
-AddTokenInput = mapping_input(
-    "AddTokenInput",
-    (
-        FieldSpec("name", "string", required=True),
-        FieldSpec("token", "string", required=True, description="fine-grained PAT"),
-        FieldSpec("repos", "array", description="Accepted by the route, not stored here"),
-        FieldSpec("expires_at", "string"),
-    ),
-)
+class TokenNameInput(PydanticInput):
+    name: str = Field(description="Token alias")
 
-RotateTokenInput = mapping_input(
-    "RotateTokenInput",
-    (
-        FieldSpec("name", "string", required=True),
-        FieldSpec("token", "string", required=True),
-        FieldSpec("expires_at", "string"),
-    ),
-)
+
+class AddTokenInput(PydanticInput):
+    name: str
+    token: str = Field(description="fine-grained PAT")
+    repos: list[Any] | None = Field(None, description="Accepted by the route, not stored here")
+    expires_at: str | None = None
+
+
+class RotateTokenInput(PydanticInput):
+    name: str
+    token: str
+    expires_at: str | None = None
 
 
 def _token_error(name: str, exc: Exception) -> AgentplaneError:
@@ -1050,32 +788,23 @@ def token_route_specs(container: Any) -> tuple[ActionSpec, ...]:
 
 # --- jobs REST slice ----------------------------------------------------------
 
-RunJobsInput = mapping_input(
-    "RunJobsInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-    ),
-)
 
-JobDetailInput = mapping_input(
-    "JobDetailInput",
-    (
-        FieldSpec("job_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-    ),
-)
+class RunJobsInput(PydanticInput):
+    run_id: int
+    repository: str
 
-JobLogsInput = mapping_input(
-    "JobLogsInput",
-    (
-        FieldSpec("job_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("tail", "integer"),
-        FieldSpec("step", "integer"),
-        FieldSpec("failed_steps_only", "boolean", default=False),
-    ),
-)
+
+class JobDetailInput(PydanticInput):
+    job_id: int
+    repository: str
+
+
+class JobLogsInput(PydanticInput):
+    job_id: int
+    repository: str
+    tail: int | None = None
+    step: int | None = None
+    failed_steps_only: bool = False
 
 
 class GetRunJobs(AsyncAction):
@@ -1179,18 +908,14 @@ def job_route_specs(container: Any) -> tuple[ActionSpec, ...]:
 
 # --- repositories REST slice --------------------------------------------------
 
-SubscribeRepositoryInput = mapping_input(
-    "SubscribeRepositoryInput",
-    (
-        FieldSpec("full_name", "string", required=True, description="owner/repo"),
-        FieldSpec("token_name", "string", required=True, description="Credential alias"),
-    ),
-)
 
-RepositoryIdInput = mapping_input(
-    "RepositoryIdInput",
-    (FieldSpec("repo_id", "integer", required=True),),
-)
+class SubscribeRepositoryInput(PydanticInput):
+    full_name: str = Field(description="owner/repo")
+    token_name: str = Field(description="Credential alias")
+
+
+class RepositoryIdInput(PydanticInput):
+    repo_id: int
 
 
 class ListRepositories(AsyncAction):
@@ -1287,59 +1012,41 @@ def repository_route_specs(container: Any) -> tuple[ActionSpec, ...]:
 
 # --- runs REST slice ----------------------------------------------------------
 
-ListRunsInput = mapping_input(
-    "ListRunsInput",
-    (
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("workflow", "string"),
-        FieldSpec("branch", "string"),
-        FieldSpec("status", "string"),
-        FieldSpec("per_page", "integer", default=30),
-        FieldSpec("page", "integer", default=1),
-    ),
-)
 
-RunStatusInput = mapping_input(
-    "RunStatusInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("attempt", "integer"),
-    ),
-)
+class ListRunsInput(PydanticInput):
+    repository: str
+    workflow: str | None = None
+    branch: str | None = None
+    status: str | None = None
+    per_page: int = 30
+    page: int = 1
 
-RunFailedLogsInput = mapping_input(
-    "RunFailedLogsInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-    ),
-)
 
-RerunRunRouteInput = mapping_input(
-    "RerunRunRouteInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("failed_only", "boolean", default=False),
-    ),
-)
+class RunStatusInput(PydanticInput):
+    run_id: int
+    repository: str
+    attempt: int | None = None
 
-RefreshRunInput = mapping_input(
-    "RefreshRunInput",
-    (
-        FieldSpec("run_id", "integer", required=True),
-        FieldSpec("repository", "string", required=True),
-    ),
-)
 
-PullRequestRunsInput = mapping_input(
-    "PullRequestRunsInput",
-    (
-        FieldSpec("repository", "string", required=True),
-        FieldSpec("number", "integer", required=True),
-    ),
-)
+class RunFailedLogsInput(PydanticInput):
+    run_id: int
+    repository: str
+
+
+class RerunRunRouteInput(PydanticInput):
+    run_id: int
+    repository: str
+    failed_only: bool = False
+
+
+class RefreshRunInput(PydanticInput):
+    run_id: int
+    repository: str
+
+
+class PullRequestRunsInput(PydanticInput):
+    repository: str
+    number: int
 
 
 def _core_error(exc: Exception) -> AgentplaneError:
@@ -1552,15 +1259,12 @@ def run_route_specs(container: Any) -> tuple[ActionSpec, ...]:
 # --- MCP resources ------------------------------------------------------------
 
 
-RunStatusResourceInput = mapping_input(
-    "RunStatusResourceInput",
-    (FieldSpec("run_id", "string", required=True, description="GitHub run id"),),
-)
+class RunStatusResourceInput(PydanticInput):
+    run_id: str = Field(description="GitHub run id")
 
-RepositoryRunsResourceInput = mapping_input(
-    "RepositoryRunsResourceInput",
-    (FieldSpec("repo_full_name", "string", required=True, description="owner/repo"),),
-)
+
+class RepositoryRunsResourceInput(PydanticInput):
+    repo_full_name: str = Field(description="owner/repo")
 
 
 class ReadRunStatusResource(AsyncAction):
@@ -1716,49 +1420,10 @@ def build_mcp_server(
 # --- REST slice ---------------------------------------------------------------
 
 
-class LatestRunInput:
-    """Input of ``GET /api/v1/latest-run``."""
-
-    __slots__ = ("branch", "repository", "workflow")
-
-    def __init__(
-        self,
-        repository: str,
-        branch: str | None = None,
-        workflow: str | None = None,
-    ) -> None:
-        self.repository = repository
-        self.branch = branch
-        self.workflow = workflow
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> LatestRunInput:
-        unknown = set(raw) - {"repository", "branch", "workflow"}
-        if unknown:
-            raise ValidationError(
-                f"unknown fields: {sorted(unknown)}",
-                details={"fields": sorted(unknown)},
-            )
-        repository = raw.get("repository")
-        if not repository:
-            raise ValidationError("repository is required", details={"field": "repository"})
-        return cls(
-            repository=str(repository),
-            branch=raw.get("branch"),
-            workflow=raw.get("workflow"),
-        )
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "required": ["repository"],
-            "properties": {
-                "repository": {"type": "string", "description": "owner/repo"},
-                "branch": {"type": "string", "description": "Narrow to one branch."},
-                "workflow": {"type": "string", "description": "Narrow to one workflow."},
-            },
-        }
+class LatestRunInput(PydanticInput):
+    repository: str
+    branch: str | None = Field(None, description="Narrow to one branch.")
+    workflow: str | None = Field(None, description="Narrow to one workflow.")
 
 
 class GetLatestRun(AsyncAction):
@@ -2076,45 +1741,9 @@ def build_webhook_application(
 # --- CLI slice ----------------------------------------------------------------
 
 
-class StatusInput:
-    """Input of the ``status`` CLI command."""
-
-    __slots__ = ("repo", "run_id")
-
-    def __init__(self, repo: str, run_id: int) -> None:
-        self.repo = repo
-        self.run_id = run_id
-
-    @classmethod
-    def from_protocol_data(cls, raw: Mapping[str, Any]) -> StatusInput:
-        unknown = set(raw) - {"repo", "run_id"}
-        if unknown:
-            raise ValidationError(
-                f"unknown fields: {sorted(unknown)}",
-                details={"fields": sorted(unknown)},
-            )
-        repo = raw.get("repo")
-        if not repo:
-            raise ValidationError("repo is required", details={"field": "repo"})
-        raw_run_id = raw.get("run_id")
-        if raw_run_id is None:
-            raise ValidationError("run_id is required", details={"field": "run_id"})
-        try:
-            run_id = int(raw_run_id)
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("run_id must be an integer") from exc
-        return cls(str(repo), run_id)
-
-    @classmethod
-    def protocol_schema(cls) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "required": ["repo", "run_id"],
-            "properties": {
-                "repo": {"type": "string", "description": "owner/repo"},
-                "run_id": {"type": "integer", "description": "GitHub run id"},
-            },
-        }
+class StatusInput(PydanticInput):
+    repo: str = Field(description="owner/repo")
+    run_id: int = Field(description="GitHub run id")
 
 
 class ShowRunStatus(AsyncAction):

@@ -331,13 +331,15 @@ def test_tool_descriptions_are_the_legacy_text() -> None:
 
 
 def test_tool_is_registered_with_spec_schema_and_annotations() -> None:
+    from rhosocial.agentplane import schema_type
+
     server = MCPServer("test")
     build_application(_container()).mount_mcp(server)
     tool = server._tool_manager.get_tool("ci_status")
     assert tool is not None
     properties = tool.parameters["properties"]
-    assert properties["repository"]["type"] == "string"
-    assert properties["include_repositories"]["type"] == "boolean"
+    assert schema_type(properties["repository"]) == "string"
+    assert schema_type(properties["include_repositories"]) == "boolean"
     assert tool.annotations is not None
     assert tool.annotations.read_only_hint is True
 
