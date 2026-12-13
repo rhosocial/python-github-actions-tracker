@@ -59,7 +59,8 @@ class KeycloakCredentialSource:
 
     async def verify_token(self, token: str) -> AccessToken | None:
         """The SDK's view of :meth:`verify`; ``None`` means "answer 401"."""
-        return await resolve_for_sdk(self, token)
+        resolved: AccessToken | None = await resolve_for_sdk(self, token)
+        return resolved
 
     async def aclose(self) -> None:
         await self._resolver.aclose()
