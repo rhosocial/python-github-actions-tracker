@@ -111,14 +111,13 @@ jobs:
           path: .deps/python-mcpserver
 
       - name: Check out the agentplane framework
-        # The Controller/Action framework this service migrates onto.
+        # The Controller/Action framework this service migrates onto (public).
         # `ref` is the migration branch until it merges into main.
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
           ref: feature/c-layer
           path: .deps/python-agentplane
-          token: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -215,14 +214,13 @@ jobs:
           path: .deps/python-mcpserver
 
       - name: Check out the agentplane framework
-        # The Controller/Action framework this service migrates onto.
+        # The Controller/Action framework this service migrates onto (public).
         # `ref` is the migration branch until it merges into main.
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
           ref: feature/c-layer
           path: .deps/python-agentplane
-          token: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
 
       - name: Set up Python 3.15
         uses: actions/setup-python@v5
@@ -318,14 +316,13 @@ jobs:
           path: .deps/python-mcpserver
 
       - name: Check out the agentplane framework
-        # The Controller/Action framework this service migrates onto.
+        # The Controller/Action framework this service migrates onto (public).
         # `ref` is the migration branch until it merges into main.
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
           ref: feature/c-layer
           path: .deps/python-agentplane
-          token: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
 
       - name: Set up Python 3.15
         uses: actions/setup-python@v5
