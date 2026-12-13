@@ -1,42 +1,37 @@
 # tests/integration/test_keycloak_oauth.py
-"""Keycloak OAuth 2.1 against this project's MCP resource server.
+"""The complete Keycloak OAuth 2.1 authorization-code flow into this MCP server.
 
 Opt-in (``AP_KEYCLOAK_E2E=1`` plus bootstrap admin credentials). What runs:
 
 1. discovery of the realm's OIDC endpoints;
-2. a temporary confidential client with a service account, the realm's
-   ``ghat.runs:read`` client scope and an audience mapper for this resource;
-3. a real ``client_credentials`` token from Keycloak;
-4. the token resolved by :class:`KeycloakCredentialSource` -- both as the
-   library's ``Principal`` and as the SDK's ``AccessToken``;
-5. the token used against this project's MCP ASGI app (``tools/list``);
-6. refusal of a tampered token;
-7. revocation at the issuer, and introspection reporting it inactive.
+2. authorization request with PKCE (S256) for a temporary public client;
+3. the real login form (username/password) -- no TOTP, so it is automatable;
+4. code exchange for access / refresh / id tokens;
+5. the access token resolved by :class:`KeycloakCredentialSource` -- both as
+   the library's ``Principal`` and as the SDK's ``AccessToken``;
+6. the token used against this project's MCP ASGI app (``tools/list``);
+7. refusal of a tampered token;
+8. refresh, revocation, and the refused refresh afterwards.
 
-Why no interactive login: this realm requires TOTP for every user
-(``Configure OTP`` is a default required action), and a script cannot complete
-the OTP setup page -- the displayed secret is not standard base32, and clearing
-the required action through the Admin API is reverted by Keycloak. The service
-account exercises the same token verification path without a browser. A user
-authorization-code flow (with PKCE and 2FA) is a manual browser step; the
-``KeycloakCredentialSource`` is independent of the grant that produced the
-token.
-
-Note on revocation: this resource server verifies JWTs locally and never calls
-the issuer, so a revoked access token stays accepted until it expires. That is
-the design; the test pins the issuer-side fact (introspection) without claiming
-the resource server knows it.
+The realm no longer forces TOTP: ``Configure OTP`` is enabled but not a
+default required action, so a password login is enough and the whole flow can
+be driven by a script.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
+import jwt
 import pytest
 
 BASE = os.environ.get("AP_KEYCLOAK_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -44,6 +39,7 @@ REALM = os.environ.get("AP_KEYCLOAK_REALM", "rhosocial")
 ADMIN_USER = os.environ.get("AP_KEYCLOAK_ADMIN_USER", "")
 ADMIN_PASSWORD = os.environ.get("AP_KEYCLOAK_ADMIN_PASSWORD", "")
 RESOURCE = "http://127.0.0.1:8000/mcp"
+REDIRECT_URI = "http://127.0.0.1:8000/callback"
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AP_KEYCLOAK_E2E") != "1" or not (ADMIN_USER and ADMIN_PASSWORD),
@@ -76,11 +72,11 @@ async def _admin_headers(http: httpx.AsyncClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-class _Client:
-    def __init__(self, uuid: str, client_id: str, secret: str) -> None:
-        self.uuid = uuid
+class _User:
+    def __init__(self, client_id: str, username: str, password: str) -> None:
         self.client_id = client_id
-        self.secret = secret
+        self.username = username
+        self.password = password
 
 
 async def _scope_id(http: httpx.AsyncClient, headers: dict[str, str], name: str) -> str:
@@ -89,23 +85,26 @@ async def _scope_id(http: httpx.AsyncClient, headers: dict[str, str], name: str)
     for scope in response.json():
         if scope["name"] == name:
             return str(scope["id"])
-    raise AssertionError(f"realm has no client scope {name!r}")
+    raise AssertionError(f"realm has no client scope {name!r} (replay the realm JSON)")
 
 
-async def _provision(http: httpx.AsyncClient, headers: dict[str, str]) -> _Client:
-    """One temporary service-account client scoped to this resource."""
-    client_id = f"agentplane-oauth-{secrets.token_hex(4)}"
-    secret = secrets.token_urlsafe(24)
+async def _provision(http: httpx.AsyncClient, headers: dict[str, str]) -> _User:
+    """One temporary public client (PKCE) and one temporary user."""
+    suffix = secrets.token_hex(4)
+    client_id = f"agentplane-oauth-{suffix}"
+    username = f"oauth-{suffix}"
+    password = "Agentplane-demo-123"
+
     created = await http.post(
         f"{BASE}/admin/realms/{REALM}/clients",
         headers=headers,
         json={
             "clientId": client_id,
-            "publicClient": False,
-            "secret": secret,
-            "serviceAccountsEnabled": True,
-            "standardFlowEnabled": False,
+            "publicClient": True,
+            "standardFlowEnabled": True,
             "directAccessGrantsEnabled": False,
+            "redirectUris": [REDIRECT_URI],
+            "webOrigins": ["http://127.0.0.1:8000"],
             "protocolMappers": [
                 {
                     "name": "agentplane-resource",
@@ -121,35 +120,115 @@ async def _provision(http: httpx.AsyncClient, headers: dict[str, str]) -> _Clien
         },
     )
     created.raise_for_status()
-    listed = await http.get(
-        f"{BASE}/admin/realms/{REALM}/clients",
+    user = await http.post(
+        f"{BASE}/admin/realms/{REALM}/users",
         headers=headers,
-        params={"clientId": client_id},
+        json={
+            "username": username,
+            "enabled": True,
+            "email": f"{username}@example.invalid",
+            "emailVerified": True,
+            "requiredActions": [],
+            "credentials": [{"type": "password", "value": password, "temporary": False}],
+        },
     )
-    uuid = listed.json()[0]["id"]
+    user.raise_for_status()
 
-    for scope_name in ("ghat.runs:read",):
-        scope = await _scope_id(http, headers, scope_name)
+    uuid = (
+        await http.get(
+            f"{BASE}/admin/realms/{REALM}/clients",
+            headers=headers,
+            params={"clientId": client_id},
+        )
+    ).json()[0]["id"]
+    for name in ("ghat.runs:read", "ghat.repos:read"):
+        scope = await _scope_id(http, headers, name)
         assigned = await http.put(
             f"{BASE}/admin/realms/{REALM}/clients/{uuid}/default-client-scopes/{scope}",
             headers=headers,
         )
         assigned.raise_for_status()
-    return _Client(uuid, client_id, secret)
+    return _User(client_id, username, password)
 
 
-async def _cleanup(http: httpx.AsyncClient, headers: dict[str, str], client: _Client) -> None:
-    await http.delete(f"{BASE}/admin/realms/{REALM}/clients/{client.uuid}", headers=headers)
+async def _cleanup(http: httpx.AsyncClient, headers: dict[str, str], user: _User) -> None:
+    clients = (
+        await http.get(
+            f"{BASE}/admin/realms/{REALM}/clients",
+            headers=headers,
+            params={"clientId": user.client_id},
+        )
+    ).json()
+    for client in clients:
+        await http.delete(f"{BASE}/admin/realms/{REALM}/clients/{client['id']}", headers=headers)
+    users = (
+        await http.get(
+            f"{BASE}/admin/realms/{REALM}/users",
+            headers=headers,
+            params={"username": user.username},
+        )
+    ).json()
+    for item in users:
+        await http.delete(f"{BASE}/admin/realms/{REALM}/users/{item['id']}", headers=headers)
 
 
-async def _token(http: httpx.AsyncClient, client: _Client) -> dict[str, Any]:
+def _pkce() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(48)
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return verifier, challenge
+
+
+async def _authorization_code(http: httpx.AsyncClient, user: _User, challenge: str) -> str:
+    """Drive authorize -> login form -> redirect; return the code."""
+    authorize = await http.get(
+        f"{ISSUER}/protocol/openid-connect/auth",
+        params={
+            "client_id": user.client_id,
+            "redirect_uri": REDIRECT_URI,
+            "response_type": "code",
+            "scope": "openid ghat.runs:read ghat.repos:read",
+            "state": "e2e",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        },
+    )
+    assert authorize.status_code == 200
+    form = re.search(r'<form[^>]*id="kc-form-login"[^>]*>', authorize.text)
+    assert form is not None, "Keycloak did not render the login form"
+    action = re.search(r'action="([^"]+)"', form.group(0))
+    assert action is not None
+
+    # Keycloak marks its cookies Secure even on plain-HTTP localhost, where the
+    # jar would then refuse to send them. They are loopback cookies; un-mark them.
+    for cookie in http.cookies.jar:
+        cookie.secure = False
+    submitted = await http.post(
+        action.group(1).replace("&amp;", "&"),
+        data={"username": user.username, "password": user.password, "credentialId": ""},
+        follow_redirects=False,
+    )
+    assert submitted.status_code in (
+        302,
+        303,
+    ), f"login did not redirect ({submitted.status_code}); is OTP forced again?"
+    location = submitted.headers["location"]
+    code = parse_qs(urlparse(location).query).get("code")
+    assert code, f"no authorization code in {location!r}"
+    return code[0]
+
+
+async def _exchange(
+    http: httpx.AsyncClient, user: _User, code: str, verifier: str
+) -> dict[str, Any]:
     response = await http.post(
         f"{ISSUER}/protocol/openid-connect/token",
         data={
-            "grant_type": "client_credentials",
-            "client_id": client.client_id,
-            "client_secret": client.secret,
-            "scope": "ghat.runs:read",
+            "grant_type": "authorization_code",
+            "client_id": user.client_id,
+            "code": code,
+            "redirect_uri": REDIRECT_URI,
+            "code_verifier": verifier,
         },
     )
     response.raise_for_status()
@@ -179,31 +258,6 @@ def _mcp_app(source: Any) -> Any:
     )
 
 
-async def _list_tools(app: Any, access_token: str) -> httpx.Response:
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
-        return await client.post(
-            "/mcp",
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/list",
-                "params": {
-                    "_meta": {
-                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                        "io.modelcontextprotocol/clientCapabilities": {},
-                    }
-                },
-            },
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2026-07-28",
-                "Mcp-Method": "tools/list",
-            },
-        )
-
-
 @asynccontextmanager
 async def _lifespan(app: Any) -> AsyncIterator[None]:
     """Run the ASGI lifespan (the SDK's session manager needs its task group)."""
@@ -231,21 +285,56 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
         await task
 
 
-async def test_keycloak_token_reaches_the_tracker_mcp(http: httpx.AsyncClient) -> None:
+async def _list_tools(app: Any, access_token: str) -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+        return await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/list",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    }
+                },
+            },
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "tools/list",
+            },
+        )
+
+
+async def test_full_oauth_code_flow_reaches_the_tracker_mcp(http: httpx.AsyncClient) -> None:
     from rhosocial.github_actions_tracker.agentplane_oauth import keycloak_source
 
     headers = await _admin_headers(http)
-    client = await _provision(http, headers)
+    user = await _provision(http, headers)
     source = keycloak_source(ISSUER, RESOURCE)
     try:
-        tokens = await _token(http, client)
+        verifier, challenge = _pkce()
+        code = await _authorization_code(http, user, challenge)
+        tokens = await _exchange(http, user, code, verifier)
         access = tokens["access_token"]
+        assert tokens.get("refresh_token")
+        assert tokens.get("id_token")
+
+        claims = jwt.decode(access, options={"verify_signature": False})
+        assert claims["iss"] == ISSUER
+        audience = claims.get("aud", [])
+        assert RESOURCE in ([audience] if isinstance(audience, str) else audience)
+        assert "ghat.runs:read" in claims.get("scope", "").split()
 
         principal = await source.verify(access)
         assert principal is not None
         assert principal.issuer == ISSUER
+        assert principal.central_user_id == claims["sub"]
         assert "ghat.runs:read" in principal.scopes
-        assert principal.expires_at and principal.expires_at > 0
 
         sdk_token = await source.verify_token(access)
         assert sdk_token is not None
@@ -262,25 +351,34 @@ async def test_keycloak_token_reaches_the_tracker_mcp(http: httpx.AsyncClient) -
             assert refused.status_code == 401
             assert "www-authenticate" in refused.headers
 
-        revoked = await http.post(
+        refreshed = await http.post(
+            f"{ISSUER}/protocol/openid-connect/token",
+            data={
+                "grant_type": "refresh_token",
+                "client_id": user.client_id,
+                "refresh_token": tokens["refresh_token"],
+            },
+        )
+        refreshed.raise_for_status()
+        assert refreshed.json()["access_token"] != access
+
+        await http.post(
             f"{ISSUER}/protocol/openid-connect/revoke",
             data={
-                "client_id": client.client_id,
-                "client_secret": client.secret,
-                "token": access,
-                "token_type_hint": "access_token",
+                "client_id": user.client_id,
+                "token": refreshed.json()["refresh_token"],
+                "token_type_hint": "refresh_token",
             },
         )
-        assert revoked.status_code == 200
-        introspection = await http.post(
-            f"{ISSUER}/protocol/openid-connect/token/introspect",
+        after = await http.post(
+            f"{ISSUER}/protocol/openid-connect/token",
             data={
-                "client_id": client.client_id,
-                "client_secret": client.secret,
-                "token": access,
+                "grant_type": "refresh_token",
+                "client_id": user.client_id,
+                "refresh_token": refreshed.json()["refresh_token"],
             },
         )
-        assert introspection.json()["active"] is False
+        assert after.status_code == 400
     finally:
         await source.aclose()
-        await _cleanup(http, headers, client)
+        await _cleanup(http, headers, user)
