@@ -30,6 +30,14 @@ An attempt is a first-class entity here rather than an integer on
 ``ghat_jobs``: a re-run reuses the run id and increments the attempt number, so
 the attempt is what a job actually belongs to. ``ghat_jobs.attempt_id`` is a real
 foreign key, which is only possible because of the paragraph above.
+
+**Ownership is nullable, and NULL means the operator.** ``ghat_repositories``
+and ``ghat_pat_credentials`` carry an optional ``user_id`` pointing at
+``ghat_users``. A row without an owner predates the user directory or was
+created by the static operator key, so it belongs to the legacy operator and
+stays visible to the operator path; a user-scoped read returns only that user's
+rows. This is exactly the "new column on an existing table" case described
+above: an existing deployment keeps its old shape until it is recreated.
 """
 
 from __future__ import annotations
@@ -238,9 +246,43 @@ CORE_SCHEMA = Schema(
     legacy_tables=("ghat_github_tokens",),
     tables=(
         Table(
+            # The local user directory. A person is keyed by the stable OAuth
+            # identity pair (issuer, subject), never by a token string, an
+            # email or a session id: a token is rotated and revoked, an email
+            # can change, a session ends -- the pair survives a re-authorization
+            # and is what keeps a user's data from being orphaned.
+            #
+            # UNIQUE(issuer, subject) is not decoration: it is what makes a
+            # concurrent first sighting insert exactly one row. The resolver
+            # relies on the violation to recover (find_one_or_create re-reads
+            # the winner), so without it two rows would exist for one person.
+            #
+            # disabled_at is an event time, not a flag: the row is still
+            # resolved for a disabled user (the caller decides what that
+            # means); only access policy may refuse.
+            #
+            # It comes first because two tables below point their user_id at
+            # it: a foreign key needs its target to already exist, and the
+            # renderer creates tables in this order.
+            name="ghat_users",
+            columns=(
+                _SERIAL,
+                Column("issuer", ColumnType.VARCHAR, length=255, nullable=False),
+                Column("subject", ColumnType.VARCHAR, length=255, nullable=False),
+                Column("disabled_at", ColumnType.TIMESTAMPTZ),
+                _TIMESTAMP_CREATED,
+                _TIMESTAMP_UPDATED,
+            ),
+            unique_constraints=(UniqueConstraint(("issuer", "subject")),),
+        ),
+        Table(
             name="ghat_repositories",
             columns=(
                 _SERIAL,
+                # The owner, when the row was created by a person. NULL is the
+                # legacy operator's row: it predates the directory or came from
+                # the static key, and only the operator path lists it.
+                Column("user_id", ColumnType.INTEGER),
                 Column("github_repo_id", ColumnType.BIGINT, nullable=False, unique=True),
                 Column("full_name", ColumnType.VARCHAR, length=255, nullable=False),
                 Column("owner", ColumnType.VARCHAR, length=100, nullable=False),
@@ -250,6 +292,11 @@ CORE_SCHEMA = Schema(
                 _TIMESTAMP_CREATED,
                 _TIMESTAMP_UPDATED,
             ),
+            # SET NULL, not CASCADE: dropping a user must not drop the CI history
+            # of repositories, nor the credentials. Their rows return to the
+            # operator's, which is where unowned rows already live.
+            foreign_keys=(ForeignKey("user_id", "ghat_users", on_delete=OnDelete.SET_NULL),),
+            indexes=(Index("idx_repositories_user", ("user_id",)),),
         ),
         Table(
             name="ghat_repository_bindings",
@@ -606,32 +653,6 @@ CORE_SCHEMA = Schema(
                 Index("idx_delivery_run", ("github_run_id",)),
             ),
         ),
-        Table(
-            # The local user directory. A person is keyed by the stable OAuth
-            # identity pair (issuer, subject), never by a token string, an
-            # email or a session id: a token is rotated and revoked, an email
-            # can change, a session ends -- the pair survives a re-authorization
-            # and is what keeps a user's data from being orphaned.
-            #
-            # UNIQUE(issuer, subject) is not decoration: it is what makes a
-            # concurrent first sighting insert exactly one row. The resolver
-            # relies on the violation to recover (find_one_or_create re-reads
-            # the winner), so without it two rows would exist for one person.
-            #
-            # disabled_at is an event time, not a flag: the row is still
-            # resolved for a disabled user (the caller decides what that
-            # means); only access policy may refuse.
-            name="ghat_users",
-            columns=(
-                _SERIAL,
-                Column("issuer", ColumnType.VARCHAR, length=255, nullable=False),
-                Column("subject", ColumnType.VARCHAR, length=255, nullable=False),
-                Column("disabled_at", ColumnType.TIMESTAMPTZ),
-                _TIMESTAMP_CREATED,
-                _TIMESTAMP_UPDATED,
-            ),
-            unique_constraints=(UniqueConstraint(("issuer", "subject")),),
-        ),
     ),
 )
 
@@ -642,6 +663,10 @@ PAT_SCHEMA = Table(
     name="ghat_pat_credentials",
     columns=(
         _SERIAL,
+        # The owner, when the credential was registered by a person. NULL is
+        # the legacy operator's credential: it predates the directory or came
+        # from the static key, and only the operator path lists it.
+        Column("user_id", ColumnType.INTEGER),
         # Operator-facing alias; the CLI's primary key.
         Column("name", ColumnType.VARCHAR, length=100, nullable=False, unique=True),
         # The PAT's own name on GitHub -- what the user typed when creating it.
@@ -663,7 +688,14 @@ PAT_SCHEMA = Table(
         _TIMESTAMP_CREATED,
         _TIMESTAMP_UPDATED,
     ),
-    indexes=(Index("idx_pat_active", ("is_active",)),),
+    # SET NULL for the same reason as ghat_repositories.user_id: dropping a
+    # user returns their credentials to the operator rather than destroying
+    # them, and a credential with no owner is the legacy state already.
+    foreign_keys=(ForeignKey("user_id", "ghat_users", on_delete=OnDelete.SET_NULL),),
+    indexes=(
+        Index("idx_pat_active", ("is_active",)),
+        Index("idx_pat_user", ("user_id",)),
+    ),
 )
 
 SCHEMA = Schema(

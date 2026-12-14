@@ -160,12 +160,29 @@ async def test_concurrent_first_sight_creates_exactly_one_row(
 
 
 class _Tokens:
+    def __init__(self) -> None:
+        #: The user id each listing was scoped to; ``None`` is the operator path.
+        self.calls: list[int | None] = []
+
     async def list_tokens(self, limit=100, offset=0):  # noqa: ANN001, ANN202
+        self.calls.append(None)
+        return []
+
+    async def list_tokens_for_user(self, user_id, limit=100, offset=0):  # noqa: ANN001, ANN202
+        self.calls.append(user_id)
         return []
 
 
 class _Repositories:
+    def __init__(self) -> None:
+        #: The user ids the scoped listing was called with.
+        self.scoped: list[int] = []
+
     async def list_repositories(self, filter=None):  # noqa: ANN001, ANN202
+        return []
+
+    async def list_repositories_for_user(self, user_id):  # noqa: ANN001, ANN202
+        self.scoped.append(user_id)
         return []
 
     async def binding_summary(self):  # noqa: ANN202
@@ -206,6 +223,9 @@ async def test_ci_status_reports_the_user_id_of_a_verified_identity(bound) -> No
     stored = await AsyncGhatUser.find_by_identity(ISSUER, "user-1")
     assert stored is not None
     assert payload["user_id"] == stored.id
+    # The resolved user scopes both listings; the operator path is not used.
+    assert container.token.calls == [stored.id]
+    assert container.repository.scoped == [stored.id]
 
 
 async def test_ci_status_leaves_the_payload_alone_without_an_identity(bound) -> None:
@@ -225,6 +245,9 @@ async def test_ci_status_leaves_the_payload_alone_without_an_identity(bound) -> 
 
     assert "user_id" not in payload
     assert spy.calls == []
+    # No identity keeps the operator path: the unscoped listings run.
+    assert container.token.calls == [None]
+    assert container.repository.scoped == []
 
     # A principal without an issuer (the static operator key) is not keyed
     # either: there is no identity to create a row for.
@@ -234,3 +257,5 @@ async def test_ci_status_leaves_the_payload_alone_without_an_identity(bound) -> 
     )
     assert "user_id" not in await CiStatus(container).run(operator)
     assert spy.calls == []
+    assert container.token.calls == [None, None]
+    assert container.repository.scoped == []

@@ -65,6 +65,14 @@ DEFAULT_WEBHOOK_EVENTS: tuple[str, ...] = ("workflow_run", "workflow_job")
 CREDENTIAL_KIND = PROVIDER_KIND
 
 
+def _filtered(repos: Sequence[AsyncRepository], filter: str | None) -> list[AsyncRepository]:
+    """Keep the repositories whose full name contains ``filter``."""
+    if not filter:
+        return list(repos)
+    needle = filter.lower()
+    return [repo for repo in repos if needle in repo.full_name.lower()]
+
+
 class RepositoryController(DatabaseConnectionMixin):
     """Manage repository subscriptions and their cached workflows.
 
@@ -256,12 +264,23 @@ class RepositoryController(DatabaseConnectionMixin):
         return await self._store.unbind(repo.id or 0)
 
     async def list_repositories(self, filter: str | None = None) -> list[AsyncRepository]:
-        """List subscribed repositories, optionally filtered by name."""
-        repos = await self._store.list_all()
-        if filter:
-            needle = filter.lower()
-            repos = [repo for repo in repos if needle in repo.full_name.lower()]
-        return repos
+        """List every subscribed repository, optionally filtered by name.
+
+        The operator path: it sees all rows, including the unowned legacy
+        ones. A caller acting for a user uses
+        :meth:`list_repositories_for_user`.
+        """
+        return _filtered(await self._store.list_all(), filter)
+
+    async def list_repositories_for_user(
+        self, user_id: int, filter: str | None = None
+    ) -> list[AsyncRepository]:
+        """List the repositories owned by one user, optionally filtered by name.
+
+        Only rows whose ``user_id`` is exactly ``user_id``: an unowned row is
+        the operator's, so it is not another user's to see.
+        """
+        return _filtered(await self._store.list_for_user(user_id), filter)
 
     async def discover_repositories(self, token_id: int | None = None) -> list[dict[str, Any]]:
         """List the repositories a credential can access on GitHub.
@@ -789,10 +808,30 @@ class RepositoryData(DatabaseConnectionMixin):
             return await AsyncRepository.find_one(AsyncRepository.c.id == repository_id)
 
     async def list_all(self, *, limit: int = 200, offset: int = 0) -> list[AsyncRepository]:
-        """Subscribed repositories, oldest first."""
+        """Subscribed repositories, oldest first.
+
+        The operator path: unowned (legacy) rows are included.
+        """
         async with self.connection():
             return await (
                 AsyncRepository.query()
+                .order_by((AsyncRepository.c.id, "ASC"))
+                .limit(limit)
+                .offset(offset)
+                .all()
+            )
+
+    async def list_for_user(
+        self, user_id: int, *, limit: int = 200, offset: int = 0
+    ) -> list[AsyncRepository]:
+        """The repositories owned by one user, oldest first.
+
+        Unowned rows are the operator's and are not returned: a scoped read
+        answers for one user, not for "everyone without an owner".
+        """
+        async with self.connection():
+            return await (
+                AsyncRepository.for_user(user_id)
                 .order_by((AsyncRepository.c.id, "ASC"))
                 .limit(limit)
                 .offset(offset)

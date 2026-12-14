@@ -7,6 +7,12 @@ workflow list, and -- through :mod:`models.binding` -- records which credential
 answers for it. A repository with no binding is an anonymous subscription of a
 publicly readable repository.
 
+``user_id`` is the optional owner (a ``ghat_users`` row). It is nullable on
+purpose: a row without an owner is the legacy operator's -- created before the
+user directory existed, or by the static operator key -- and only the operator
+path lists it. A user-scoped listing (:meth:`Repository.for_user`) returns that
+user's rows and nothing else.
+
 The credential itself lives in a provider (``credentials/pat`` today). This
 module never imports a provider's models: it reads the binding's opaque
 ``(kind, ref)`` pair and asks the registry to resolve it.
@@ -40,6 +46,7 @@ from rhosocial.activerecord.base import IdentityAttribute, UseColumnAttributes
 from rhosocial.activerecord.base.field_proxy import FieldProxy
 from rhosocial.activerecord.field.timestamp import DefaultTimestampMixin, UtcTimestampMixin
 from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
+from rhosocial.activerecord.query import ActiveQuery, AsyncActiveQuery
 from rhosocial.activerecord.relation.async_descriptors import AsyncHasMany, AsyncHasOne
 from rhosocial.activerecord.relation.descriptors import HasMany, HasOne
 
@@ -97,6 +104,10 @@ class Repository(
     id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
         None
     )
+    #: The owning user, or ``None`` for a legacy operator-owned subscription.
+    #: NULL is not anonymous: an unowned row is the operator's, listed by the
+    #: unscoped path and never by another user's scoped one.
+    user_id: int | None = None
     github_repo_id: int = 0
     full_name: str = ""
     owner: str = ""
@@ -131,6 +142,16 @@ class Repository(
     def find_by_github_id(cls, github_repo_id: int) -> Repository | None:
         """Return the subscription for a GitHub repository id, or ``None``."""
         return cls.find_one(cls.c.github_repo_id == github_repo_id)
+
+    @classmethod
+    def for_user(cls, user_id: int) -> ActiveQuery:
+        """Query builder over the subscriptions owned by one user.
+
+        Unowned rows are the operator's and deliberately absent: a user's
+        listing must not claim a legacy subscription just because nobody owns
+        it. The operator path keeps :meth:`query` (no owner predicate).
+        """
+        return cls.query().where(cls.c.user_id == user_id)
 
     # ---- behavior -------------------------------------------------------------
 
@@ -333,6 +354,9 @@ class AsyncRepository(
     id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
         None
     )
+    #: The owning user, or ``None`` for a legacy operator-owned subscription;
+    #: see :attr:`Repository.user_id`.
+    user_id: int | None = None
     github_repo_id: int = 0
     full_name: str = ""
     owner: str = ""
@@ -367,6 +391,14 @@ class AsyncRepository(
     async def find_by_github_id(cls, github_repo_id: int) -> AsyncRepository | None:
         """Return the subscription for a GitHub repository id, or ``None``."""
         return await cls.find_one(cls.c.github_repo_id == github_repo_id)
+
+    @classmethod
+    def for_user(cls, user_id: int) -> AsyncActiveQuery:
+        """Query builder over the subscriptions owned by one user.
+
+        See :meth:`Repository.for_user`: unowned rows belong to the operator.
+        """
+        return cls.query().where(cls.c.user_id == user_id)
 
     # ---- behavior -------------------------------------------------------------
 

@@ -182,10 +182,6 @@ class CiStatus(AsyncAction):
 
     async def run(self, ctx: ActionContext) -> dict[str, Any]:
         data: CiStatusInput = ctx.input
-        payload = await self._reporter.report(
-            repository=data.repository,
-            include_repositories=data.include_repositories,
-        )
         # Only a verified identity that names both halves is a person. The
         # static operator key has no issuer, so it adds nothing here -- the
         # payload stays exactly what it was before the directory existed.
@@ -194,9 +190,19 @@ class CiStatus(AsyncAction):
         # a request is served, so asking for an optional service during the
         # build would hit its "not installed yet" guard.
         directory = getattr(self._container, "directory", None) if identity else None
+        user_id: int | None = None
         if identity is not None and directory is not None:
             user = await directory.resolve(identity.issuer, identity.subject)
-            payload["user_id"] = user.id
+            user_id = user.id
+        # A resolved user scopes the listings to their rows; no identity keeps
+        # the operator path, which also sees the unowned legacy rows.
+        payload = await self._reporter.report(
+            repository=data.repository,
+            include_repositories=data.include_repositories,
+            user_id=user_id,
+        )
+        if user_id is not None:
+            payload["user_id"] = user_id
         return payload
 
 

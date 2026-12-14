@@ -483,29 +483,47 @@ class AsyncPatProvider(_PatProviderBase):
             .offset(offset)
             .all()
         )
-        return [
-            {
-                "id": row.id,
-                "kind": self.kind,
-                "name": row.name,
-                # ``token_name`` is kept as an alias for the REST contract,
-                # which predates the provider split.
-                "token_name": row.name,
-                "credential": f"{self.kind}/{row.name}",
-                "owner_login": row.owner_login,
-                "github_name": row.github_name,
-                "scope": row.scope,
-                "is_active": row.is_active,
-                "expires_at": _iso(row.expires_at),
-                "created_at": _iso(row.created_at),
-                "updated_at": _iso(row.updated_at),
-                "can_read_actions": row.can_read_actions,
-                "can_write_actions": row.can_write_actions,
-                "can_manage_webhooks": row.can_manage_webhooks,
-                "capabilities_probed_at": _iso(row.capabilities_probed_at),
-            }
-            for row in rows
-        ]
+        return [self._metadata(row) for row in rows]
+
+    async def list_metadata_for_user(
+        self, user_id: int, limit: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """List one user's credentials without exposing the token values.
+
+        Scoped to rows whose ``user_id`` is exactly ``user_id``; unowned rows
+        belong to the operator and stay out of a user's answer.
+        """
+        rows = await (
+            AsyncPatCredential.for_user(user_id)
+            .order_by((AsyncPatCredential.c.id, "ASC"))
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        return [self._metadata(row) for row in rows]
+
+    def _metadata(self, row: Any) -> dict[str, Any]:
+        """One credential row as the listing shape (never the token)."""
+        return {
+            "id": row.id,
+            "kind": self.kind,
+            "name": row.name,
+            # ``token_name`` is kept as an alias for the REST contract,
+            # which predates the provider split.
+            "token_name": row.name,
+            "credential": f"{self.kind}/{row.name}",
+            "owner_login": row.owner_login,
+            "github_name": row.github_name,
+            "scope": row.scope,
+            "is_active": row.is_active,
+            "expires_at": _iso(row.expires_at),
+            "created_at": _iso(row.created_at),
+            "updated_at": _iso(row.updated_at),
+            "can_read_actions": row.can_read_actions,
+            "can_write_actions": row.can_write_actions,
+            "can_manage_webhooks": row.can_manage_webhooks,
+            "capabilities_probed_at": _iso(row.capabilities_probed_at),
+        }
 
     async def find_by_name(self, name: str) -> AsyncPatCredential | None:
         """Return the credential registered under ``name``, or ``None``."""

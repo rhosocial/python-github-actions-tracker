@@ -19,6 +19,12 @@ operational cost (re-entering every credential after a restore) for a threat
 model this shape of deployment does not have. It is not a default to inherit if
 the project ever gains hosted multi-tenant mode.
 
+``user_id`` is the optional owner. Nullable on purpose: an unowned credential
+is the legacy operator's -- registered before the user directory existed, or by
+the static operator key -- and only the operator path lists it. A user-scoped
+listing (:meth:`PatCredential.for_user`) returns that user's rows and nothing
+else.
+
 The probe results (``can_read_actions`` / ``can_write_actions`` /
 ``can_manage_webhooks``) live here too, because they describe *this* credential
 and nothing else. They are measured, not configured: a read-only PAT can never
@@ -86,6 +92,10 @@ class PatCredential(_CredentialValues, UtcTimestampMixin, DefaultTimestampMixin,
     id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
         None
     )
+    #: The owning user, or ``None`` for a legacy operator-owned credential.
+    #: NULL is not anonymous: an unowned row is the operator's, listed by the
+    #: unscoped path and never by another user's scoped one.
+    user_id: int | None = None
     #: Operator-facing alias; the CLI's primary key.
     name: str = ""
     #: The secret. Plaintext by design for this deployment shape.
@@ -107,6 +117,15 @@ class PatCredential(_CredentialValues, UtcTimestampMixin, DefaultTimestampMixin,
     def find_by_name(cls, name: str) -> PatCredential | None:
         """Return the credential registered under ``name``, or ``None``."""
         return cls.find_one(cls.c.name == name)
+
+    @classmethod
+    def for_user(cls, user_id: int) -> ActiveQuery:
+        """Query builder over the credentials owned by one user.
+
+        Unowned rows are the operator's and deliberately absent; the operator
+        path keeps :meth:`active` / plain :meth:`query`.
+        """
+        return cls.query().where(cls.c.user_id == user_id)
 
     @classmethod
     def active(cls) -> ActiveQuery:
@@ -136,6 +155,9 @@ class AsyncPatCredential(
     id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
         None
     )
+    #: The owning user, or ``None`` for a legacy operator-owned credential;
+    #: see :attr:`PatCredential.user_id`.
+    user_id: int | None = None
     name: str = ""
     token: str = ""
     owner_login: str | None = None
@@ -156,6 +178,14 @@ class AsyncPatCredential(
     async def find_by_name(cls, name: str) -> AsyncPatCredential | None:
         """Return the credential registered under ``name``, or ``None``."""
         return await cls.find_one(cls.c.name == name)
+
+    @classmethod
+    def for_user(cls, user_id: int) -> AsyncActiveQuery:
+        """Query builder over the credentials owned by one user.
+
+        See :meth:`PatCredential.for_user`: unowned rows belong to the operator.
+        """
+        return cls.query().where(cls.c.user_id == user_id)
 
     @classmethod
     def active(cls) -> AsyncActiveQuery:

@@ -291,6 +291,7 @@ class CiStatusReporter:
         *,
         repository: str | None = None,
         include_repositories: bool = True,
+        user_id: int | None = None,
     ) -> dict[str, Any]:
         """Report identity, capabilities, limits and health.
 
@@ -299,6 +300,10 @@ class CiStatusReporter:
                 repository specifically.
             include_repositories: List the tracked repositories (the identities
                 are always reported).
+            user_id: The resolved user this call acts for. When given, the
+                repository and credential listings are scoped to that user's
+                rows; when omitted the operator path runs and sees everything,
+                unowned legacy rows included.
 
         Returns:
             A self-description: ``mode``, ``identity``, ``capabilities``,
@@ -307,9 +312,17 @@ class CiStatusReporter:
         container = self._container
 
         try:
-            tokens = await container.token.list_tokens()
+            tokens = (
+                await container.token.list_tokens_for_user(user_id)
+                if user_id is not None
+                else await container.token.list_tokens()
+            )
             service = container.repository
-            repos = await service.list_repositories()
+            repos = (
+                await service.list_repositories_for_user(user_id)
+                if user_id is not None
+                else await service.list_repositories()
+            )
 
             identities = [
                 {

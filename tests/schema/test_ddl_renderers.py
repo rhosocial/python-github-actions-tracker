@@ -28,8 +28,10 @@ from rhosocial.github_actions_tracker.schema.model import (
     Table,
 )
 
-#: Every table this schema defines, core and provider alike.
+#: Every table this schema defines, core and provider alike, in creation order:
+#: ``ghat_users`` first because two tables carry a ``user_id`` foreign key to it.
 EXPECTED_TABLES = (
+    "ghat_users",
     "ghat_repositories",
     "ghat_repository_bindings",
     "ghat_repo_webhook_secrets",
@@ -41,7 +43,6 @@ EXPECTED_TABLES = (
     "ghat_step_logs",
     "ghat_job_logs",
     "ghat_webhook_delivery",
-    "ghat_users",
     "ghat_pat_credentials",
 )
 

@@ -119,9 +119,26 @@ class TokenController(DatabaseConnectionMixin):
         )
 
     async def list_tokens(self, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
-        """List credentials without exposing the token values."""
+        """List credentials without exposing the token values.
+
+        The operator path: it sees every row, including the unowned legacy
+        ones. A caller acting for a user uses :meth:`list_tokens_for_user`.
+        """
         async with self.connection():
             return await self._provider().list_metadata(limit=limit, offset=offset)
+
+    async def list_tokens_for_user(
+        self, user_id: int, limit: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """List one user's credentials, without exposing the token values.
+
+        Only rows whose ``user_id`` is exactly ``user_id``: an unowned
+        credential is the operator's, so it is not another user's to see.
+        """
+        async with self.connection():
+            return await self._provider().list_metadata_for_user(
+                user_id, limit=limit, offset=offset
+            )
 
     async def verify_token(self, name: str) -> dict[str, Any]:
         """Probe what a stored credential can do.
