@@ -178,6 +178,36 @@ class TokenController(DatabaseConnectionMixin):
             probe_repo=probe_repo,
         )
 
+    async def rotate_token_for_user(
+        self,
+        name: str,
+        token: str,
+        *,
+        user_id: int,
+        expires_at: Any = None,
+        probe_repo: str | None = None,
+    ) -> TokenRecord:
+        """Replace a credential's value only when ``user_id`` owns it.
+
+        The alias lookup and the ownership check are one flow, so another
+        user's alias answers exactly like a missing one: this method cannot be
+        used to learn which aliases exist. An unowned (operator) credential is
+        not a user's either.
+
+        Raises:
+            TokenNotFoundError: No credential of that alias belongs to the user.
+        """
+        async with self.connection():
+            record = await self._provider().find_by_name(name)
+        if record is None or record.id is None or record.user_id != user_id:
+            raise TokenNotFoundError(f"Credential '{name}' not found")
+        return await self._rotate(
+            ref=record.id,
+            token=token,
+            expires_at=expires_at,
+            probe_repo=probe_repo,
+        )
+
     async def delete_token(self, name: str) -> None:
         """Permanently delete a stored credential.
 

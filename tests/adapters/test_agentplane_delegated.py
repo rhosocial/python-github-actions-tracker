@@ -1,0 +1,325 @@
+# tests/adapters/test_agentplane_delegated.py
+"""The delegated-link use case: rotate a stored PAT without exposing it.
+
+The MCP side only requests a link (uuid / url / expiry); the value is typed
+into the FastAPI confirmation page, and the target action writes it. The tests
+run the real store, the real pages and the real PostgreSQL-backed credential
+controller, so "the link is redeemed" and "the credential changed" are read
+back from their own storage rather than from the action's answer.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from conftest import make_token_service
+from pydantic import SecretStr
+from rhosocial.agentplane import (
+    ActionContext,
+    DelegatedIssueInput,
+    PermissionDenied,
+    Principal,
+)
+from rhosocial.agentplane.application.async_ import AsyncApplication, AsyncMountedAction
+from rhosocial.agentplane.core.container.async_ import AsyncContainer
+from rhosocial.agentplane.surfaces.async_ import abare_surface
+
+from rhosocial.github_actions_tracker.adapters.mcp.scopes import CREDENTIAL_SCOPE
+from rhosocial.github_actions_tracker.agentplane_app import (
+    DELEGATED_PREFIX,
+    DELEGATED_PURPOSES,
+    UPDATE_PAT_PURPOSE,
+    UpdatePat,
+    UpdatePatInput,
+    build_delegated_store,
+    build_delegated_web_app,
+    delegated_link_specs,
+    no_step_up,
+)
+from rhosocial.github_actions_tracker.controllers.directory import UserDirectoryController
+from rhosocial.github_actions_tracker.models import AsyncGhatUser, AsyncPatCredential
+
+ISSUER = "https://auth.example/realms/main"
+CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+OLD_TOKEN = "ghp_old_alice"
+NEW_TOKEN = "ghp_new_alice"
+
+
+# --- helpers ------------------------------------------------------------------
+
+
+def _principal(subject: str) -> Principal:
+    """A verified person: both identity halves, like an OAuth token."""
+    return Principal(
+        subject,
+        frozenset({CREDENTIAL_SCOPE}),
+        claims={"iss": ISSUER, "sub": subject},
+    )
+
+
+class _HeaderIdentity:
+    """Test browser login: ``X-Test-Subject`` names the person."""
+
+    def __call__(self, request: Any) -> Principal | None:
+        subject = request.headers.get("x-test-subject")
+        return _principal(subject) if subject else None
+
+
+def _slice(step_up: Any = no_step_up) -> SimpleNamespace:
+    """One wired slice: store, MCP application, web application, container."""
+    store = build_delegated_store(base_url="https://web.example")
+    container = SimpleNamespace(
+        token=make_token_service(),
+        directory=UserDirectoryController(),
+    )
+    web = build_delegated_web_app(
+        container,
+        store=store,
+        step_up=step_up,
+        identity_resolver=_HeaderIdentity(),
+    )
+    mcp = AsyncApplication(
+        title="delegated-links",
+        settings=None,
+        container=AsyncContainer(),
+        actions=tuple(
+            AsyncMountedAction(spec=spec, surface="mcp") for spec in delegated_link_specs(store)
+        ),
+        surfaces={"mcp": abare_surface("mcp")},
+    )
+    return SimpleNamespace(store=store, container=container, web=web, mcp=mcp)
+
+
+async def _seed() -> tuple[AsyncGhatUser, AsyncGhatUser]:
+    """Two people, each with one stored PAT; returns (alice, bob)."""
+    directory = UserDirectoryController()
+    alice = await directory.resolve(ISSUER, "alice")
+    bob = await directory.resolve(ISSUER, "bob")
+    await AsyncPatCredential(name="alice-pat", token=OLD_TOKEN, user_id=alice.id).save()
+    await AsyncPatCredential(name="bob-pat", token="ghp_old_bob", user_id=bob.id).save()
+    return alice, bob
+
+
+async def _issue(
+    mcp: AsyncApplication,
+    *,
+    subject: str = "alice",
+    credential_name: str = "alice-pat",
+    fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Issue a link through the MCP request action, as ``subject``."""
+    raw = {"purpose": UPDATE_PAT_PURPOSE, "credential_name": credential_name}
+    raw.update(fields or {})
+    ctx = ActionContext(
+        identity=_principal(subject),
+        input=DelegatedIssueInput.from_protocol_data(raw),
+    )
+    return await mcp.dispatch("delegated.request", ctx)
+
+
+def _client(web: Any) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=web),
+        base_url="http://test",
+    )
+
+
+def _csrf(html: str) -> str:
+    match = CSRF_RE.search(html)
+    assert match is not None
+    return match.group(1)
+
+
+async def _stored_token(name: str) -> str:
+    row = await AsyncPatCredential.find_by_name(name)
+    assert row is not None
+    return row.token
+
+
+# --- the registered purpose ---------------------------------------------------
+
+
+def test_update_pat_is_the_registered_subject_bound_purpose() -> None:
+    usage = DELEGATED_PURPOSES["update_pat"]
+    assert usage.ttl_seconds == 300
+    assert usage.target == "pat.update"
+    assert usage.param_mapping == {"user": "user", "name": "credential_name"}
+    assert usage.subject_binding is True
+
+
+# --- the happy path -----------------------------------------------------------
+
+
+async def test_a_redeems_the_link_and_the_credential_changes(bound) -> None:
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+    # The MCP channel sees only the public projection.
+    assert set(link) == {"uuid", "url", "expires_at"}
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        assert view.status_code == 200, view.text
+        csrf = _csrf(view.text)
+
+        submit = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": csrf, "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice"},
+        )
+        assert submit.status_code == 200, submit.text
+        # The value went browser -> action -> credential row, never back out.
+        assert NEW_TOKEN not in submit.text
+        assert await _stored_token("alice-pat") == NEW_TOKEN
+        assert await slice_.store.state(link["uuid"]) == "redeemed"
+
+        # One-time: the same link (and the same CSRF) answers 410 afterwards.
+        second = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": csrf, "token": "ghp_again"},
+            headers={"x-test-subject": "alice"},
+        )
+        assert second.status_code == 410
+
+
+async def test_the_link_is_bound_to_the_caller_not_to_model_fields(bound) -> None:
+    """A model-supplied ``subject`` is dropped: the link stays alice's."""
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp, fields={"subject": "bob"})
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        assert view.status_code == 200, view.text
+        submit = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text), "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice"},
+        )
+        assert submit.status_code == 200, submit.text
+    assert await _stored_token("alice-pat") == NEW_TOKEN
+
+
+# --- who may redeem -----------------------------------------------------------
+
+
+async def test_b_cannot_redeem_a_link_issued_to_a(bound) -> None:
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text), "token": "ghp_bob_attempt"},
+            headers={"x-test-subject": "bob"},
+        )
+
+    assert response.status_code == 410
+    assert await _stored_token("alice-pat") == OLD_TOKEN
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_the_target_refuses_another_users_credential(bound) -> None:
+    """Defense in depth: even a direct call cannot rotate someone else's PAT."""
+    await _seed()
+    slice_ = _slice()
+    ctx = ActionContext(
+        identity=_principal("alice"),
+        input=UpdatePatInput(
+            user="alice",
+            name="bob-pat",
+            token=SecretStr("ghp_stolen"),
+        ),
+    )
+
+    with pytest.raises(PermissionDenied):
+        await UpdatePat(slice_.container).run(ctx)
+
+    assert await _stored_token("bob-pat") == "ghp_old_bob"
+
+
+# --- step-up ------------------------------------------------------------------
+
+
+async def test_step_up_refusal_is_403_and_does_not_redeem(bound) -> None:
+    await _seed()
+    attempts: list[int] = []
+
+    async def step_up(ctx: ActionContext) -> None:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise PermissionDenied("stronger authentication required")
+
+    slice_ = _slice(step_up=step_up)
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        csrf = _csrf(view.text)
+
+        refused = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": csrf, "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice"},
+        )
+        assert refused.status_code == 403
+        assert await slice_.store.state(link["uuid"]) == "pending"
+        assert await _stored_token("alice-pat") == OLD_TOKEN
+
+        accepted = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": csrf, "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice"},
+        )
+        assert accepted.status_code == 200, accepted.text
+
+    assert len(attempts) == 2
+    assert await slice_.store.state(link["uuid"]) == "redeemed"
+    assert await _stored_token("alice-pat") == NEW_TOKEN
+
+
+# --- secrecy ------------------------------------------------------------------
+
+
+async def test_the_new_value_never_reaches_the_logs(bound, caplog) -> None:
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+
+    with caplog.at_level(logging.INFO):
+        async with _client(slice_.web) as client:
+            view = await client.get(
+                f"{DELEGATED_PREFIX}/{link['uuid']}",
+                headers={"x-test-subject": "alice"},
+            )
+            response = await client.post(
+                f"{DELEGATED_PREFIX}/{link['uuid']}",
+                data={"csrf_token": _csrf(view.text), "token": NEW_TOKEN},
+                headers={"x-test-subject": "alice"},
+            )
+    assert response.status_code == 200
+
+    assert NEW_TOKEN not in caplog.text
+    # The input model does not print it either, even if something logs the input.
+    rendered = repr(UpdatePatInput(user="alice", name="alice-pat", token=SecretStr(NEW_TOKEN)))
+    assert NEW_TOKEN not in rendered
+    assert "token" not in rendered

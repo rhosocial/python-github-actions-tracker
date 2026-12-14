@@ -13,6 +13,8 @@ from __future__ import annotations
 
 #: Operator-only scope (credentials, repository subscriptions).
 ADMIN_SCOPE = "ghat.admin:admin"
+#: Rotating one's own stored PAT through a delegated confirmation link.
+CREDENTIAL_SCOPE = "ghat.credentials:write"
 #: Granted to a verified GitHub webhook delivery.
 WEBHOOK_SCOPE = "ghat.webhooks:deliver"
 
@@ -28,6 +30,7 @@ SCOPES: list[str] = [
     # Triggering and re-running workflows -- spends CI minutes.
     "ghat.runs:write",
     ADMIN_SCOPE,
+    CREDENTIAL_SCOPE,
     WEBHOOK_SCOPE,
 ]
 

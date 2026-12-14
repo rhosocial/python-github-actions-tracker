@@ -20,10 +20,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+from fastapi import FastAPI, Request, Response
+from pydantic import Field, SecretStr
 from rhosocial.agentplane import (
     AccessConfig,
     ActionContext,
@@ -32,12 +37,14 @@ from rhosocial.agentplane import (
     AsyncApplication,
     AsyncMountedAction,
     CliBinding,
+    DelegatedIssueInput,
     DuplicateObject,
     FieldSpec,
     LoggingConfig,
     McpBinding,
     McpResourceBinding,
     NotFound,
+    Page,
     PermissionDenied,
     Principal,
     RateLimited,
@@ -48,18 +55,29 @@ from rhosocial.agentplane import (
     TablePrefix,
     TracingConfig,
     Unauthenticated,
+    UsageEntry,
     ValidationError,
     mapping_input,
 )
 from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
+from rhosocial.agentplane.extras.pydantic import PydanticInput
+from rhosocial.agentplane.security.csrf.base import cookie_header
+from rhosocial.agentplane.security.delegated.actions.async_ import async_delegated_mcp_specs
+from rhosocial.agentplane.security.delegated.store.async_ import (
+    AsyncDelegatedLinkStore,
+    AsyncInMemoryDelegatedLinkStore,
+)
+from rhosocial.agentplane.shell.rest.errors import status_for
+from rhosocial.agentplane.shell.web.base import TEMPLATES_DIR, error_page, render_page
+from rhosocial.agentplane.shell.web.pages.async_ import AsyncDelegatedPages
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
-from .adapters.mcp.scopes import TOOL_SCOPES, WEBHOOK_SCOPE
+from .adapters.mcp.scopes import CREDENTIAL_SCOPE, TOOL_SCOPES, WEBHOOK_SCOPE
 from .adapters.mcp.tools.query import QueryReporter
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
@@ -922,8 +940,6 @@ def _token_error(name: str, exc: Exception) -> AgentplaneError:
 def _expiry(value: str | None) -> Any:
     if not value:
         return None
-    from datetime import datetime
-
     try:
         return datetime.fromisoformat(value)
     except ValueError as exc:
@@ -1673,29 +1689,39 @@ def mcp_resource_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
-def build_application(container: Any, *, anonymous_principal: Any = None) -> AsyncApplication:
+def build_application(
+    container: Any,
+    *,
+    anonymous_principal: Any = None,
+    delegated_store: AsyncDelegatedLinkStore | None = None,
+) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice.
 
     ``anonymous_principal`` is the development-only identity of deployments
     with no credential at all; production leaves it ``None``.
+
+    ``delegated_store`` adds the delegated-link tools (request / wait). It is
+    optional because the store is shared with the web page that redeems the
+    links: a caller that serves only MCP has no reason to create one, and a
+    caller that serves both passes the same object to both shells.
     """
+    actions = [
+        AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
+        AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
+        *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
+        *(AsyncMountedAction(spec=spec, surface="mcp") for spec in trigger_tool_specs(container)),
+        *(AsyncMountedAction(spec=spec, surface="mcp") for spec in mcp_resource_specs(container)),
+    ]
+    if delegated_store is not None:
+        actions.extend(
+            AsyncMountedAction(spec=spec, surface="mcp")
+            for spec in delegated_link_specs(delegated_store)
+        )
     return AsyncApplication(
         title="GitHub Actions Tracker",
         settings=None,
         container=AsyncContainer(),
-        actions=(
-            AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
-            AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
-            *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
-            *(
-                AsyncMountedAction(spec=spec, surface="mcp")
-                for spec in trigger_tool_specs(container)
-            ),
-            *(
-                AsyncMountedAction(spec=spec, surface="mcp")
-                for spec in mcp_resource_specs(container)
-            ),
-        ),
+        actions=tuple(actions),
         surfaces={
             "mcp": arest_surface(
                 access=AccessConfig(credential="bearer", anonymous_principal=anonymous_principal),
@@ -2183,4 +2209,332 @@ def build_cli_application(container: Any) -> AsyncApplication:
                 logging=LoggingConfig(),
             )
         },
+    )
+
+
+# --- delegated action links ---------------------------------------------------
+#
+# A delegated link is a one-time, purpose-bound browser confirmation: the MCP
+# tool issues it, the model only ever sees uuid/url/expires_at, and the secret is
+# typed into the web page. The one purpose this service registers rotates a
+# stored PAT.
+
+#: Purpose name registered in the delegated store.
+UPDATE_PAT_PURPOSE = "update_pat"
+
+#: Action a redeemed link forwards into.
+UPDATE_PAT_TARGET = "pat.update"
+
+#: Where the confirmation page lives (and the store's URL endpoint).
+DELEGATED_PREFIX = "/auth/delegated"
+
+#: The one registered use of a link. ``subject_binding`` makes redemption
+#: require the same subject the link was issued to; the mapping hands the target
+#: the caller's subject and the credential alias carried by the link.
+UPDATE_PAT_USAGE = UsageEntry(
+    purpose=UPDATE_PAT_PURPOSE,
+    ttl_seconds=300,
+    target=UPDATE_PAT_TARGET,
+    param_mapping={"user": "user", "name": "credential_name"},
+    subject_binding=True,
+)
+
+#: Every delegated purpose this service registers, by purpose name.
+DELEGATED_PURPOSES: dict[str, UsageEntry] = {UPDATE_PAT_USAGE.purpose: UPDATE_PAT_USAGE}
+
+#: The tracker's own delegated templates; the framework's remain the fallback.
+WEB_TEMPLATES_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "templates"
+
+
+def build_delegated_store(
+    *,
+    base_url: str = "",
+    endpoint: str = DELEGATED_PREFIX,
+) -> AsyncInMemoryDelegatedLinkStore:
+    """The process-local link store, with this service's purposes registered."""
+    return AsyncInMemoryDelegatedLinkStore(
+        base_url=base_url,
+        endpoint=endpoint,
+        usages=DELEGATED_PURPOSES.values(),
+    )
+
+
+class RequestDelegatedLink(AsyncAction):
+    """Issue a delegated link bound to the authenticated caller.
+
+    The framework's issue action forwards the fields the model sent, including
+    ``subject`` if it names one. A link that rotates a credential must be bound
+    to the person who asked for it, so the subject comes from the context and a
+    model-supplied one is dropped. The answer is the public projection only: the
+    link's private fields never cross the MCP channel.
+    """
+
+    def __init__(self, store: AsyncDelegatedLinkStore) -> None:
+        self._store = store
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: DelegatedIssueInput = ctx.input
+        if ctx.identity is None:
+            raise Unauthenticated("requesting a delegated link requires an identity")
+        fields = {key: value for key, value in data.fields.items() if key != "subject"}
+        link = await self._store.issue(
+            purpose=data.purpose,
+            subject=ctx.identity.subject,
+            **fields,
+        )
+        return {
+            "uuid": link.uuid,
+            "url": link.url,
+            "expires_at": link.expires_at.isoformat(),
+        }
+
+
+def delegated_link_specs(
+    store: AsyncDelegatedLinkStore,
+    *,
+    issue_scope: str = CREDENTIAL_SCOPE,
+    wait_scope: str = CREDENTIAL_SCOPE,
+) -> tuple[ActionSpec, ...]:
+    """The MCP tools of the delegated channel, with this service's scopes.
+
+    The framework declares the two tools (request / wait) and their public
+    payloads; the tracker supplies the scope each needs and the subject binding
+    of the request.
+    """
+    request, wait = async_delegated_mcp_specs(store)
+    return (
+        replace(
+            request,
+            action=RequestDelegatedLink(store),
+            scopes=frozenset({issue_scope}),
+        ),
+        replace(wait, scopes=frozenset({wait_scope})),
+    )
+
+
+class UpdatePatInput(PydanticInput):
+    """Input of ``pat.update``: who, which stored PAT, and the new value.
+
+    ``token`` is a ``SecretStr`` *and* excluded from the model's repr: the
+    logging Feature renders ``str(ctx.input)``, so both halves are needed before
+    a log line can be trusted not to carry the secret.
+    """
+
+    user: str = Field(description="Subject the link was issued to")
+    name: str = Field(description="Stored credential alias")
+    token: SecretStr = Field(repr=False, description="The new PAT value")
+    expires_at: datetime | None = None
+
+
+class UpdatePat(AsyncAction):
+    """Rotate a stored PAT owned by the authenticated subject.
+
+    Reached only through a redeemed link: the browser page is where the value is
+    typed, and this action is the only writer. Ownership is checked here -- the
+    alias of another user answers exactly like a missing one -- and the rotation
+    itself is the token controller's existing flow.
+    """
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: UpdatePatInput = ctx.input
+        key = identity_key(ctx.identity)
+        if key is None:
+            raise Unauthenticated("rotating a PAT requires a verified user identity")
+        directory = getattr(self._container, "directory", None)
+        if directory is None:
+            raise ServiceUnavailable("the user directory is not configured")
+        user = await directory.resolve(key.issuer, key.subject)
+        if user.id is None or data.user != key.subject:
+            raise PermissionDenied("the delegated link does not belong to the caller")
+        try:
+            record = await self._container.token.rotate_token_for_user(
+                name=data.name,
+                token=data.token.get_secret_value(),
+                user_id=user.id,
+                expires_at=data.expires_at,
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's mapping, made semantic
+            raise _core_error(exc) from exc
+        return {"credential": f"pat/{record.name}", "rotated": True}
+
+
+def update_pat_spec(container: Any) -> ActionSpec:
+    """Declare the target of the ``update_pat`` link once."""
+    return ActionSpec(
+        id=UPDATE_PAT_TARGET,
+        action=UpdatePat(container),
+        track="async",
+        summary="Rotate a stored PAT after a delegated confirmation.",
+        input=UpdatePatInput,
+        scopes=frozenset(),
+        effect="write",
+        idempotent=False,
+        credential="required",
+        # A target reached through a forwarder, never through a shell.
+        surfaces=frozenset(),
+    )
+
+
+class PatUpdateForwarder:
+    """Forward a redeemed link into ``pat.update`` with the browser's input.
+
+    The framework forwards only the mapped identity and link fields. The new PAT
+    value is typed into the browser, so it is read from the submitted form here
+    and validated into the target's Pydantic input before dispatch: the target
+    receives a model, and the value never becomes part of a link record.
+    """
+
+    def __init__(self, application: AsyncApplication) -> None:
+        self._application = application
+
+    async def forward(self, target: str, ctx: ActionContext, params: Mapping[str, Any]) -> Any:
+        form = dict(ctx.transport.get("web_form") or {})
+        raw = dict(params)
+        for name in ("token", "expires_at"):
+            if name in form:
+                raw[name] = form[name] or None
+        payload = UpdatePatInput.from_protocol_data(raw)
+        target_ctx = ActionContext(
+            identity=ctx.identity,
+            input=payload,
+            trace_id=ctx.trace_id,
+            resources=dict(ctx.resources),
+            transport=dict(ctx.transport),
+        )
+        return await self._application.dispatch(target, target_ctx)
+
+
+async def no_step_up(ctx: ActionContext) -> None:
+    """Placeholder for stronger authentication (TOTP / WebAuthn).
+
+    The hook is real -- a deployment replaces this function -- but this slice
+    has nothing stronger to ask for yet.
+    """
+    return None
+
+
+class TrackerDelegatedPages(AsyncDelegatedPages):
+    """The framework pages, with the viewer's subject carried into the GET.
+
+    ``AsyncDelegatedPages.view`` asks the store to check the link without a
+    subject; a subject-bound purpose must refuse that, so the confirmation page
+    could never be opened even by the person the link belongs to. The browser
+    that opens it is the one that will redeem it, so the subject is known here.
+    Redemption is unchanged: ``submit`` still makes the store's atomic decision.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._env = _web_environment()
+
+    async def view(
+        self,
+        token: str,
+        *,
+        csrf_cookie: str | None = None,
+        subject: str | None = None,
+    ) -> Page:
+        delegation = await self.store.check(token, subject=subject)
+        if delegation is None:
+            return self._invalid()
+        csrf_token = csrf_cookie or self.csrf.issue()
+        headers = {} if csrf_cookie else {"Set-Cookie": cookie_header(self.csrf, csrf_token)}
+        expires = delegation.expires_at
+        return render_page(
+            self._env,
+            "delegated_view.html",
+            headers=headers,
+            purpose=delegation.purpose,
+            expires_at=expires.isoformat() if expires is not None else "",
+            fields=dict(delegation.fields),
+            form_path=f"{self.url_prefix}/{token}",
+            csrf_field=self.csrf.form_field,
+            csrf_token=csrf_token,
+        )
+
+
+def _web_environment() -> Any:
+    """Jinja environment: the tracker's templates first, the framework's next."""
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+    return Environment(
+        loader=FileSystemLoader([str(WEB_TEMPLATES_DIR), str(TEMPLATES_DIR)]),
+        autoescape=select_autoescape(["html"]),
+    )
+
+
+def build_delegated_web_app(
+    container: Any,
+    *,
+    store: AsyncDelegatedLinkStore,
+    step_up: Callable[[ActionContext], Awaitable[None]] | None = no_step_up,
+    identity_resolver: Callable[[Any], Principal | None] | None = None,
+) -> FastAPI:
+    """Assemble the FastAPI confirmation page and the application behind it.
+
+    The target runs through its own Surface (an ``AsyncApplication`` mounted on a
+    ``target`` surface), exactly as the framework's pages expect: the page never
+    calls the action directly. ``identity_resolver`` turns a request into the
+    browser's principal; this project has no web login yet, so the default
+    resolves nobody and a deployment (or a test) supplies one.
+    """
+    target_application = AsyncApplication(
+        title="GitHub Actions Tracker delegated targets",
+        settings=None,
+        container=AsyncContainer(),
+        actions=(AsyncMountedAction(spec=update_pat_spec(container), surface="target"),),
+        surfaces={"target": arest_surface(access=AccessConfig(credential="bearer"))},
+    )
+    pages = TrackerDelegatedPages(
+        store,
+        PatUpdateForwarder(target_application),
+        url_prefix=DELEGATED_PREFIX,
+        step_up=step_up,
+    )
+    resolve = identity_resolver or _no_identity
+    web = FastAPI(title="GitHub Actions Tracker Web")
+
+    @web.get(f"{DELEGATED_PREFIX}/{{token}}", include_in_schema=False)
+    async def delegated_view(token: str, request: Request) -> Response:
+        identity = resolve(request)
+        cookie = request.cookies.get(pages.csrf.cookie_name)
+        page = await pages.view(
+            token,
+            csrf_cookie=cookie,
+            subject=identity.subject if identity is not None else None,
+        )
+        return _page_response(page)
+
+    @web.post(f"{DELEGATED_PREFIX}/{{token}}", include_in_schema=False)
+    async def delegated_submit(token: str, request: Request) -> Response:
+        cookie = request.cookies.get(pages.csrf.cookie_name)
+        form = {key: str(value) for key, value in (await request.form()).items()}
+        ctx = ActionContext(identity=resolve(request))
+        # The framework forwards only mapped fields; the forwarder reads the
+        # browser's input from here, so it never becomes part of the link.
+        ctx.transport["web_form"] = form
+        try:
+            page = await pages.submit(token, form=form, csrf_cookie=cookie, ctx=ctx)
+        except AgentplaneError as exc:
+            page = error_page(exc, status=status_for(exc))
+        return _page_response(page)
+
+    return web
+
+
+def _no_identity(request: Any) -> Principal | None:
+    """Default web identity: nobody. Deployments plug their own resolver."""
+    return None
+
+
+def _page_response(page: Page) -> Response:
+    """Render the framework's Page envelope as a FastAPI response."""
+    return Response(
+        content=page.body,
+        status_code=page.status,
+        headers=dict(page.headers),
+        media_type=page.content_type,
     )
