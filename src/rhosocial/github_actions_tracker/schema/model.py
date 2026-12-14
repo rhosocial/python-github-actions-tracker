@@ -225,6 +225,7 @@ class Schema:
             "ghat_repository_bindings",
             "ghat_repo_webhook_secrets",
             "ghat_repositories",
+            "ghat_user_tombstones",
             "ghat_users",
             "ghat_pat_credentials",
         )
@@ -274,6 +275,20 @@ CORE_SCHEMA = Schema(
                 _TIMESTAMP_UPDATED,
             ),
             unique_constraints=(UniqueConstraint(("issuer", "subject")),),
+        ),
+        Table(
+            # What is left after a user asks to be deleted: a one-way
+            # fingerprint of their identity pair, so the next token with the
+            # same (iss, sub) cannot silently recreate the account. It has no
+            # foreign key to ghat_users on purpose -- the user row is gone, and
+            # linking the tombstone back would keep the erased identity.
+            name="ghat_user_tombstones",
+            columns=(
+                _SERIAL,
+                Column("identity_hash", ColumnType.VARCHAR, length=64, nullable=False, unique=True),
+                _TIMESTAMP_CREATED,
+                _TIMESTAMP_UPDATED,
+            ),
         ),
         Table(
             name="ghat_repositories",

@@ -34,7 +34,13 @@ from .pat_credential import AsyncPatCredential, PatCredential
 from .repository import AsyncRepository, Repository
 from .run import AsyncWorkflowRun, WorkflowRun
 from .step import AsyncStep, Step
-from .user import AsyncGhatUser, GhatUser
+from .user import (
+    AsyncGhatUser,
+    AsyncGhatUserTombstone,
+    GhatUser,
+    GhatUserTombstone,
+    identity_fingerprint,
+)
 from .webhook_delivery import (
     EVENT_WORKFLOW_JOB,
     EVENT_WORKFLOW_RUN,
@@ -57,6 +63,7 @@ _MODEL_CLASSES: tuple[type, ...] = (
     JobLog,
     StepLog,
     GhatUser,
+    GhatUserTombstone,
     WebhookDelivery,
     AsyncPatCredential,
     AsyncRepositoryBinding,
@@ -69,6 +76,7 @@ _MODEL_CLASSES: tuple[type, ...] = (
     AsyncJobLog,
     AsyncStepLog,
     AsyncGhatUser,
+    AsyncGhatUserTombstone,
     AsyncWebhookDelivery,
 )
 
@@ -124,6 +132,7 @@ __all__ = [
     "JobLog",
     "StepLog",
     "GhatUser",
+    "GhatUserTombstone",
     # async twins
     "AsyncPatCredential",
     "AsyncRepositoryBinding",
@@ -137,6 +146,8 @@ __all__ = [
     "AsyncJobLog",
     "AsyncStepLog",
     "AsyncGhatUser",
+    "AsyncGhatUserTombstone",
+    "identity_fingerprint",
     # constants
     "EVENT_WORKFLOW_JOB",
     "EVENT_WORKFLOW_RUN",

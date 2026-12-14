@@ -36,6 +36,17 @@ class RepositoryNotFoundError(GhatError):
     pass
 
 
+class IdentityTombstonedError(GhatError):
+    """An identity was deleted and must not be recreated by a lookup.
+
+    Raised by the user directory instead of inserting a new row. It is a
+    refusal, not a miss: answering ``None`` would let the caller create one.
+    Re-registration requires an operator to remove the tombstone deliberately.
+    """
+
+    pass
+
+
 class RunNotFoundError(GhatError):
     """Workflow run not found."""
 
@@ -296,6 +307,7 @@ __all__ = [
     "TokenNotFoundError",
     "TokenInUseError",
     "RepositoryNotFoundError",
+    "IdentityTombstonedError",
     "RunNotFoundError",
     "AttemptNotFoundError",
     "JobNotFoundError",

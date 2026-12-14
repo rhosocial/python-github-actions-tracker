@@ -32,6 +32,7 @@ from rhosocial.github_actions_tracker.schema.model import (
 #: ``ghat_users`` first because two tables carry a ``user_id`` foreign key to it.
 EXPECTED_TABLES = (
     "ghat_users",
+    "ghat_user_tombstones",
     "ghat_repositories",
     "ghat_repository_bindings",
     "ghat_repo_webhook_secrets",

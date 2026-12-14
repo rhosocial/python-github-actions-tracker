@@ -1084,6 +1084,67 @@ def token_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- user directory admin slice ----------------------------------------------
+
+DeleteUserInput = mapping_input(
+    "DeleteUserInput",
+    (
+        FieldSpec("issuer", "string", required=True),
+        FieldSpec("subject", "string", required=True),
+        FieldSpec("reason", "string"),
+    ),
+)
+
+
+class DeleteUser(AsyncAction):
+    """Erase one user's owned rows and refuse their identity ever after.
+
+    The tombstone is written by the directory before anything is removed, so
+    this action is idempotent: a retry after a partial failure finishes the
+    erasure and reports what it found.
+    """
+
+    def __init__(self, directory: Any) -> None:
+        self._directory = directory
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        result = await self._directory.delete(data.issuer, data.subject, reason=data.reason)
+        return {
+            "tombstoned": result.tombstoned,
+            "user_removed": result.user_removed,
+            "repositories_removed": result.repositories_removed,
+            "credentials_removed": result.credentials_removed,
+        }
+
+
+def user_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the user-erasure admin surface once.
+
+    ``directory`` is optional on the container (a test or script may build one
+    without it), so its absence mounts no user route rather than failing the
+    whole REST surface.
+    """
+    directory = getattr(container, "directory", None)
+    if directory is None:
+        return ()
+    return (
+        ActionSpec(
+            id="user.delete",
+            action=DeleteUser(directory),
+            track="async",
+            summary="Erase a user's owned data and refuse their identity ever after.",
+            input=DeleteUserInput,
+            scopes=frozenset({"ghat.admin:admin"}),
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/users/delete", method="POST"),
+        ),
+    )
+
+
 # --- jobs REST slice ----------------------------------------------------------
 
 RunJobsInput = mapping_input(
@@ -1883,6 +1944,10 @@ def build_rest_application(
             *(
                 AsyncMountedAction(spec=spec, surface="rest")
                 for spec in token_route_specs(container)
+            ),
+            *(
+                AsyncMountedAction(spec=spec, surface="rest")
+                for spec in user_route_specs(container)
             ),
             *(AsyncMountedAction(spec=spec, surface="rest") for spec in job_route_specs(container)),
             *(

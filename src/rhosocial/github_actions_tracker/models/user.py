@@ -16,10 +16,19 @@ more" is an event with a time, and a resolver still answers with the row -- what
 a disabled identity may do is the caller's decision, not a lookup's.
 ``UNIQUE(issuer, subject)`` is the race referee: two concurrent first sightings
 insert once, and the loser recovers by re-reading.
+
+A deleted identity leaves a row in ``ghat_user_tombstones`` instead of a user:
+the same pair hashed one way, so a later token for the same person cannot make
+:class:`~rhosocial.github_actions_tracker.controllers.directory.UserDirectoryController`
+recreate the account. Re-registration is not automatic; an operator has to
+remove the tombstone deliberately. The fingerprint is deterministic (a lookup
+must compute it again), so it prevents resurrection without promising
+anonymity against someone who already knows the pair.
 """
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from typing import Annotated, ClassVar
 
@@ -31,6 +40,16 @@ from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
 
 #: The column width of both identity halves, declared in ``schema/model.py``.
 MAX_IDENTITY_LENGTH = 255
+
+#: Domain separation for the tombstone fingerprint, so the digest cannot
+#: collide with a bare hash of one half computed for another purpose.
+_TOMBSTONE_PREFIX = "rhosocial.ghat.tombstone.v1"
+
+
+def identity_fingerprint(issuer: str, subject: str) -> str:
+    """Return the stable one-way fingerprint stored in a tombstone."""
+    material = f"{_TOMBSTONE_PREFIX}\0{issuer}\0{subject}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 class _UserValues:
@@ -122,4 +141,71 @@ class AsyncGhatUser(_UserValues, UtcTimestampMixin, DefaultTimestampMixin, Async
         return await cls.find_one((cls.c.issuer == issuer) & (cls.c.subject == subject))
 
 
-__all__ = ["MAX_IDENTITY_LENGTH", "AsyncGhatUser", "GhatUser"]
+class GhatUserTombstone(UtcTimestampMixin, DefaultTimestampMixin, ActiveRecord):
+    """A deleted identity that must not be registered again, sync twin.
+
+    It deliberately stores no user id, token or subject: only the one-way
+    fingerprint of the pair and its timestamps. The row exists to answer one
+    question -- "was this identity deleted?" -- and nothing else.
+    """
+
+    __table_name__ = "ghat_user_tombstones"
+
+    @classmethod
+    def table_name(cls) -> str:
+        """The table this model maps (declared on the class)."""
+        return cls.__table_name__
+
+    __primary_key__ = "id"
+
+    c: ClassVar[FieldProxy] = FieldProxy()
+
+    id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
+        None
+    )
+    #: SHA-256 of ``(issuer, subject)``; unique, so one deletion is one row.
+    identity_hash: str = ""
+
+    @classmethod
+    def find_by_identity(cls, issuer: str, subject: str) -> GhatUserTombstone | None:
+        """Return the tombstone of this pair, or ``None``."""
+        return cls.find_one(cls.c.identity_hash == identity_fingerprint(issuer, subject))
+
+
+class AsyncGhatUserTombstone(UtcTimestampMixin, DefaultTimestampMixin, AsyncActiveRecord):
+    """A deleted identity that must not be registered again, async twin.
+
+    Behavior-identical to :class:`GhatUserTombstone`; the service uses this
+    twin.
+    """
+
+    __table_name__ = "ghat_user_tombstones"
+
+    @classmethod
+    def table_name(cls) -> str:
+        """The table this model maps (declared on the class)."""
+        return cls.__table_name__
+
+    __primary_key__ = "id"
+
+    c: ClassVar[FieldProxy] = FieldProxy()
+
+    id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
+        None
+    )
+    identity_hash: str = ""
+
+    @classmethod
+    async def find_by_identity(cls, issuer: str, subject: str) -> AsyncGhatUserTombstone | None:
+        """Return the tombstone of this pair, or ``None``."""
+        return await cls.find_one(cls.c.identity_hash == identity_fingerprint(issuer, subject))
+
+
+__all__ = [
+    "MAX_IDENTITY_LENGTH",
+    "AsyncGhatUser",
+    "AsyncGhatUserTombstone",
+    "GhatUser",
+    "GhatUserTombstone",
+    "identity_fingerprint",
+]
