@@ -74,6 +74,7 @@ from .adapters.rest.routes.runs import (
 )
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
+from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
 
 TOOL_NAME = "ci_status"
@@ -177,13 +178,26 @@ class CiStatus(AsyncAction):
 
     def __init__(self, container: Any) -> None:
         self._reporter = CiStatusReporter(container)
+        self._container = container
 
     async def run(self, ctx: ActionContext) -> dict[str, Any]:
         data: CiStatusInput = ctx.input
-        return await self._reporter.report(
+        payload = await self._reporter.report(
             repository=data.repository,
             include_repositories=data.include_repositories,
         )
+        # Only a verified identity that names both halves is a person. The
+        # static operator key has no issuer, so it adds nothing here -- the
+        # payload stays exactly what it was before the directory existed.
+        identity = identity_key(ctx.identity)
+        # Read at call time: the MCP shell installs the real container only once
+        # a request is served, so asking for an optional service during the
+        # build would hit its "not installed yet" guard.
+        directory = getattr(self._container, "directory", None) if identity else None
+        if identity is not None and directory is not None:
+            user = await directory.resolve(identity.issuer, identity.subject)
+            payload["user_id"] = user.id
+        return payload
 
 
 def ci_status_spec(container: Any) -> ActionSpec:

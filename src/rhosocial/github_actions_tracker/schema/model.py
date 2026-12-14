@@ -217,6 +217,7 @@ class Schema:
             "ghat_repository_bindings",
             "ghat_repo_webhook_secrets",
             "ghat_repositories",
+            "ghat_users",
             "ghat_pat_credentials",
         )
 
@@ -604,6 +605,32 @@ CORE_SCHEMA = Schema(
                 Index("idx_delivery_delivery_id", ("delivery_id",)),
                 Index("idx_delivery_run", ("github_run_id",)),
             ),
+        ),
+        Table(
+            # The local user directory. A person is keyed by the stable OAuth
+            # identity pair (issuer, subject), never by a token string, an
+            # email or a session id: a token is rotated and revoked, an email
+            # can change, a session ends -- the pair survives a re-authorization
+            # and is what keeps a user's data from being orphaned.
+            #
+            # UNIQUE(issuer, subject) is not decoration: it is what makes a
+            # concurrent first sighting insert exactly one row. The resolver
+            # relies on the violation to recover (find_one_or_create re-reads
+            # the winner), so without it two rows would exist for one person.
+            #
+            # disabled_at is an event time, not a flag: the row is still
+            # resolved for a disabled user (the caller decides what that
+            # means); only access policy may refuse.
+            name="ghat_users",
+            columns=(
+                _SERIAL,
+                Column("issuer", ColumnType.VARCHAR, length=255, nullable=False),
+                Column("subject", ColumnType.VARCHAR, length=255, nullable=False),
+                Column("disabled_at", ColumnType.TIMESTAMPTZ),
+                _TIMESTAMP_CREATED,
+                _TIMESTAMP_UPDATED,
+            ),
+            unique_constraints=(UniqueConstraint(("issuer", "subject")),),
         ),
     ),
 )

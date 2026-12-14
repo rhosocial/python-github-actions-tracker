@@ -36,6 +36,7 @@ from .config import Settings, get_settings
 from .core.exceptions import DatabaseUnavailableError, ValidationError
 from .credentials import PROVIDER_MODELS
 from .models import (
+    AsyncGhatUser,
     AsyncJob,
     AsyncJobLog,
     AsyncRepository,
@@ -78,6 +79,7 @@ class TrackerConnectionConfig(PostgresConnectionConfig):
 #: share this tuple.
 MODELS: tuple[type, ...] = (
     *PROVIDER_MODELS,
+    AsyncGhatUser,
     AsyncRepository,
     AsyncRepositoryBinding,
     AsyncRepoWebhookSecret,

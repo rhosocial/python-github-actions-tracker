@@ -41,6 +41,7 @@ EXPECTED_TABLES = (
     "ghat_step_logs",
     "ghat_job_logs",
     "ghat_webhook_delivery",
+    "ghat_users",
     "ghat_pat_credentials",
 )
 

@@ -23,6 +23,7 @@ from here except to name a type.
 
 from __future__ import annotations
 
+from .directory import UserDirectoryController
 from .dispatch import DispatchController
 from .logs import RunLogCapture
 from .query import QueryController
@@ -45,6 +46,7 @@ __all__ = [
     "StatusController",
     "TokenController",
     "TriggerController",
+    "UserDirectoryController",
     "WebhookController",
     "DeliveryLedger",
     "WorkflowController",

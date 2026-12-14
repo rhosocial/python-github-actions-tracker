@@ -43,6 +43,7 @@ from .controllers import (
     StatusController,
     TokenController,
     TriggerController,
+    UserDirectoryController,
     WebhookController,
     WorkflowController,
 )
@@ -104,6 +105,10 @@ class Container:
     credential: Any | None = None
     tracker: RunTracker | None = None
     authorization: AuthorizationService | None = None
+    #: The local user directory: the stable ``(issuer, subject)`` key behind a
+    #: verified identity. Optional so a container built by a test or a script
+    #: can omit it; the agentplane slice then resolves no user.
+    directory: UserDirectoryController | None = None
     #: ``"ok"``, ``"missing: a, b"``, or ``None`` when nothing has asked yet.
     schema_state: str | None = None
     #: The capacity reader. Kept beside the controllers rather than inside them:
@@ -238,6 +243,7 @@ class Container:
             credential=credential,
             tracker=shared_tracker,
             authorization=authorization,
+            directory=UserDirectoryController(database=database),
         )
 
     @classmethod

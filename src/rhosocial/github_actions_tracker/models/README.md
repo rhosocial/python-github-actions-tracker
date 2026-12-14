@@ -95,6 +95,7 @@ import 方向只有一个——**别的层可以 import `models`，`models` 不 
 | `PatCredential` / `AsyncPatCredential` | `ghat_pat_credentials` | 凭据本体：PAT、探测结果（provider 管生命周期，行在这里） |
 | `RepositoryBinding` / `AsyncRepositoryBinding` | `ghat_repository_bindings` | 仓库由哪个凭据应答（1:1，可选） |
 | `WebhookDelivery` / `AsyncWebhookDelivery` | `ghat_webhook_delivery` | 到达的投递证据（平行于资源状态） |
+| `GhatUser` / `AsyncGhatUser` | `ghat_users` | 本地用户目录：稳定身份 `(issuer, subject)`，令牌撤销重发不换行 |
 
 ### run 的状态属于 attempt
 
@@ -109,7 +110,7 @@ run 的"当前状态"不是一列，而是查询时由数据库从最新 attempt
 `update_run` 调用 `RunAttempt.record`）写完 attempt 后把这五个值同步到内存对象，读路径
 用 `find_one(..., derived=True)` / `find_all(..., derived=True)` 让数据库一次算出来。
 
-11 张表全部有对应模型。`ghat_pat_credentials` 的表定义在 `schema/model.py`
+12 张表全部有对应模型。`ghat_pat_credentials` 的表定义在 `schema/model.py`
 （`PAT_SCHEMA`），模型在 `models/pat_credential.py`——provider（`credentials/pat`）
 持有**生命周期**（resolve / probe / rotate / deactivate），不持有存放位置。
 
@@ -197,6 +198,12 @@ erDiagram
         bool   is_active
         bool   can_write_actions
     }
+    ghat_users {
+        int    id PK
+        text   issuer
+        text   subject
+        timestamptz disabled_at
+    }
 ```
 
 ### "某次运行的 job"是两跳
@@ -257,6 +264,7 @@ attempt 上。这是 `WorkflowRun.jobs` 不存在、只有 `jobs_of_attempt()` �
 | `ghat_step_logs` | `step_id` **UNIQUE** | step 日志的 1:1；"没采集到"是**没有行**，不是可空列 |
 | `ghat_job_logs` | `job_id` **UNIQUE** | job 日志的 1:1；"没有日志"是**没有行**，不是可空列 |
 | `ghat_repository_bindings` | `repository_id` **UNIQUE** | 一个仓库只能有一个凭据应答 |
+| `ghat_users` | `(issuer, subject)` | 一个人只有一行；并发首次出现时由它裁决，输者回读赢家 |
 
 ## 六、没有"job step"这个实体
 

@@ -34,6 +34,7 @@ from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnecti
 from rhosocial.github_actions_tracker.core.exceptions import GithubAPIError
 from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import (
+    AsyncGhatUser,
     AsyncJob,
     AsyncJobLog,
     AsyncRepository,
@@ -65,6 +66,7 @@ ASYNC_MODELS: tuple[type, ...] = (
     AsyncStepLog,
     AsyncJobLog,
     AsyncWebhookDelivery,
+    AsyncGhatUser,
 )
 
 

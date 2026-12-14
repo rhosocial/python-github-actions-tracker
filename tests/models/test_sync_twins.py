@@ -25,6 +25,7 @@ from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnecti
 
 from rhosocial.github_actions_tracker import models
 from rhosocial.github_actions_tracker.models import (
+    GhatUser,
     Job,
     JobLog,
     Repository,
@@ -36,7 +37,17 @@ from rhosocial.github_actions_tracker.models import (
 )
 
 #: The sync classes this schema binds. The async twins live in the same modules.
-SYNC_MODELS = (Repository, Workflow, WorkflowRun, RunAttempt, Job, Step, StepLog, JobLog)
+SYNC_MODELS = (
+    Repository,
+    Workflow,
+    WorkflowRun,
+    RunAttempt,
+    Job,
+    Step,
+    StepLog,
+    JobLog,
+    GhatUser,
+)
 
 
 @pytest.fixture()
