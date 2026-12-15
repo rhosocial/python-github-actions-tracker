@@ -10,30 +10,23 @@
     <p class="notice">This one-time link expires at {{ expires_at }}.</p>
     <h2>Your repositories</h2>
     {% if registered %}
-    <div class="table-wrap">
-      <table class="table">
-        <thead><tr><th>Repository</th><th></th></tr></thead>
-        <tbody>
-          {% for name in registered %}
-          <tr>
-            <td class="mono">{{ name }}</td>
-            <td class="actions">
-              <form method="post" action="{{ form_path }}" class="inline-form">
-                {{ csrf_input(csrf_field, csrf_token) }}
-                <input type="hidden" name="operation" value="unregister">
-                <input type="hidden" name="repository" value="{{ name }}">
-                <label class="muted">
-                  <input type="checkbox" name="confirm" value="yes" required>
-                  unregister
-                </label>
-                <button class="button button--danger button--small" type="submit">Remove access</button>
-              </form>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <ul class="plain-list repo-list">
+      {% for name in registered %}
+      <li class="repo-item">
+        <span class="mono">{{ name }}</span>
+        <form method="post" action="{{ form_path }}" class="repo-item__actions">
+          {{ csrf_input(csrf_field, csrf_token) }}
+          <input type="hidden" name="operation" value="unregister">
+          <input type="hidden" name="repository" value="{{ name }}">
+          <label class="muted">
+            <input type="checkbox" name="confirm" value="yes" required>
+            unregister
+          </label>
+          <button class="button button--danger button--small" type="submit">Remove access</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
     {% else %}
     <p class="empty">You have not registered any repository yet.</p>
     {% endif %}
