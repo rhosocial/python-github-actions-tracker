@@ -363,6 +363,7 @@ def _serve_many(
                                     identity_resolver=_web_identity(),
                                     authorize=_web_admin_check(),
                                     login_url=settings.login_url,
+                                    directory_sync_token=settings.directory_sync_token,
                                 ),
                                 host=host,
                                 port=port,

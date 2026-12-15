@@ -324,6 +324,7 @@ default prefix for the webhook callback URL.
 | `GHAT_MCP_PORT_HOST` | `8001` | host-published MCP port (8001 in the container) |
 | `GHAT_OAUTH_ISSUER` | empty | browser/OAuth issuer, e.g. `https://auth.example.com/realms/rhosocial`. With `GHAT_OAUTH_AUDIENCE` set, the web listener verifies the user-app's `RHOSOCIAL_ACCESS` cookie locally |
 | `GHAT_OAUTH_AUDIENCE` | empty | expected access-token audience, e.g. `ghat` |
+| `GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status`; empty disables the endpoint |
 | `GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
 | `GHAT_RESOURCE_URL` | empty | the full URL this MCP server is published as, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required for a public MCP deployment**: it is both the resource identifier for an OAuth verifier, when one is configured, and the only basis for deriving the Host allowlist (DNS rebinding protection). Without it only a loopback `Host` passes and public requests receive `421 Invalid Host header` |
 | `GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |

@@ -42,6 +42,7 @@ def create_web_app(
     identity_resolver: Any = None,
     authorize: AdminCheck | None = None,
     login_url: str = "",
+    directory_sync_token: str = "",
 ) -> FastAPI:
     """Assemble the browser-facing app.
 
@@ -63,6 +64,7 @@ def create_web_app(
         store=store,
         identity_resolver=identity_resolver,
         login_url=login_url,
+        directory_sync_token=directory_sync_token,
     )
     app.mount(
         ADMIN_PREFIX,

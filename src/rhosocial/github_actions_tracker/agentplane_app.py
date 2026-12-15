@@ -3026,6 +3026,7 @@ def build_delegated_web_app(
     step_up: Callable[[ActionContext], Awaitable[None]] | None = no_step_up,
     identity_resolver: Callable[[Any], Awaitable[Principal | None]] | None = None,
     login_url: str = "",
+    directory_sync_token: str = "",
 ) -> FastAPI:
     """Assemble the FastAPI confirmation page and the application behind it.
 
@@ -3073,6 +3074,7 @@ def build_delegated_web_app(
     #: Probes are unauthenticated and must not resolve a session: an orchestrator
     #: holds no cookie, and a liveness check must not depend on a JWKS lookup.
     probe_paths = frozenset({"/livez", "/readyz", "/health", "/healthz"})
+    directory_sync_path = "/internal/users/status"
 
     @web.middleware("http")
     async def attach_principal(request: Request, call_next):
@@ -3082,7 +3084,7 @@ def build_delegated_web_app(
         here keeps one credential read and lets a synchronous ``authorize``
         callback read ``request.state.principal`` instead of re-verifying.
         """
-        if request.url.path not in probe_paths:
+        if request.url.path not in probe_paths and request.url.path != directory_sync_path:
             principal = await resolve(request)
             if principal is not None:
                 key = identity_key(principal)
@@ -3135,6 +3137,47 @@ def build_delegated_web_app(
                 "checks": report["checks"],
             },
         )
+
+    @web.post(directory_sync_path, include_in_schema=False)
+    async def sync_local_user_status(request: Request) -> Response:
+        """Receive a local enable/disable change from the user application."""
+        import hmac
+
+        if not directory_sync_token:
+            return JSONResponse(
+                status_code=503, content={"error": "directory sync is not configured"}
+            )
+        provided = request.headers.get("x-directory-token", "")
+        if not hmac.compare_digest(provided, directory_sync_token):
+            return JSONResponse(status_code=403, content={"error": "forbidden"})
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001 - malformed JSON is a client error
+            return JSONResponse(status_code=400, content={"error": "invalid JSON"})
+        issuer = body.get("issuer") if isinstance(body, dict) else None
+        subject = body.get("subject") if isinstance(body, dict) else None
+        disabled = body.get("disabled") if isinstance(body, dict) else None
+        reason = body.get("reason") if isinstance(body, dict) else None
+        if (
+            not isinstance(issuer, str)
+            or not issuer
+            or not isinstance(subject, str)
+            or not subject
+            or not isinstance(disabled, bool)
+        ):
+            return JSONResponse(status_code=400, content={"error": "invalid payload"})
+        directory = getattr(container, "directory", None)
+        if directory is None:
+            return JSONResponse(
+                status_code=503, content={"error": "directory is not configured"}
+            )
+        user = await directory.set_disabled(
+            issuer,
+            subject,
+            disabled=disabled,
+            reason=reason if isinstance(reason, str) else None,
+        )
+        return {"id": user.id, "disabled": user.is_disabled}
 
     @web.get("/locale/{lang}", include_in_schema=False)
     async def switch_locale(request: Request, lang: str, next: str = "/") -> Response:
