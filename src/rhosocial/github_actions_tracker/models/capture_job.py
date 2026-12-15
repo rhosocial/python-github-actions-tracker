@@ -52,6 +52,8 @@ STATE_DROPPED = "dropped"
 STATE_CANCELLED = "cancelled"
 ACTIVE_STATES: tuple[str, ...] = (STATE_PENDING, STATE_LEASED, STATE_FAILED)
 TERMINAL_STATES: tuple[str, ...] = (STATE_DONE, STATE_DROPPED, STATE_CANCELLED)
+#: Every state, in lifecycle order -- the filter vocabulary of the surfaces.
+ALL_STATES: tuple[str, ...] = ACTIVE_STATES + TERMINAL_STATES
 
 #: Terminal reason codes written to ``last_reason``. Stable strings: an
 #: operator reads them to decide whether a retry can still succeed.
@@ -67,6 +69,8 @@ REASON_ARCHIVE_UNAVAILABLE = "archive_unavailable"
 REASON_PARTIAL_CAPTURE = "partial_capture"
 REASON_LOG_UNAVAILABLE = "log_unavailable"
 REASON_UNKNOWN_KIND = "unknown_kind"
+#: An operator dropped the row from the management surface.
+REASON_ADMIN_DROPPED = "admin_dropped"
 
 
 class CaptureJob(ActiveRecord):
@@ -210,6 +214,7 @@ class AsyncCaptureJob(AsyncActiveRecord):
 
 __all__ = [
     "ACTIVE_STATES",
+    "ALL_STATES",
     "AsyncCaptureJob",
     "CaptureJob",
     "KIND_JOB_LOG",
@@ -217,6 +222,7 @@ __all__ = [
     "KINDS",
     "REASON_ARCHIVE_UNAVAILABLE",
     "REASON_ATTEMPT_UNAVAILABLE",
+    "REASON_ADMIN_DROPPED",
     "REASON_CANCELLED",
     "REASON_CREDENTIAL_UNAVAILABLE",
     "REASON_JOB_GONE",

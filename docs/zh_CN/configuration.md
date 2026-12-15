@@ -38,12 +38,16 @@
 | `GHAT_LOG_CAPTURE` | `1` | 是否采集 step 日志。设为 `0` 时全部退回整 job 合并文本 |
 | `GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | run 结束后多久之内仍然尝试采集。实测 GitHub 在 56–70 分钟之间压平分片 |
 | `GHAT_LOG_CAPTURE_RETRIES` | `6` | 归档仍在写入期间的重试次数 |
-| `GHAT_LOG_CAPTURE_RETRY_DELAY_SECONDS` | `60` | 重试间隔，单位为秒。以上四个是**读路径**预算；webhook 侧的采集是另一套：3 次 × 5 秒，见下方 `GHAT_CAPTURE_*` |
-| `GHAT_CAPTURE_CONCURRENCY` | `4` | webhook 触发的采集执行器同时下载的上限 |
-| `GHAT_CAPTURE_MAX_PENDING` | `1000` | 等待中的采集数上限；超出则丢最旧的、计数并交给窗口内的读请求补采 |
-| `GHAT_CAPTURE_DRAIN_TIMEOUT_SECONDS` | `5` | 退出时等待在途采集完成的时长，超时则取消并记入 `ci_status.health.capture` |
-| `GHAT_CAPTURE_WEBHOOK_RETRIES` | `3` | webhook 采集的重试次数（与读路径的 6 次分开） |
-| `GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS` | `5` | webhook 采集的重试间隔，单位为秒 |
+| `GHAT_LOG_CAPTURE_RETRY_DELAY_SECONDS` | `60` | 重试间隔，单位为秒。以上四个是**读路径**预算；采集队列有自己的一套，见下方 `GHAT_CAPTURE_*` |
+| `GHAT_CAPTURE_WORKER_ENABLED` | `0` | 是否在本进程启动采集队列的消费者。默认关闭：webhook 永远是生产者，一个部署只应有一个进程消费 |
+| `GHAT_CAPTURE_WORKERS` | `1` | 每个消费进程的采集循环数（并发下载数） |
+| `GHAT_CAPTURE_FRESHNESS_SECONDS` | `900` | 该目标在此时间内已采集成功，就不再入队 |
+| `GHAT_CAPTURE_MAX_ATTEMPTS` | `3` | 同一队列行被领取多少次后丢弃 |
+| `GHAT_CAPTURE_TIMEOUT_SECONDS` | `120` | 单次下载的总时长预算 |
+| `GHAT_CAPTURE_HEARTBEAT_SECONDS` | `15` | 续租与检查取消请求的间隔 |
+| `GHAT_CAPTURE_RETENTION_DAYS` | `7` | 已结束的队列行保留天数，超过由 worker 的保留期清理删除 |
+| `GHAT_CAPTURE_WEBHOOK_RETRIES` | `3` | 单次归档下载内部的重试次数 |
+| `GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS` | `5` | 上述重试的间隔，单位为秒 |
 | `GHAT_INITDB` | `auto` | 可选 `auto` / `force` / `skip` |
 | `GHAT_INITDB_DIR` | `/docker-entrypoint-init.d` | init.d 目录位置 |
 | `GHAT_LEGACY` | `0` | 设为 `1` 等价于 `GHAT_INITDB=skip` |

@@ -135,10 +135,14 @@
 - **等待 GitHub 不占连接**：`wait_for_run` 的 300 秒、日志下载、重试 sleep、空闲的 MCP 会话都不持连接；
 - 池饱和时先在 `ci_status.health.pool` 看 `acquire_timeouts` 是否增长，再决定是否调大池子。
 
-Webhook 触发的日志采集走一个独立的进程内有界执行器：`GHAT_CAPTURE_CONCURRENCY`（默认 4）
-限制同时下载数，`GHAT_CAPTURE_MAX_PENDING`（默认 1000）是等待上限，超出就丢并计数，
-由窗口内的读请求补采。`ci_status.health.capture` 报 pending / in_flight / dropped 和终止原因。
-它随 webhook app 启停，重启不续作——投递台账已经记下"收到"，事实不会丢。
+Webhook 触发的日志采集是一个持久化队列，不再是进程内执行器：投递只插入一行
+（`ghat_capture_jobs`）就回 GitHub。任一设置 `GHAT_CAPTURE_WORKER_ENABLED=1` 的进程里的
+worker 在租约下领取任务（`SKIP LOCKED`，两个进程不会下载同一目标），执行期间续租，
+失败按退避重试，超过 `GHAT_CAPTURE_MAX_ATTEMPTS` 后 `dropped`。`GHAT_CAPTURE_WORKERS`
+限制每进程的循环数，`GHAT_CAPTURE_RETENTION_DAYS`（默认 7）限制已结束行的保留时长。
+`ci_status.health.capture` 与 `capture_status` 报告各状态计数、最老 pending 等待、
+过期租约和终止原因；`GET /api/v1/capture/queue` 分页列出队列行，管理页可以重新入队或放弃。
+重启会续作：租约到期后由其它 worker 重新领取。
 
 该错误的判读方式：
 

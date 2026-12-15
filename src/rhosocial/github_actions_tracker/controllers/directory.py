@@ -50,7 +50,6 @@ from ..models import (
     AsyncRepository,
     AsyncUserRepository,
 )
-from ..models.user import identity_fingerprint
 from .mixins import DatabaseConnectionMixin
 
 logger = logging.getLogger(__name__)
@@ -141,7 +140,7 @@ class UserDirectoryController(DatabaseConnectionMixin):
             reason: Operator note, logged only -- the tombstone keeps no link
                 back to the erased identity.
         """
-        fingerprint = identity_fingerprint(issuer, subject)
+        fingerprint = AsyncGhatUserTombstone.fingerprint(issuer, subject)
         async with self.connection():
             # First write, and it stands alone: if anything below fails, the
             # identity is already un-recreatable and a retry finishes the job.

@@ -33,7 +33,6 @@ from rhosocial.github_actions_tracker.models import (
     AsyncRepository,
     AsyncUserRepository,
 )
-from rhosocial.github_actions_tracker.models.user import identity_fingerprint
 
 ISSUER = "https://auth.example/realms/main"
 
@@ -120,7 +119,7 @@ async def test_the_tombstone_is_a_one_way_fingerprint(bound) -> None:
 
     rows = await AsyncGhatUserTombstone.query().all()
     assert len(rows) == 1
-    assert rows[0].identity_hash == identity_fingerprint(ISSUER, "alice")
+    assert rows[0].identity_hash == AsyncGhatUserTombstone.fingerprint(ISSUER, "alice")
     assert "alice" not in rows[0].identity_hash
 
 

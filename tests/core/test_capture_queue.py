@@ -709,3 +709,184 @@ async def test_the_queue_table_has_no_place_for_log_text(bound) -> None:
     await queue.enqueue(KIND_JOB_LOG, RUN_ID, JOB_ID, repository_id=repo.id or 0)
     row = await _row(KIND_JOB_LOG)
     assert not hasattr(row, "log_content")
+
+
+# -- C5: observability --------------------------------------------------------
+
+
+async def test_the_summary_counts_every_state_and_the_oldest_wait(bound) -> None:
+    """One read answers "what is in the queue": counts, oldest pending, reasons."""
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID + 1, repository_id=repo.id or 0)
+    claimed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
+    assert claimed is not None
+    await queue.finish(claimed.id, "worker:a:1", state=STATE_DROPPED, reason="boom")
+
+    summary = await queue.summary()
+
+    assert summary.total == 2
+    assert (summary.pending, summary.leased) == (1, 0)
+    assert summary.dropped == 1
+    assert summary.terminal_reasons == {"boom": 1}
+    assert summary.oldest_pending_at is not None
+    assert summary.oldest_pending_age_seconds is not None
+    assert summary.oldest_pending_age_seconds >= 0
+
+
+async def test_an_expired_lease_is_counted_as_such(bound) -> None:
+    """A leased row whose lease ran out is claimable; the summary says so."""
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
+    assert await queue.claim("worker:a:1", lease_ttl=30, timeout=10) is not None
+    await AsyncCaptureJob.backend().execute(
+        "UPDATE ghat_capture_jobs SET lease_expires = now() - interval '1 second'"
+    )
+
+    summary = await queue.summary()
+
+    assert (summary.leased, summary.expired_leases) == (1, 1)
+
+
+async def test_the_page_filters_by_state_and_bounds_the_page(bound) -> None:
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    for run_id in (RUN_ID, RUN_ID + 1, RUN_ID + 2):
+        await queue.enqueue(KIND_RUN_ARCHIVE, run_id, repository_id=repo.id or 0)
+    claimed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
+    assert claimed is not None
+
+    everything = await queue.page(limit=2)
+    leased = await queue.page(state=STATE_LEASED)
+
+    assert everything.total == 3
+    assert len(everything.items) == 2
+    assert everything.limit == 2
+    assert leased.total == 1
+    assert [item.id for item in leased.items] == [claimed.id]
+    assert leased.state == STATE_LEASED
+
+
+async def test_the_page_view_has_no_log_body_or_token(bound) -> None:
+    """The shared view is field-for-field the row: ids, state, lease, reason."""
+    from rhosocial.github_actions_tracker.views import CaptureJobView
+
+    forbidden = {"log_content", "content", "body", "text", "token", "secret"}
+    assert not forbidden & set(CaptureJobView.model_fields)
+
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    await queue.enqueue(KIND_JOB_LOG, RUN_ID, JOB_ID, repository_id=repo.id or 0)
+    page = await queue.page()
+    dumped = page.items[0].model_dump()
+
+    assert not forbidden & set(dumped)
+    assert dumped["run_id"] == RUN_ID and dumped["job_id"] == JOB_ID
+
+
+# -- C6: management actions ---------------------------------------------------
+
+
+async def test_requeue_reopens_a_finished_row_as_new(bound) -> None:
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
+    claimed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
+    assert claimed is not None
+    await queue.fail(claimed.id, "worker:a:1", "boom", max_attempts=3, delay=60)
+
+    assert await queue.requeue(claimed.id) is True
+
+    row = await _row()
+    assert (row.state, row.attempts, row.lease_owner) == (STATE_PENDING, 0, None)
+    assert row.not_before is not None and row.finished_at is None
+    assert row.last_reason is None
+    assert await queue.claim("worker:a:1", lease_ttl=30, timeout=10) is not None
+
+
+async def test_drop_finishes_a_row_and_asks_a_worker_to_stop(bound) -> None:
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
+    claimed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
+    assert claimed is not None
+
+    assert await queue.drop(claimed.id) is True
+
+    row = await _row()
+    assert row.state == STATE_DROPPED
+    assert row.cancel_requested is True
+    assert row.finished_at is not None
+    assert row.last_reason == "admin_dropped"
+    assert row.lease_owner is None
+    # A dropped row is not claimable, and the worker that held it lost the lease.
+    assert await queue.claim("worker:b:2", lease_ttl=30, timeout=10) is None
+    assert await queue.heartbeat(claimed.id, "worker:a:1", lease_ttl=30) is False
+
+
+async def test_management_actions_answer_false_for_a_row_they_do_not_apply_to(bound) -> None:
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings())
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
+    claimed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
+    assert claimed is not None
+    await queue.finish(claimed.id, "worker:a:1")
+
+    assert await queue.requeue(claimed.id) is True
+    assert await queue.drop(9_999_999) is False
+
+
+async def test_a_dropped_lease_stops_a_running_worker(bound) -> None:
+    """The management action is observed by the worker, not just by the row."""
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings(heartbeat_seconds=0.02))
+    await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
+    executor = _Executor(block=True)
+    worker = _worker(queue, executor, heartbeat_seconds=0.02)
+
+    task = asyncio.create_task(worker.run_once())
+    await asyncio.wait_for(executor.started.wait(), timeout=2)
+    row = await _row()
+    assert await queue.drop(row.id) is True
+    await asyncio.wait_for(executor.cancelled.wait(), timeout=2)
+    await asyncio.wait_for(task, timeout=2)
+
+    row = await _row()
+    assert row.state == STATE_DROPPED
+    assert row.cancel_requested is True
+
+
+# -- C7: retention ------------------------------------------------------------
+
+
+async def test_retention_deletes_only_finished_rows_past_the_window(bound) -> None:
+    repo = await _repository()
+    queue = CaptureQueueData(settings=_settings(retention_days=7))
+    for run_id in (RUN_ID, RUN_ID + 1, RUN_ID + 2):
+        await queue.enqueue(KIND_RUN_ARCHIVE, run_id, repository_id=repo.id or 0)
+    owner = "worker:a:1"
+    old = await queue.claim(owner, lease_ttl=30, timeout=10)
+    recent = await queue.claim(owner, lease_ttl=30, timeout=10)
+    assert old is not None and recent is not None
+    await queue.finish(old.id, owner)
+    await queue.finish(recent.id, owner)
+    # One finished row is eight days old, one just now, and one is still pending.
+    await AsyncCaptureJob.backend().execute(
+        "UPDATE ghat_capture_jobs SET finished_at = now() - interval '8 days' WHERE id = %s",
+        (old.id,),
+    )
+    pending = await _row_for_run(RUN_ID + 2)
+
+    removed = await queue.purge_finished(7)
+
+    assert removed == 1
+    remaining = {row.id for row in await AsyncCaptureJob.query().all()}
+    assert remaining == {recent.id, pending.id}
+
+
+async def _row_for_run(run_id: int) -> AsyncCaptureJob:
+    row = await AsyncCaptureJob.for_target(KIND_RUN_ARCHIVE, run_id).one()
+    assert row is not None
+    return row

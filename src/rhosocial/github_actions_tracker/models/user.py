@@ -41,15 +41,25 @@ from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
 #: The column width of both identity halves, declared in ``schema/model.py``.
 MAX_IDENTITY_LENGTH = 255
 
-#: Domain separation for the tombstone fingerprint, so the digest cannot
-#: collide with a bare hash of one half computed for another purpose.
-_TOMBSTONE_PREFIX = "rhosocial.ghat.tombstone.v1"
 
+class _TombstoneIdentity:
+    """The one-way identity hash both tombstone twins compute the same way.
 
-def identity_fingerprint(issuer: str, subject: str) -> str:
-    """Return the stable one-way fingerprint stored in a tombstone."""
-    material = f"{_TOMBSTONE_PREFIX}\0{issuer}\0{subject}"
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+    A class, not a free function: the models are the layer that owns what a
+    tombstone means, and the fingerprint is part of that meaning -- a lookup has
+    to compute it again, so it must be reachable from the row class, not from
+    an adapter.
+    """
+
+    #: Domain separation for the digest, so it cannot collide with a bare hash
+    #: of one half computed for another purpose.
+    _TOMBSTONE_PREFIX = "rhosocial.ghat.tombstone.v1"
+
+    @classmethod
+    def fingerprint(cls, issuer: str, subject: str) -> str:
+        """Return the stable one-way fingerprint stored in a tombstone."""
+        material = f"{cls._TOMBSTONE_PREFIX}\0{issuer}\0{subject}"
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 class _UserValues:
@@ -141,7 +151,7 @@ class AsyncGhatUser(_UserValues, UtcTimestampMixin, DefaultTimestampMixin, Async
         return await cls.find_one((cls.c.issuer == issuer) & (cls.c.subject == subject))
 
 
-class GhatUserTombstone(UtcTimestampMixin, DefaultTimestampMixin, ActiveRecord):
+class GhatUserTombstone(_TombstoneIdentity, UtcTimestampMixin, DefaultTimestampMixin, ActiveRecord):
     """A deleted identity that must not be registered again, sync twin.
 
     It deliberately stores no user id, token or subject: only the one-way
@@ -169,10 +179,12 @@ class GhatUserTombstone(UtcTimestampMixin, DefaultTimestampMixin, ActiveRecord):
     @classmethod
     def find_by_identity(cls, issuer: str, subject: str) -> GhatUserTombstone | None:
         """Return the tombstone of this pair, or ``None``."""
-        return cls.find_one(cls.c.identity_hash == identity_fingerprint(issuer, subject))
+        return cls.find_one(cls.c.identity_hash == cls.fingerprint(issuer, subject))
 
 
-class AsyncGhatUserTombstone(UtcTimestampMixin, DefaultTimestampMixin, AsyncActiveRecord):
+class AsyncGhatUserTombstone(
+    _TombstoneIdentity, UtcTimestampMixin, DefaultTimestampMixin, AsyncActiveRecord
+):
     """A deleted identity that must not be registered again, async twin.
 
     Behavior-identical to :class:`GhatUserTombstone`; the service uses this
@@ -198,7 +210,7 @@ class AsyncGhatUserTombstone(UtcTimestampMixin, DefaultTimestampMixin, AsyncActi
     @classmethod
     async def find_by_identity(cls, issuer: str, subject: str) -> AsyncGhatUserTombstone | None:
         """Return the tombstone of this pair, or ``None``."""
-        return await cls.find_one(cls.c.identity_hash == identity_fingerprint(issuer, subject))
+        return await cls.find_one(cls.c.identity_hash == cls.fingerprint(issuer, subject))
 
 
 __all__ = [
@@ -207,5 +219,4 @@ __all__ = [
     "AsyncGhatUserTombstone",
     "GhatUser",
     "GhatUserTombstone",
-    "identity_fingerprint",
 ]

@@ -43,12 +43,16 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_LOG_CAPTURE` | `1` | capture step logs at all; `0` falls back to merged job logs |
 | `GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | how long after completion a capture is still attempted (measured: GitHub stops the split between 56 and 70 minutes) |
 | `GHAT_LOG_CAPTURE_RETRIES` | `6` | attempts while the archive is still filling |
-| `GHAT_LOG_CAPTURE_RETRY_DELAY_SECONDS` | `60` | seconds between them. These four are the **read path** budget; webhook capture is separate — 3 attempts × 5 seconds, see the `GHAT_CAPTURE_*` rows below |
-| `GHAT_CAPTURE_CONCURRENCY` | `4` | max simultaneous downloads in the webhook capture executor |
-| `GHAT_CAPTURE_MAX_PENDING` | `1000` | cap on queued captures; overflow drops the oldest, counts it, and leaves repair to a read inside the archive window |
-| `GHAT_CAPTURE_DRAIN_TIMEOUT_SECONDS` | `5` | how long shutdown waits for in-flight captures before cancelling them, which is counted in `ci_status.health.capture` |
-| `GHAT_CAPTURE_WEBHOOK_RETRIES` | `3` | retries for a webhook capture (distinct from the read path's 6) |
-| `GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS` | `5` | seconds between webhook-capture retries |
+| `GHAT_LOG_CAPTURE_RETRY_DELAY_SECONDS` | `60` | seconds between them. These four are the **read path** budget; the capture queue has its own, see the `GHAT_CAPTURE_*` rows below |
+| `GHAT_CAPTURE_WORKER_ENABLED` | `0` | start the capture queue's consumer in this process. Off by default: the webhook is always a producer, and exactly one process of a deployment should consume |
+| `GHAT_CAPTURE_WORKERS` | `1` | capture loops (concurrent downloads) per consuming process |
+| `GHAT_CAPTURE_FRESHNESS_SECONDS` | `900` | a target captured this recently is not queued again |
+| `GHAT_CAPTURE_MAX_ATTEMPTS` | `3` | claims of one queue row before it is dropped |
+| `GHAT_CAPTURE_TIMEOUT_SECONDS` | `120` | wall-clock budget of one download |
+| `GHAT_CAPTURE_HEARTBEAT_SECONDS` | `15` | lease renewal and cancellation-check interval |
+| `GHAT_CAPTURE_RETENTION_DAYS` | `7` | finished queue rows older than this are deleted by the worker's retention sweep |
+| `GHAT_CAPTURE_WEBHOOK_RETRIES` | `3` | retries inside one archive download |
+| `GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS` | `5` | seconds between those retries |
 | `GHAT_INITDB` | `auto` | `auto` / `force` / `skip` |
 | `GHAT_INITDB_DIR` | `/docker-entrypoint-init.d` | where the init scripts live |
 | `GHAT_LEGACY` | `0` | `1` = `GHAT_INITDB=skip` |

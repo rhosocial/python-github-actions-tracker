@@ -125,6 +125,10 @@ class Container:
     #: lifespan. ``None`` when the process has no database or the deployment
     #: turned the worker off -- the queue still accepts work in that case.
     capture_worker: CaptureWorker | None = None
+    #: The queue itself, for the observability and management surfaces (MCP
+    #: status, REST, Web). Present whenever the process has a database, even
+    #: when no worker runs here: observing a queue does not require consuming it.
+    capture_queue: CaptureQueueData | None = None
 
     # -- construction ----------------------------------------------------------
 
@@ -269,6 +273,7 @@ class Container:
             workflow=WorkflowController(repositories=repositories, trigger=trigger),
             capacity=capacity,
             capture_worker=capture_worker,
+            capture_queue=capture_queue,
             database=database,
             credential=credential,
             tracker=shared_tracker,

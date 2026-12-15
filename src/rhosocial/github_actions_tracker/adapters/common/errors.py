@@ -118,6 +118,13 @@ class InternalError(GhatError):
         super().__init__(ErrorCode.INTERNAL_ERROR, message, 500)
 
 
+class ServiceUnavailableError(GhatError):
+    """A capability this route needs is not configured in this process."""
+
+    def __init__(self, message: str = "Service unavailable") -> None:
+        super().__init__(ErrorCode.SERVICE_UNAVAILABLE, message, 503)
+
+
 def from_core_exception(exc: Exception) -> GhatError:
     """Translate a business-core exception into the HTTP error vocabulary.
 

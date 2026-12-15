@@ -194,6 +194,10 @@ class CaptureSettings:
     retries: int = 3
     #: Seconds between those retries.
     retry_delay_seconds: float = 5.0
+    #: How many days a finished queue row is kept before the retention sweep
+    #: deletes it. The queue is a working set, not a history: the captured logs
+    #: and the delivery ledger are the durable records.
+    retention_days: int = 7
 
     @classmethod
     def from_env(cls) -> CaptureSettings:
@@ -210,6 +214,7 @@ class CaptureSettings:
             retry_delay_seconds=max(
                 0.0, _float_env("GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS", 5.0)
             ),
+            retention_days=max(0, _int_env("GHAT_CAPTURE_RETENTION_DAYS", 7)),
         )
 
 

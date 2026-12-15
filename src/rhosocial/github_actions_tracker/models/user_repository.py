@@ -41,15 +41,6 @@ from .validators import IdentityMixin
 logger = logging.getLogger(__name__)
 
 
-def _now() -> datetime:
-    """The registration instant, UTC.
-
-    Generated in Python like every other timestamp in this project: the column
-    default is the database's fallback, not the value the model reads back.
-    """
-    return datetime.now(timezone.utc)
-
-
 class UserRepository(IdentityMixin, UtcTimestampMixin, ActiveRecord):
     """One user's access to one repository, synchronous twin."""
 
@@ -69,7 +60,7 @@ class UserRepository(IdentityMixin, UtcTimestampMixin, ActiveRecord):
     )
     user_id: int = 0
     repository_id: int = 0
-    registered_at: datetime = Field(default_factory=_now)
+    registered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     # ---- query domain -------------------------------------------------------
 
@@ -144,7 +135,7 @@ class AsyncUserRepository(IdentityMixin, UtcTimestampMixin, AsyncActiveRecord):
     )
     user_id: int = 0
     repository_id: int = 0
-    registered_at: datetime = Field(default_factory=_now)
+    registered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     # ---- query domain -------------------------------------------------------
 

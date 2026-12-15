@@ -117,12 +117,13 @@ GitHub 有两个日志来源，**不是一回事**：
 - 归档文件异步写入，run 刚结束可能只有几份；读取路径重试（每次重新拉取，间隔 60 秒，
   最多 6 次），404/502/503 视为"还没好"同样重试。**webhook 侧的重试与读路径分开**：
   它只做 3 次 × 5 秒，拿不到就放弃，由窗口内的读请求补采，绝不占住投递。
-- **webhook 触发的采集是异步的**（`controllers/capture.py`）：投递只做验签、落库、入队，
-  然后立刻回 GitHub；下载归档与写 step 日志交给一个进程内、事件驱动、有界、可丢的
-  合并执行器。它按 run/job 去重、并发数受 `GHAT_CAPTURE_CONCURRENCY` 限制、等待集合
-  超限时丢最旧的并计数，随 webhook app 的 lifespan 启停。没有表、不轮询、不承诺重启后继续：
-  事实在投递台账里，采集结果丢了由读路径补。`ci_status.health.capture` 报 pending /
-  in_flight / dropped / 各种终止原因。投递台账不再记 `capture` note——异步任务拿不到同步结果。
+- **webhook 触发的采集是异步的，并且已经落成持久化队列**（`controllers/capture.py` +
+  `controllers/capture_worker.py`）：投递只做验签、落库、入队（`ghat_capture_jobs`），
+  然后立刻回 GitHub；下载归档与写 step 日志由任一进程里的 worker 在租约下完成
+  （`GHAT_CAPTURE_WORKER_ENABLED`，`SKIP LOCKED` 保证跨进程不重复）。按 run/job 去重、
+  失败指数退避、超过 `GHAT_CAPTURE_MAX_ATTEMPTS` 即 `dropped`，已完成的行按
+  `GHAT_CAPTURE_RETENTION_DAYS`（默认 7）清理。`ci_status.health.capture` 报各状态计数、
+  最老 pending 等待、过期租约与终止原因。投递台账不再记 `capture` note——异步任务拿不到同步结果。
 - 重试用尽后仍缺时，`get_job(refresh_logs=true)` 是显式的再试入口（同样 6 次预算）；
   `get_job` 的 `capture` 计数是**日志文件数**（`expected_logs` / `captured_logs`），不是 step 数：
   skipped 与从未开始的 step 在 GitHub 侧也没有文件。

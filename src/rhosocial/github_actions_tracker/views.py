@@ -11,7 +11,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, get_args
+
+from pydantic import BaseModel, Field
 
 from .core.exceptions import GhatError
 from .models.states import FAILED_CONCLUSIONS
@@ -773,3 +775,89 @@ def _elapsed_seconds(
         return None
     end = completed_at or datetime.now(started_at.tzinfo)
     return (end - started_at).total_seconds()
+
+
+# -- the capture queue's public views ------------------------------------------
+#
+# Three surfaces (MCP, REST, Web) show the same queue, so they show the same
+# objects. These are Pydantic models rather than dataclasses because they are
+# also the REST response schema and the template context: one declaration, no
+# hand-written projection per protocol.
+#
+# Neither model has a field for log text or a token. That is the queue's own
+# rule (a row is ids and state; the log lives in its own table), and keeping the
+# view field-for-field with the row is what makes it impossible to leak one by
+# accident.
+
+
+#: The state names a queue filter accepts, as a type for protocol inputs.
+#: Kept literal (not derived from the model's tuples) so a new state is a
+#: deliberate edit here as well as there -- the filter is a published contract.
+CaptureStateName = Literal["pending", "leased", "failed", "done", "dropped", "cancelled"]
+#: The same names as a runtime tuple, for validating protocol inputs.
+CAPTURE_STATE_NAMES: tuple[str, ...] = get_args(CaptureStateName)
+
+
+class CaptureJobView(BaseModel):
+    """One capture-queue row, as every surface shows it.
+
+    Field-for-field the row's non-secret columns: the target (``kind``,
+    ``run_id``, ``job_id``), the local repository, the lifecycle (``state``,
+    ``attempts``, ``last_reason``), the lease (``lease_owner``,
+    ``lease_expires``, ``heartbeat_at``) and the timestamps. No log body and no
+    credential -- the queue never stores either.
+    """
+
+    id: int
+    kind: str
+    run_id: int
+    job_id: int | None = None
+    repository_id: int
+    state: str
+    attempts: int = 0
+    not_before: datetime | None = None
+    lease_owner: str | None = None
+    lease_expires: datetime | None = None
+    heartbeat_at: datetime | None = None
+    cancel_requested: bool = False
+    deadline: datetime | None = None
+    last_reason: str | None = None
+    created_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class CaptureQueueSummary(BaseModel):
+    """The queue in one glance: per-state counts, the oldest wait, reasons.
+
+    ``oldest_pending_age_seconds`` is computed by the reader from the database's
+    own clock (``now() - min(created_at)``), not from a Python clock, so two
+    hosts that disagree about the time cannot disagree about the age.
+
+    ``expired_leases`` counts leased rows whose lease has already run out --
+    they are claimable again, and a number that stays high means workers die
+    before their heartbeat.
+    """
+
+    total: int = 0
+    pending: int = 0
+    leased: int = 0
+    failed: int = 0
+    done: int = 0
+    dropped: int = 0
+    cancelled: int = 0
+    expired_leases: int = 0
+    oldest_pending_at: datetime | None = None
+    oldest_pending_age_seconds: float | None = None
+    #: Terminal rows still in the queue, grouped by ``last_reason``.
+    terminal_reasons: dict[str, int] = Field(default_factory=dict)
+
+
+class CaptureQueuePage(BaseModel):
+    """One page of queue rows, plus what the filter matched in total."""
+
+    items: list[CaptureJobView] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+    #: The state filter this page was read with; ``None`` is every state.
+    state: str | None = None

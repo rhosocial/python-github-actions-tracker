@@ -53,7 +53,7 @@ async def _health_snapshot(container: Any) -> dict[str, Any]:
     """
     snapshot = await container.status.snapshot()
     pool = _pool_payload(container)
-    capture = _capture_payload(container)
+    capture = await _capture_payload(container)
 
     if not snapshot.counts_available:
         return {
@@ -130,18 +130,28 @@ async def _health_snapshot(container: Any) -> dict[str, Any]:
     }
 
 
-def _capture_payload(container: Any) -> dict[str, Any] | None:
-    """The webhook capture executor's numbers, or ``None`` where it does not run."""
-    webhook = getattr(container, "webhook", None)
-    health = getattr(webhook, "capture_health", None)
-    if health is None:
+async def _capture_payload(container: Any) -> dict[str, Any] | None:
+    """The capture queue's numbers, or ``None`` where no queue is wired.
+
+    The same :class:`~rhosocial.github_actions_tracker.views.CaptureQueueSummary`
+    the REST and web surfaces render: one queue, one shape. A read failure is
+    reported inside the payload rather than raised -- health is a report, and
+    the rest of ``ci_status`` is still worth answering.
+    """
+    queue = getattr(container, "capture_queue", None)
+    if queue is None:
         return None
-    return {
-        "pending": health.pending,
-        "in_flight": health.in_flight,
-        "dropped": health.dropped,
-        "outcomes": dict(health.outcomes),
-    }
+    try:
+        summary = await queue.summary()
+    except Exception as exc:  # noqa: BLE001 - a report, never an error
+        return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
+    payload = summary.model_dump(mode="json")
+    if summary.dropped:
+        payload["hint"] = (
+            "dropped rows exhausted their attempts. Call get_job(refresh_logs=true) "
+            "on the affected job to retry, or confirm GitHub's archive window has closed."
+        )
+    return payload
 
 
 def _pool_payload(container: Any) -> dict[str, Any] | None:

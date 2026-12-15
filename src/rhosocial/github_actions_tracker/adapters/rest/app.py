@@ -18,7 +18,7 @@ from ...database import Database
 from ...observability.exposition import MetricsMiddleware
 from ..common.errors import GhatError, from_core_exception
 from .middleware.auth import ApiKeyMiddleware
-from .routes import jobs, repositories, runs, tokens, workflows
+from .routes import capture, jobs, repositories, runs, tokens, workflows
 
 #: The path prefix the webhook receiver owns. Kept here so the middleware and
 #: the route module cannot spell it differently.
@@ -202,6 +202,7 @@ def create_app(
     app.include_router(jobs.router, prefix="/api/v1")
     app.include_router(repositories.router, prefix="/api/v1")
     app.include_router(tokens.router, prefix="/api/v1")
+    app.include_router(capture.router, prefix="/api/v1")
     # /webhooks/github is registered by the agentplane webhook shell from the
     # lifespan (see _mount_webhook_shell): it is one ActionSpec-driven route,
     # not a legacy router.

@@ -29,13 +29,17 @@ exit. `GHAT_POOL_MAX` (default 10) only has to cover concurrent SQL, not concurr
 requests. Waiting on GitHub, log downloads, retry sleeps and idle MCP sessions hold
 no connection at all. Check `ci_status.health.pool` before enlarging the pool.
 
-Webhook-triggered log capture is a separate, bounded in-process executor:
-`GHAT_CAPTURE_CONCURRENCY` (default 4) caps simultaneous downloads,
-`GHAT_CAPTURE_MAX_PENDING` (default 1000) caps the waiting set — overflow is dropped
-and counted rather than queued forever, and a read inside the archive window repairs
-it. `ci_status.health.capture` reports pending, in-flight, dropped and terminal
-reasons. It starts and drains with the webhook app; a restart does not resume it,
-but the delivery ledger already recorded that GitHub was heard, so no fact is lost.
+Webhook-triggered log capture is a persistent queue, not an in-process executor:
+a delivery only inserts a row (`ghat_capture_jobs`) and answers GitHub. A worker
+in any process with `GHAT_CAPTURE_WORKER_ENABLED=1` claims rows under a lease
+(`SKIP LOCKED`, so two processes never download the same target), heartbeats while
+it works, and retries with backoff up to `GHAT_CAPTURE_MAX_ATTEMPTS` before the
+row is `dropped`. `GHAT_CAPTURE_WORKERS` bounds the loops per process;
+`GHAT_CAPTURE_RETENTION_DAYS` (default 7) bounds how long finished rows stay.
+`ci_status.health.capture` and `capture_status` report per-state counts, the
+oldest pending wait, expired leases and terminal reasons; `GET /api/v1/capture/queue`
+pages the rows and the admin page can re-queue or drop one. A restart resumes:
+the lease expires and another worker reclaims the row.
 
 ## Stop, restart, upgrade
 

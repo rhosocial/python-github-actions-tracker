@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capture queue</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; color: #1b1f24; }
+    .cards { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1.5rem; }
+    .card { border: 1px solid #d0d7de; border-radius: 8px; padding: .75rem 1rem; min-width: 8rem; }
+    .card strong { display: block; font-size: 1.4rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+    th, td { border-bottom: 1px solid #d0d7de; text-align: left; padding: .35rem .5rem; }
+    .state { font-weight: 600; }
+    form { display: inline; }
+    .filters a { margin-right: .5rem; }
+    .muted { color: #57606a; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Capture queue</h1>
+    <p class="muted">
+      Background log capture. A row is ids and state only -- never log text and never a token.
+    </p>
+
+    <section class="cards">
+      <div class="card"><span>total</span><strong>{{ summary.total }}</strong></div>
+      <div class="card"><span>pending</span><strong>{{ summary.pending }}</strong></div>
+      <div class="card"><span>leased</span><strong>{{ summary.leased }}</strong>
+        {% if summary.expired_leases %}<small>{{ summary.expired_leases }} expired</small>{% endif %}
+      </div>
+      <div class="card"><span>failed</span><strong>{{ summary.failed }}</strong></div>
+      <div class="card"><span>done</span><strong>{{ summary.done }}</strong></div>
+      <div class="card"><span>dropped</span><strong>{{ summary.dropped }}</strong></div>
+      <div class="card"><span>cancelled</span><strong>{{ summary.cancelled }}</strong></div>
+      <div class="card"><span>oldest pending</span>
+        <strong>{% if summary.oldest_pending_age_seconds is not none %}{{ "%.0f"|format(summary.oldest_pending_age_seconds) }}s{% else %}-{% endif %}</strong>
+        {% if summary.oldest_pending_at %}<small class="muted">{{ summary.oldest_pending_at }}</small>{% endif %}
+      </div>
+    </section>
+
+    {% if summary.terminal_reasons %}
+    <p><strong>Terminal reasons:</strong>
+      {% for reason, count in summary.terminal_reasons.items() %}
+      <span class="muted">{{ reason }}={{ count }}</span>{% if not loop.last %}, {% endif %}
+      {% endfor %}
+    </p>
+    {% endif %}
+
+    <nav class="filters">
+      <span>state:</span>
+      <a href="/capture">all</a>
+      {% for name in states %}
+      <a href="/capture?state={{ name }}">{{ name }}</a>
+      {% endfor %}
+    </nav>
+
+    <table>
+      <thead>
+        <tr>
+          <th>id</th><th>kind</th><th>target</th><th>repo</th><th>state</th>
+          <th>attempts</th><th>lease owner</th><th>lease expires</th><th>reason</th>
+          <th>created</th><th>finished</th><th>actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in page.items %}
+        <tr>
+          <td>{{ job.id }}</td>
+          <td>{{ job.kind }}</td>
+          <td>run {{ job.run_id }}{% if job.job_id is not none %} / job {{ job.job_id }}{% endif %}</td>
+          <td>{{ job.repository_id }}</td>
+          <td class="state">{{ job.state }}{% if job.cancel_requested %} (cancel requested){% endif %}</td>
+          <td>{{ job.attempts }}</td>
+          <td>{{ job.lease_owner or "-" }}</td>
+          <td>{{ job.lease_expires or "-" }}</td>
+          <td>{{ job.last_reason or "-" }}</td>
+          <td>{{ job.created_at or "-" }}</td>
+          <td>{{ job.finished_at or "-" }}</td>
+          <td>
+            <form method="post" action="/capture/{{ job.id }}/requeue">
+              <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+              <button type="submit">requeue</button>
+            </form>
+            <form method="post" action="/capture/{{ job.id }}/drop">
+              <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+              <button type="submit">drop</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="12" class="muted">No capture job matches this filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <p class="muted">
+      Page {{ page.offset }}..{{ page.offset + page.items|length }} of {{ page.total }}
+      {% if selected %} (state={{ selected }}){% endif %}
+    </p>
+  </main>
+</body>
+</html>

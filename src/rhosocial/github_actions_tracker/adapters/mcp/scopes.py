@@ -44,6 +44,7 @@ SCOPES: list[str] = [
 TOOL_SCOPES: dict[str, str] = {
     # Read-only surface.
     "ci_status": "ghat.status:read",
+    "capture_status": "ghat.status:read",
     "list_repos": "ghat.repos:read",
     "find_runs": "ghat.runs:read",
     "recent_runs": "ghat.runs:read",

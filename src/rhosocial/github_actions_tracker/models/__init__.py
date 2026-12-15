@@ -40,7 +40,6 @@ from .user import (
     AsyncGhatUserTombstone,
     GhatUser,
     GhatUserTombstone,
-    identity_fingerprint,
 )
 from .user_repository import AsyncUserRepository, UserRepository
 from .webhook_delivery import (

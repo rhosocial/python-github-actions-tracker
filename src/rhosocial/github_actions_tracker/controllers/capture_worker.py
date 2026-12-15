@@ -83,6 +83,10 @@ BACKOFF_BASE_SECONDS = 5.0
 BACKOFF_CAP_SECONDS = 300.0
 #: How long an idle loop sleeps before asking the queue again.
 POLL_INTERVAL_SECONDS = 1.0
+#: How often the retention sweep runs while the worker lives. Not a setting:
+#: the retention *window* (``GHAT_CAPTURE_RETENTION_DAYS``) is the policy, and
+#: an hourly sweep is plenty for a table cleaned by days.
+RETENTION_INTERVAL_SECONDS = 3600.0
 
 
 @dataclass(frozen=True)
@@ -276,6 +280,7 @@ class CaptureWorker:
         self._instance = instance_id or settings.instance_id or socket.gethostname()
         self._poll_interval = max(0.001, poll_interval)
         self._tasks: list[asyncio.Task[None]] = []
+        self._retention: asyncio.Task[None] | None = None
         self._closing = False
         self._wake = asyncio.Event()
 
@@ -309,6 +314,10 @@ class CaptureWorker:
         self._closing = False
         for _ in range(self._settings.workers):
             self._tasks.append(self._spawn(self._loop()))
+        # Retention rides the worker's lifespan: a process that consumes the
+        # queue is the one that owns keeping it bounded, and a deployment with
+        # no worker must not delete rows another process is still working on.
+        self._retention = self._spawn(self._retention_loop())
         logger.info(
             "Capture worker started: instance=%s workers=%d",
             self._instance,
@@ -323,10 +332,14 @@ class CaptureWorker:
         does not wait forever for a download the process may not be able to
         finish.
         """
-        if not self._tasks:
+        if not self._tasks and self._retention is None:
             return
         self._closing = True
         self._wake.set()
+        retention, self._retention = self._retention, None
+        if retention is not None:
+            retention.cancel()
+            await asyncio.gather(retention, return_exceptions=True)
         tasks, self._tasks = self._tasks, []
         budget = self._settings.timeout_seconds + self._settings.heartbeat_seconds
         _, pending = await asyncio.wait(tasks, timeout=budget)
@@ -457,6 +470,29 @@ class CaptureWorker:
         self._wake.clear()
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self._wake.wait(), timeout=self._poll_interval)
+
+    async def _retention_loop(self) -> None:
+        """Delete finished rows past the retention window, once per interval.
+
+        A failure is logged and retried on the next round: retention is
+        housekeeping, and a database hiccup must not take the whole consumer
+        down with it.
+        """
+        while not self._closing:
+            try:
+                removed = await self._queue.purge_finished(self._settings.retention_days)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - housekeeping outlives one failure
+                logger.warning("Capture retention sweep failed: %s: %s", type(exc).__name__, exc)
+            else:
+                if removed:
+                    logger.info(
+                        "Capture retention removed %d row(s) older than %d day(s)",
+                        removed,
+                        self._settings.retention_days,
+                    )
+            await asyncio.sleep(RETENTION_INTERVAL_SECONDS)
 
 
 __all__ = [

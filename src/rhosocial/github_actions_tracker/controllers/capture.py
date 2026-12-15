@@ -38,11 +38,13 @@ from rhosocial.activerecord.backend.schema.statement_type import StatementType
 from ..config import CaptureSettings
 from ..models.capture_job import (
     KIND_RUN_ARCHIVE,
+    REASON_ADMIN_DROPPED,
     STATE_CANCELLED,
     STATE_DONE,
     STATE_DROPPED,
     AsyncCaptureJob,
 )
+from ..views import CaptureJobView, CaptureQueuePage, CaptureQueueSummary
 from .mixins import DatabaseConnectionMixin
 
 logger = logging.getLogger(__name__)
@@ -154,6 +156,76 @@ SET state = CASE WHEN attempts >= %s THEN 'dropped' ELSE 'failed' END,
     lease_owner = NULL, lease_expires = NULL
 WHERE id = %s AND lease_owner = %s
 RETURNING state, attempts
+"""
+
+#: One aggregate read for the observability surfaces: the counts a state
+#: machine can be in, the oldest pending wait (measured on the database clock,
+#: so two hosts that disagree about the time agree about the age), and how many
+#: leases have already run out but were not reclaimed yet.
+_SUMMARY = """
+SELECT
+    count(*) AS total,
+    count(*) FILTER (WHERE state = 'pending') AS pending,
+    count(*) FILTER (WHERE state = 'leased') AS leased,
+    count(*) FILTER (WHERE state = 'failed') AS failed,
+    count(*) FILTER (WHERE state = 'done') AS done,
+    count(*) FILTER (WHERE state = 'dropped') AS dropped,
+    count(*) FILTER (WHERE state = 'cancelled') AS cancelled,
+    count(*) FILTER (
+        WHERE state = 'leased' AND lease_expires IS NOT NULL AND lease_expires < now()
+    ) AS expired_leases,
+    min(created_at) FILTER (WHERE state = 'pending') AS oldest_pending_at,
+    EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE state = 'pending')))
+        AS oldest_pending_age_seconds
+FROM ghat_capture_jobs
+"""
+
+#: Terminal reasons still present in the queue, grouped. Bounded by the
+#: retention window rather than by a separate "recent" cutoff: a row that was
+#: cleaned up cannot be counted, which is exactly the "recent" the plan means.
+_SUMMARY_REASONS = """
+SELECT last_reason, count(*) AS n
+FROM ghat_capture_jobs
+WHERE state IN ('done', 'dropped', 'cancelled')
+  AND last_reason IS NOT NULL
+  AND (finished_at IS NULL OR finished_at >= now() - make_interval(days => %s))
+GROUP BY last_reason
+ORDER BY n DESC, last_reason ASC
+"""
+
+#: Re-open one row for a deliberate retry. A leased row is left alone -- it is
+#: the worker's until the lease expires or an admin drops it.
+_REQUEUE = """
+UPDATE ghat_capture_jobs
+SET state = 'pending', attempts = 0, not_before = now(),
+    lease_owner = NULL, lease_expires = NULL, heartbeat_at = NULL,
+    deadline = NULL, last_reason = NULL, finished_at = NULL,
+    cancel_requested = FALSE
+WHERE id = %s AND state IN ('done', 'dropped', 'cancelled', 'failed', 'pending')
+RETURNING id
+"""
+
+#: Give up on one row from the management surface. ``cancel_requested`` is set
+#: too, so a worker that still holds the lease sees the request at its next
+#: heartbeat even before this update's lease clearing reaches it.
+_DROP = """
+UPDATE ghat_capture_jobs
+SET state = 'dropped', finished_at = now(),
+    last_reason = COALESCE(last_reason, %s),
+    cancel_requested = TRUE,
+    lease_owner = NULL, lease_expires = NULL
+WHERE id = %s AND state IN ('pending', 'leased', 'failed')
+RETURNING id
+"""
+
+#: Retention: terminal rows past the window. ``finished_at`` is the only age
+#: that matters -- a row still running is never old enough to delete.
+_DELETE_FINISHED = """
+DELETE FROM ghat_capture_jobs
+WHERE state IN ('done', 'dropped', 'cancelled')
+  AND finished_at IS NOT NULL
+  AND finished_at < now() - make_interval(days => %s)
+RETURNING id
 """
 
 
@@ -350,6 +422,123 @@ class CaptureQueueData(DatabaseConnectionMixin):
             "dropped" if state == STATE_DROPPED else "will retry",
         )
         return state
+
+    # -- observability ---------------------------------------------------------
+
+    async def summary(self) -> CaptureQueueSummary:
+        """The queue in one read: per-state counts, the oldest wait, reasons.
+
+        The surfaces (MCP ``ci_status``/``capture_status``, REST, Web) all show
+        this object, so they cannot disagree about what is in the queue. Nothing
+        here is log text or a credential: the queue never stores either.
+        """
+        async with self.connection():
+            backend = AsyncCaptureJob.backend()
+            result = await backend.execute(_SUMMARY, (), options=_SELECT)
+            rows = result.data or []
+            reasons = await backend.execute(
+                _SUMMARY_REASONS, (max(0, self._settings.retention_days),), options=_SELECT
+            )
+        row = rows[0] if rows else {}
+        return CaptureQueueSummary(
+            total=int(row.get("total") or 0),
+            pending=int(row.get("pending") or 0),
+            leased=int(row.get("leased") or 0),
+            failed=int(row.get("failed") or 0),
+            done=int(row.get("done") or 0),
+            dropped=int(row.get("dropped") or 0),
+            cancelled=int(row.get("cancelled") or 0),
+            expired_leases=int(row.get("expired_leases") or 0),
+            oldest_pending_at=row.get("oldest_pending_at"),
+            oldest_pending_age_seconds=(
+                None
+                if row.get("oldest_pending_age_seconds") is None
+                else float(row["oldest_pending_age_seconds"])
+            ),
+            terminal_reasons={
+                str(item["last_reason"]): int(item["n"]) for item in (reasons.data or [])
+            },
+        )
+
+    async def page(
+        self,
+        *,
+        state: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> CaptureQueuePage:
+        """One page of rows, newest first, with the total the filter matched.
+
+        ``state=None`` is every state. The bound is applied here rather than in
+        each adapter so no surface can ask for an unbounded page.
+        """
+        limit = max(1, min(limit, 200))
+        offset = max(0, offset)
+        async with self.connection():
+            query = AsyncCaptureJob.query()
+            if state is not None:
+                query = query.where(AsyncCaptureJob.c.state == state)
+            total = await query.count()
+            rows = (
+                await query.order_by((AsyncCaptureJob.c.id, "DESC"))
+                .limit(limit)
+                .offset(offset)
+                .all()
+            )
+        return CaptureQueuePage(
+            items=[
+                CaptureJobView(**{name: getattr(row, name) for name in CaptureJobView.model_fields})
+                for row in rows
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+            state=state,
+        )
+
+    # -- management ------------------------------------------------------------
+
+    async def requeue(self, job_id: int) -> bool:
+        """Re-open one row for a deliberate retry; ``False`` when none matched.
+
+        Clears the lease, the attempt count and any cancel request: the row is
+        exactly as new. A leased row is not touched -- the worker holding it is
+        the authority until the lease expires, at which point it is claimable
+        again anyway; an admin who wants it gone now drops it instead.
+        """
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _REQUEUE, (job_id,), options=_RETURNING
+            )
+            return bool(result.data)
+
+    async def drop(self, job_id: int) -> bool:
+        """Give up on one row from the management surface.
+
+        ``cancel_requested`` is set along with the terminal state, so a worker
+        that still holds the lease is stopped at its next heartbeat even if it
+        has not read the cleared lease yet. Already terminal rows answer
+        ``False``: dropping a finished row changes nothing.
+        """
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _DROP, (REASON_ADMIN_DROPPED, job_id), options=_RETURNING
+            )
+            return bool(result.data)
+
+    async def purge_finished(self, older_than_days: int) -> int:
+        """Delete terminal rows finished before the retention window; return how many.
+
+        Only ``finished_at`` is compared, and only terminal states are deleted:
+        a row that is still being worked on has no finished timestamp and is
+        never removed by retention.
+        """
+        days = max(0, older_than_days)
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _DELETE_FINISHED, (days,), options=_RETURNING
+            )
+            return len(result.data or [])
 
 
 __all__ = [

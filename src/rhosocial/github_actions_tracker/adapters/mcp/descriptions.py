@@ -18,6 +18,9 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "ci_status": (
         "Describe this service and what you may do with it: identity, tracked repositories, whether triggering is possible and for which workflows, the limits that shape results (log window, page size, wait budget), health signals and how full the database is. Call it once when unsure what is permitted, instead of discovering limits by triggering errors. It never changes anything."
     ),
+    "capture_status": (
+        "Report the capture queue: per-state counts, the oldest pending wait, expired leases, terminal reasons, and one page of rows (target, attempts, lease owner and expiry, last reason). The queue fetches job logs and run archives in the background; a row that keeps failing is visible here. Rows never carry log text or a token. Read-only: to retry a dropped target, call get_job(refresh_logs=true) or use the operator REST API."
+    ),
     "find_runs": (
         'Find CI runs of a repository. Filter by commit sha, pull request, branch, workflow (path or file name or its numeric id) or status (queued/in_progress/completed, or a conclusion such as success/failure). Every call reads GitHub and stores what it returns, so a run nobody was told about is still found. Use this to answer \'did this commit pass?\' or \'what is the latest run?\', and to check whether a dispatch already created a run before triggering again. include_jobs is "none" (default) or "failed"; the latter adds the failing job names to the same answer. Any other value is treated as "none".'
     ),

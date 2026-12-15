@@ -45,6 +45,7 @@ from rhosocial.github_actions_tracker.core.exceptions import (
 #: The tool surface, in the order a model encounters it.
 EXPECTED_TOOLS = {
     "ci_status": True,
+    "capture_status": True,
     "list_repos": True,
     "find_runs": True,
     "recent_runs": True,

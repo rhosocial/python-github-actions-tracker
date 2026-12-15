@@ -99,6 +99,7 @@ from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
+from .views import CAPTURE_STATE_NAMES
 
 TOOL_NAME = "ci_status"
 
@@ -247,6 +248,113 @@ def ci_status_spec(container: Any) -> ActionSpec:
         surfaces=frozenset({"mcp"}),
         mcp=McpBinding(
             tool=TOOL_NAME, description=TOOL_DESCRIPTIONS[TOOL_NAME], read_only_hint=True
+        ),
+    )
+
+
+class CaptureStatusInput:
+    """Input of the ``capture_status`` action: a filter and a page."""
+
+    __slots__ = ("limit", "offset", "state")
+
+    def __init__(
+        self,
+        state: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> None:
+        self.state = state
+        self.limit = limit
+        self.offset = offset
+
+    @classmethod
+    def from_protocol_data(cls, raw: Mapping[str, Any]) -> CaptureStatusInput:
+        unknown = set(raw) - {"state", "limit", "offset"}
+        if unknown:
+            raise ValidationError(
+                f"unknown fields: {sorted(unknown)}",
+                details={"fields": sorted(unknown)},
+            )
+        state = raw.get("state")
+        if state is not None and state not in CAPTURE_STATE_NAMES:
+            raise ValidationError(
+                f"state must be one of: {', '.join(CAPTURE_STATE_NAMES)}",
+                details={"field": "state"},
+            )
+        try:
+            limit = int(raw.get("limit", 50))
+            offset = int(raw.get("offset", 0))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("limit and offset must be integers") from exc
+        if not 1 <= limit <= 200:
+            raise ValidationError("limit must be between 1 and 200")
+        if offset < 0:
+            raise ValidationError("offset cannot be negative")
+        return cls(state=state, limit=limit, offset=offset)
+
+    @classmethod
+    def protocol_schema(cls) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": "string",
+                    "enum": list(CAPTURE_STATE_NAMES),
+                    "description": "Only rows in this state.",
+                },
+                "limit": {"type": "integer", "default": 50, "description": "Page size (max 200)."},
+                "offset": {"type": "integer", "default": 0, "description": "Rows to skip."},
+            },
+        }
+
+
+class CaptureStatus(AsyncAction):
+    """The ``capture_status`` use case: the queue's summary and one page."""
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: CaptureStatusInput = ctx.input
+        queue = getattr(self._container, "capture_queue", None)
+        if queue is None:
+            raise ServiceUnavailable("the capture queue is not configured")
+        summary = await queue.summary()
+        page = await queue.page(state=data.state, limit=data.limit, offset=data.offset)
+        hint = None
+        if summary.dropped:
+            hint = (
+                "dropped rows exhausted their attempts: call get_job(refresh_logs=true) "
+                "on the affected job to retry, or confirm GitHub's archive window has closed."
+            )
+        elif summary.expired_leases:
+            hint = (
+                "expired leases are claimable again; a number that stays high means "
+                "workers die before their heartbeat."
+            )
+        return {
+            "summary": summary.model_dump(mode="json"),
+            "jobs": page.model_dump(mode="json"),
+            "hint": hint,
+        }
+
+
+def capture_status_spec(container: Any) -> ActionSpec:
+    """Declare the read-only queue tool once (MCP only; REST has its own forms)."""
+    return ActionSpec(
+        id="capture_status",
+        action=CaptureStatus(container),
+        track="async",
+        summary="Report the capture queue's counts and one page of its rows.",
+        input=CaptureStatusInput,
+        scopes=frozenset({TOOL_SCOPES["capture_status"]}),
+        effect="read",
+        credential="required",
+        surfaces=frozenset({"mcp"}),
+        mcp=McpBinding(
+            tool="capture_status",
+            description=TOOL_DESCRIPTIONS["capture_status"],
+            read_only_hint=True,
         ),
     )
 
@@ -1664,6 +1772,97 @@ def run_route_specs(container: Any) -> tuple[ActionSpec, ...]:
     )
 
 
+# --- capture queue REST slice -------------------------------------------------
+
+
+CaptureJobIdInput = mapping_input(
+    "CaptureJobIdInput",
+    (FieldSpec("job_id", "integer", required=True),),
+)
+
+
+class _CaptureAction(AsyncAction):
+    """Shared resolution of the optional queue on the container."""
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    def queue(self) -> Any:
+        queue = getattr(self._container, "capture_queue", None)
+        if queue is None:
+            raise ServiceUnavailable("the capture queue is not configured")
+        return queue
+
+
+class ListCaptureQueue(_CaptureAction):
+    """``GET /api/v1/capture/queue`` as an Action."""
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data = ctx.input
+        page = await self.queue().page(state=data.state, limit=data.limit, offset=data.offset)
+        return page.model_dump(mode="json")
+
+
+class RequeueCapture(_CaptureAction):
+    """``POST /api/v1/capture/queue/{job_id}/requeue`` as an Action."""
+
+    async def run(self, ctx: ActionContext) -> None:
+        if not await self.queue().requeue(ctx.input.job_id):
+            raise NotFound(f"capture job {ctx.input.job_id}")
+
+
+class DropCapture(_CaptureAction):
+    """``POST /api/v1/capture/queue/{job_id}/drop`` as an Action."""
+
+    async def run(self, ctx: ActionContext) -> None:
+        if not await self.queue().drop(ctx.input.job_id):
+            raise NotFound(f"capture job {ctx.input.job_id}")
+
+
+def capture_route_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the capture-queue REST group once (operator surface)."""
+    admin = frozenset({"ghat.admin:admin"})
+    return (
+        ActionSpec(
+            id="capture.list",
+            action=ListCaptureQueue(container),
+            track="async",
+            input=CaptureStatusInput,
+            scopes=admin,
+            effect="read",
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/capture/queue", method="GET"),
+        ),
+        ActionSpec(
+            id="capture.requeue",
+            action=RequeueCapture(container),
+            track="async",
+            input=CaptureJobIdInput,
+            scopes=admin,
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(
+                path="/api/v1/capture/queue/{job_id}/requeue", method="POST", status=204
+            ),
+        ),
+        ActionSpec(
+            id="capture.drop",
+            action=DropCapture(container),
+            track="async",
+            input=CaptureJobIdInput,
+            scopes=admin,
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"rest"}),
+            rest=RestBinding(path="/api/v1/capture/queue/{job_id}/drop", method="POST", status=204),
+        ),
+    )
+
+
 # --- MCP resources ------------------------------------------------------------
 
 
@@ -1786,6 +1985,7 @@ def build_application(
     """
     actions = [
         AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
+        AsyncMountedAction(spec=capture_status_spec(container), surface="mcp"),
         AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in trigger_tool_specs(container)),
@@ -1973,6 +2173,10 @@ def build_rest_application(
                 for spec in repository_route_specs(container)
             ),
             *(AsyncMountedAction(spec=spec, surface="rest") for spec in run_route_specs(container)),
+            *(
+                AsyncMountedAction(spec=spec, surface="rest")
+                for spec in capture_route_specs(container)
+            ),
         ),
         surfaces={
             "rest": arest_surface(
