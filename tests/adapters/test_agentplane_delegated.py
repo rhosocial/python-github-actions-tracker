@@ -30,6 +30,7 @@ from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.surfaces.async_ import abare_surface
 
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import CREDENTIAL_SCOPE
+from rhosocial.github_actions_tracker.adapters.web.session import WebSessionIdentity
 from rhosocial.github_actions_tracker.agentplane_app import (
     DELEGATED_PREFIX,
     DELEGATED_PURPOSES,
@@ -122,10 +123,11 @@ async def _issue(
     return await mcp.dispatch("delegated.request", ctx)
 
 
-def _client(web: Any) -> httpx.AsyncClient:
+def _client(web: Any, cookies: dict[str, str] | None = None) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=web),
         base_url="http://test",
+        cookies=cookies,
     )
 
 
@@ -212,8 +214,6 @@ async def test_the_link_is_bound_to_the_caller_not_to_model_fields(bound) -> Non
 
 
 # --- who may redeem -----------------------------------------------------------
-
-
 async def test_b_cannot_redeem_a_link_issued_to_a(bound) -> None:
     await _seed()
     slice_ = _slice()
@@ -323,3 +323,43 @@ async def test_the_new_value_never_reaches_the_logs(bound, caplog) -> None:
     rendered = repr(UpdatePatInput(user="alice", name="alice-pat", token=SecretStr(NEW_TOKEN)))
     assert NEW_TOKEN not in rendered
     assert "token" not in rendered
+
+
+# --- the browser session path ------------------------------------------------
+
+
+class _SessionResolver:
+    """The resolver the production adapter wraps; the test supplies the token."""
+
+    async def resolve(self, credential: str | None):
+        return _principal("alice") if credential == "session-token" else None
+
+
+async def test_a_session_cookie_reaches_the_delegated_page_and_redeems(bound) -> None:
+    """Same flow as the header test, with ``WebSessionIdentity`` in front."""
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+    identity = WebSessionIdentity(
+        _SessionResolver(), cookie_name="RHOSOCIAL_ACCESS"
+    )
+    web = build_delegated_web_app(
+        slice_.container,
+        store=slice_.store,
+        step_up=no_step_up,
+        identity_resolver=identity,
+    )
+
+    async with _client(
+        web, cookies={"RHOSOCIAL_ACCESS": "session-token"}
+    ) as client:
+        view = await client.get(f"{DELEGATED_PREFIX}/{link['uuid']}")
+        assert view.status_code == 200, view.text
+        submit = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text), "token": NEW_TOKEN},
+        )
+
+    assert submit.status_code == 200, submit.text
+    assert await _stored_token("alice-pat") == NEW_TOKEN
+    assert await slice_.store.state(link["uuid"]) == "redeemed"

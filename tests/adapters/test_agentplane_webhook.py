@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from rhosocial.agentplane import (
@@ -43,6 +44,9 @@ CALLS: list[dict] = []
 
 
 class _Authorization:
+    #: Webhook verification only; this fake configures no REST bearer.
+    api_key_configured = False
+
     def __init__(self, verdict: WebhookVerdict) -> None:
         self._verdict = verdict
         self.seen: list[tuple[str, bytes, str]] = []
@@ -274,7 +278,7 @@ def test_create_app_serves_the_agentplane_webhook_route() -> None:
             )
         ),
     )
-    app = create_app(container)
+    app = create_app(container, surface="webhook")
     with TestClient(app) as client:
         response = client.post(
             "/webhooks/github",
@@ -413,3 +417,94 @@ def test_with_the_cache_disabled_a_bad_signature_is_recorded() -> None:
         is None
     )
     assert webhook.failures == [("workflow_run", "d2")]
+
+
+# --- surface isolation --------------------------------------------------------
+#
+# REST and webhook are two deployments of one codebase, not two route sets
+# layered on one app. Each surface registers only its own paths; a REST process
+# must not answer a GitHub delivery, and a webhook process must not answer the
+# API. The shared shell (middleware, probes, metrics) stays on both.
+
+
+def _surface_app(surface: str, auth: _Authorization):
+    """A real ``create_app`` on one surface, with the webhook seam wired."""
+    from types import SimpleNamespace
+
+    from rhosocial.github_actions_tracker.adapters.rest.app import create_app
+
+    service = _WebhookService()
+    container = SimpleNamespace(
+        webhook=service,
+        authorization=auth,
+        database=None,
+        settings=SimpleNamespace(
+            auth=SimpleNamespace(
+                webhook_max_body_bytes=1024,
+                webhook_read_timeout_seconds=5.0,
+            )
+        ),
+    )
+    return create_app(container, surface=surface), service
+
+
+def _surface_paths(app: FastAPI) -> set[str]:
+    """Every declared path; entering the lifespan mounts the webhook shell.
+
+    Read from the OpenAPI document rather than ``app.routes``: this FastAPI
+    version registers an included router as a single wrapper route, so the
+    flattened table does not expose the individual paths.
+    """
+    with TestClient(app):
+        return set(app.openapi()["paths"])
+
+
+def test_the_rest_surface_does_not_serve_the_webhook_route() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo"))
+    app, service = _surface_app("rest", auth)
+    with TestClient(app) as client:
+        response = client.post(
+            "/webhooks/github",
+            content=PAYLOAD,
+            headers={"Content-Type": "application/json", "X-Hub-Signature-256": "sha256=ok"},
+        )
+    assert response.status_code == 404
+    assert service.calls == []
+
+
+def test_the_webhook_surface_does_not_serve_rest_routes() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo"))
+    app, _ = _surface_app("webhook", auth)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/latest-run", params={"repository": "acme/demo"})
+    assert response.status_code == 404
+
+
+def test_the_two_surfaces_register_disjoint_route_sets() -> None:
+    auth = _Authorization(WebhookVerdict(WebhookDecision.OK, repository="acme/demo"))
+    rest_app, _ = _surface_app("rest", auth)
+    webhook_app, _ = _surface_app("webhook", auth)
+    rest_paths = _surface_paths(rest_app)
+    webhook_paths = _surface_paths(webhook_app)
+
+    assert "/webhooks/github" not in rest_paths
+    assert not any(path.startswith("/api/v1") for path in webhook_paths)
+    assert "/webhooks/github" in webhook_paths
+    assert any(path.startswith("/api/v1") for path in rest_paths)
+
+    # The shell is shared: both answer the probes.
+    for shared in ("/livez", "/readyz"):
+        assert shared in rest_paths
+        assert shared in webhook_paths
+
+    assert rest_app.state.surface == "rest"
+    assert webhook_app.state.surface == "webhook"
+
+
+def test_an_unknown_surface_is_refused() -> None:
+    from types import SimpleNamespace
+
+    from rhosocial.github_actions_tracker.adapters.rest.app import create_app
+
+    with pytest.raises(ValueError, match="unknown surface"):
+        create_app(SimpleNamespace(), surface="web")

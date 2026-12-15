@@ -21,8 +21,10 @@ from typing import Protocol
 from rhosocial.agentplane.security.async_ import AsyncPrincipalResolver
 from rhosocial.agentplane.security.base import Principal
 
-#: The session cookie the user-facing app sets. A deployment may rename it.
-DEFAULT_SESSION_COOKIE = "RHOSOCIAL_SESSION"
+#: The cookie the user-facing app sets with the Keycloak access token. It is
+#: deliberately not the app's own HMAC session cookie: this service is a
+#: resource server and must verify a token it can check locally.
+DEFAULT_SESSION_COOKIE = "RHOSOCIAL_ACCESS"
 
 
 class BrowserRequest(Protocol):

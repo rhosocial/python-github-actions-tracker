@@ -40,10 +40,11 @@ def _error_response(exc: GhatError) -> JSONResponse:
 def _mount_webhook_shell(app: FastAPI, container: Container) -> None:
     """Register the agentplane webhook receiver (replaces the legacy router).
 
-    Mounted from the lifespan because the container may be built there. The
-    shell owns ``/webhooks/github``; the tracker's own probes and middleware
-    stay where they are (``probes=False``). A container with no webhook
-    controller (a bare test double) gets no receiver.
+    Mounted from the lifespan because the container may be built there, and
+    only by the webhook listener: a REST process must not answer deliveries it
+    was never exposed for. The shell owns ``/webhooks/github``; the tracker's
+    own probes and middleware stay where they are (``probes=False``). A
+    container with no webhook controller (a bare test double) gets no receiver.
     """
     if getattr(app.state, "agentplane_webhook_mounted", False):
         return
@@ -80,14 +81,18 @@ def create_app(
             not built a container yet (``serve all`` does exactly that). Ignored
             when ``container`` is given.
         surface: Which listener this instance is: ``"rest"`` or ``"webhook"``.
-            The two run the same routes, so the difference is not in routing but
-            in readiness -- the webhook receiver verifies every delivery from
+            The two share one shell (middleware, probes, metrics) but not their
+            routes: a REST listener never registers the webhook receiver, and a
+            webhook listener never registers ``/api/v1``. The difference in
+            readiness remains: the webhook receiver verifies every delivery from
             the in-memory snapshot, so "the snapshot never loaded" makes *that*
             listener unable to answer, and only that one.
 
     Returns:
         Configured FastAPI application instance.
     """
+    if surface not in ("rest", "webhook"):
+        raise ValueError(f"unknown surface: {surface!r}")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -112,10 +117,13 @@ def create_app(
                 ready = await Container.start(owned)
         app.state.container = ready
 
-        # The webhook receiver is mounted once the container exists: `serve
-        # webhook` builds it inside this lifespan, so assembly-time wiring
-        # would capture None. Registered before any request is served.
-        _mount_webhook_shell(app, ready)
+        # The webhook receiver belongs to the webhook listener only: mounting it
+        # here for every surface is what let a REST process accept deliveries.
+        # `serve webhook` builds it inside this lifespan, so assembly-time
+        # wiring would capture None; it is registered before any request is
+        # served.
+        if surface == "webhook":
+            _mount_webhook_shell(app, ready)
         # The capture queue's consumer, when this deployment runs one. The
         # webhook only enqueues; this is the other half, and it is idempotent
         # because `serve all` runs two lifespans over one container.
@@ -136,6 +144,9 @@ def create_app(
         version=__version__,
         lifespan=lifespan,
     )
+    #: Which listener this app is; tests and probes read it instead of guessing
+    #: from the route table.
+    app.state.surface = surface
 
     # A container handed in is available from the moment the app exists, so a
     # caller that swaps the lifespan (a test driving an in-memory database) does
@@ -196,16 +207,16 @@ def create_app(
     # is answered here and never reaches the connection scope.
     app.add_middleware(MetricsMiddleware, protocol="rest")
 
-    # Register routes
-    app.include_router(workflows.router, prefix="/api/v1")
-    app.include_router(runs.router, prefix="/api/v1")
-    app.include_router(jobs.router, prefix="/api/v1")
-    app.include_router(repositories.router, prefix="/api/v1")
-    app.include_router(tokens.router, prefix="/api/v1")
-    app.include_router(capture.router, prefix="/api/v1")
-    # /webhooks/github is registered by the agentplane webhook shell from the
-    # lifespan (see _mount_webhook_shell): it is one ActionSpec-driven route,
-    # not a legacy router.
+    # Register routes. Each listener owns its own set: the REST routers are for
+    # the REST listener alone, and the webhook shell is mounted by the webhook
+    # listener's lifespan (see `_mount_webhook_shell`).
+    if surface == "rest":
+        app.include_router(workflows.router, prefix="/api/v1")
+        app.include_router(runs.router, prefix="/api/v1")
+        app.include_router(jobs.router, prefix="/api/v1")
+        app.include_router(repositories.router, prefix="/api/v1")
+        app.include_router(tokens.router, prefix="/api/v1")
+        app.include_router(capture.router, prefix="/api/v1")
 
     # Probes. Two questions, deliberately answered by two paths:
     #

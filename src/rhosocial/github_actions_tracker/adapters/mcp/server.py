@@ -53,6 +53,16 @@ Tracks GitHub Actions runs for repositories the user has authorized.
   unclear response call find_runs to check, because retrying starts a second run.
 """
 
+#: Appended only when the deployment offers the delegated tools: a model that
+#: cannot request a link should not be told how to.
+DELEGATED_INSTRUCTIONS = """
+
+- To rotate a stored PAT or register a repository, call delegated_request or
+  request_repo_management, show the returned URL to the user, then call
+  delegated_wait. Never ask the user for a token in chat: the value is typed
+  into the one-time page.
+"""
+
 
 def create_mcp_server(
     name: str = "GitHub Actions Tracker",
@@ -61,6 +71,7 @@ def create_mcp_server(
     container: Any | None = None,
     *,
     anonymous_principal: Any = None,
+    delegated_store: Any = None,
 ) -> MCPServer:
     """Create and configure the MCP Server.
 
@@ -77,6 +88,8 @@ def create_mcp_server(
         Configured MCPServer instance.
     """
     kwargs: dict[str, Any] = {"name": name, "instructions": INSTRUCTIONS}
+    if delegated_store is not None:
+        kwargs["instructions"] = INSTRUCTIONS + DELEGATED_INSTRUCTIONS
     if auth is not None:
         kwargs["auth"] = auth
     if token_verifier is not None:
@@ -90,7 +103,11 @@ def create_mcp_server(
     # declaration, four protocol shells).
     from ...agentplane_app import build_application
 
-    build_application(services, anonymous_principal=anonymous_principal).mount_mcp(server)
+    build_application(
+        services,
+        anonymous_principal=anonymous_principal,
+        delegated_store=delegated_store,
+    ).mount_mcp(server)
 
     return server
 
@@ -185,6 +202,8 @@ def create_mcp_app(
     verifier: Any | None = None,
     resource_url: str | None = None,
     container: Any | None = None,
+    *,
+    delegated_store: Any | None = None,
 ) -> Any:
     """Create MCP ASGI application.
 
@@ -230,7 +249,12 @@ def create_mcp_app(
             tool_scopes=TOOL_SCOPES,
         )
         auth = auth_settings(issuer, resource)
-        server = create_mcp_server(auth=auth, token_verifier=verifier, container=services)
+        server = create_mcp_server(
+            auth=auth,
+            token_verifier=verifier,
+            container=services,
+            delegated_store=delegated_store,
+        )
         return _serving(
             build_mcp_app(
                 server,
@@ -239,6 +263,7 @@ def create_mcp_app(
                 transport_security=_transport_security(resource),
             ),
             services,
+            delegated_store=delegated_store,
         )
 
     api_key = os.getenv("GHAT_API_KEY", "")
@@ -257,7 +282,12 @@ def create_mcp_app(
         # `<prefix>_principals` table: the key identifies the operator, not a
         # row to look up.  Leaving it on would answer 503 for every tool call.
         auth = auth_settings(_issuer_for(resource), resource)
-        server = create_mcp_server(auth=auth, token_verifier=source, container=services)
+        server = create_mcp_server(
+            auth=auth,
+            token_verifier=source,
+            container=services,
+            delegated_store=delegated_store,
+        )
         return _serving(
             build_mcp_app(
                 server,
@@ -272,6 +302,7 @@ def create_mcp_app(
             # that fails it must not hold a pooled connection while the SDK
             # works that out.
             verify_bearer=AuthorizationService(api_key=api_key).verify_bearer,
+            delegated_store=delegated_store,
         )
 
     log.warning(
@@ -284,8 +315,13 @@ def create_mcp_app(
     server = create_mcp_server(
         container=services,
         anonymous_principal=Principal("dev-operator", frozenset(SCOPES)),
+        delegated_store=delegated_store,
     )
-    return _serving(server.streamable_http_app(stateless_http=True), services)
+    return _serving(
+        server.streamable_http_app(stateless_http=True),
+        services,
+        delegated_store=delegated_store,
+    )
 
 
 class _DatabaseBoundApp:
@@ -314,6 +350,7 @@ class _DatabaseBoundApp:
         services: Any,
         *,
         verify_bearer: Any | None = None,
+        delegated_store: Any | None = None,
     ) -> None:
         from ...config import get_settings
         from ...database import Database
@@ -325,6 +362,7 @@ class _DatabaseBoundApp:
         self._database_class = Database
         self._publish_origin = set_request_origin
         self._verify_bearer = verify_bearer
+        self._delegated_store = delegated_store
         self._database: Any = None
         self._lock = asyncio.Lock()
 
@@ -435,6 +473,11 @@ class _DatabaseBoundApp:
                 startup = getattr(database, "startup_connection", None) or database.connection
                 async with startup():
                     self._services.bind(await Container.start(database))
+                # The delegated tools were mounted before this container
+                # existed; attach the shared pool now so issuing a link and
+                # redeeming it in the Web process see the same rows.
+                if self._delegated_store is not None:
+                    self._delegated_store.bind(database)
                 # The capture queue's consumer, when this deployment runs one
                 # on the MCP listener too. Idempotent: the container is built
                 # once, and a disabled worker is simply absent.
@@ -561,9 +604,20 @@ async def _send_json(send: Any, status: int, body: dict[str, Any]) -> None:
     await send({"type": "http.response.body", "body": payload})
 
 
-def _serving(app: Any, services: Any, *, verify_bearer: Any | None = None) -> Any:
+def _serving(
+    app: Any,
+    services: Any,
+    *,
+    verify_bearer: Any | None = None,
+    delegated_store: Any | None = None,
+) -> Any:
     """Serve ``app`` with the process database and controllers available to every tool."""
-    return _DatabaseBoundApp(app, services, verify_bearer=verify_bearer)
+    return _DatabaseBoundApp(
+        app,
+        services,
+        verify_bearer=verify_bearer,
+        delegated_store=delegated_store,
+    )
 
 
 def _default_static_resource() -> str:

@@ -337,7 +337,7 @@ class Container:
         with the static bearer key and only report the snapshot's state.
 
         Args:
-            surface: ``"webhook"``, ``"rest"`` or ``"mcp"``.
+            surface: ``"webhook"``, ``"rest"``, ``"web"`` or ``"mcp"``.
 
         Returns:
             ``{"ready": bool, "checks": {...}}``. The checks are for a human or

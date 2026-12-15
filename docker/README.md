@@ -8,7 +8,7 @@ GitHub Actions Tracker 的镜像与部署文件。镜像只包含 Python 运行�
 | `../Dockerfile` | 多阶段构建：builder 装依赖进 venv，runtime 只搬 venv |
 | `entrypoint.sh` | 通用 runner：首次启动按序执行 `/docker-entrypoint-init.d/*.sh`，然后 exec 命令 |
 | `init.d/` | 运营初始化脚本：`10-schema.sh` 建库建表，`20-pat.sh` 注入 / 轮换 PAT |
-| `../docker-compose.yml` | `init` + `web` + `mcp` 三服务，数据库外置 |
+| `../docker-compose.yml` | `init` + `rest` + `webhook` + `web` + `mcp`，数据库外置 |
 | `../docker-compose.bundled.yml` | 叠加官方 `postgres:18` 的一体化形态 |
 | `../docker-bake.hcl` | 多架构构建定义 |
 | `stack.env.example` | compose 插值变量样例（secrets、数据库、PAT、legacy） |
@@ -19,7 +19,8 @@ GitHub Actions Tracker 的镜像与部署文件。镜像只包含 Python 运行�
 
 多架构，平台列表与 `python:3.15-slim` 官方一致：`linux/amd64`、`linux/arm64/v8`、
 `linux/arm/v7`、`linux/arm/v5`、`linux/386`、`linux/ppc64le`、`linux/riscv64`、
-`linux/s390x`。
+`linux/s390x`。生产默认只构建 `amd64` 与 `arm64/v8` 两个平台；实际部署实例可以
+是 armv8 服务器，直接用对应平台的 manifest，不需要在 arm 上模拟 amd64。
 
 ```powershell
 # 日常：两个生产平台
@@ -43,15 +44,40 @@ docker buildx bake --set github-actions-tracker.platform=linux/amd64 --load
 ## 服务划分
 
 ```text
-init   一次性：首次启动执行 init.d 脚本（建库建表、PAT），成功后退出
-web    serve all   REST 8000（容器内）+ webhook 18080（对外）
-mcp    serve mcp   MCP 8001（按需对外）
+init    一次性：首次启动执行 init.d 脚本（建库建表、PAT），成功后退出
+rest    serve rest     REST JSON 8000（默认只绑 127.0.0.1）
+webhook serve webhook  GitHub 回调 18080（对外，TLS）
+web     serve web      委托确认页 + 采集控制台 8002（默认只绑 127.0.0.1）
+mcp     serve mcp      MCP 8001（默认只绑 127.0.0.1）
 ```
 
-`web` / `mcp` 等 `init` 以 `service_completed_successfully` 结束后才启动。
-`init` 失败（数据库不可达、建表失败、PAT 校验失败）时两个常驻服务不会启动。
+四个常驻服务等 `init` 以 `service_completed_successfully` 结束后才启动；`init` 失败
+（数据库不可达、建表失败、PAT 校验失败）时它们都不会启动。它们共用同一数据库与同一
+镜像，可以只起其中一个，也可以任意组合。采集队列的消费者默认只在 `webhook` 上开启
+（`GHAT_CAPTURE_WORKER_ENABLED`，其余服务默认 0）。
 
-## 形态一：外部 PostgreSQL（web + mcp）
+每个常驻服务各自持有一个连接池（`GHAT_POOL_MAX`，默认 10）。拆分部署时四个池之和
+要低于 PostgreSQL 的 `max_connections`；单进程混合形态只算一份。
+
+## 形态零：单用户、无反向代理
+
+不需要 Caddy、证书、`web` 或委托链接。`rest` / `mcp` 默认只绑 `127.0.0.1`，
+本机直接访问即可；需要从别的机器用时走 SSH 隧道，或显式改绑定地址。
+
+```powershell
+# 只起初始化、REST 与 MCP（外置 PostgreSQL）
+docker compose --env-file docker\stack.env up -d init rest mcp
+
+# 或者原生运行，连 uvicorn 都不需要额外代理
+.\.venv3.15\Scripts\rhosocial-github-actions-tracker.exe serve rest
+```
+
+- **webhook 可选**：不起 `webhook` 就没有公网回调；`find_runs` / `get_run` 等读路径
+  会按需回源 GitHub 补齐，功能不受影响，只是首次查询多一次往返。
+- 不开 `webhook` 时也不要做队列消费者：`GHAT_CAPTURE_WORKER_ENABLED=0`（默认）。
+- `GHAT_DELEGATED_WEB_URL` 留空，MCP 不提供委托工具；静态 bearer 足够单用户使用。
+
+## 形态一：外部 PostgreSQL（四个服务可任意组合）
 
 ```powershell
 # 1. 配置（两个文件都在 docker/ 下，均被 git 忽略）
@@ -65,7 +91,7 @@ docker compose --env-file docker\stack.env up -d
 
 # 3. 确认
 curl https://<你的域名>:18080/readyz   # 就绪：含一次数据库往返
-docker compose logs -f init web mcp
+docker compose logs -f init rest webhook web mcp
 ```
 
 `stack.env` 里以 `GHAT_DB_*` 指向外部数据库；`GHAT_DB_HOST` 不设时 compose
@@ -78,7 +104,7 @@ docker compose -f docker-compose.yml -f docker-compose.bundled.yml `
   --env-file docker\stack.env up -d
 ```
 
-overlay 只新增 `postgres:18`，并强制 `init` / `web` / `mcp` 使用 `postgres:5432`，
+overlay 只新增 `postgres:18`，并强制 `init` 与四个常驻服务都使用 `postgres:5432`，
 `stack.env` 中的外部数据库地址不会误生效。数据在命名卷 `pgdata`；`down` 保留，
 `down -v` 删除。
 
@@ -95,7 +121,7 @@ overlay 只新增 `postgres:18`，并强制 `init` / `web` / `mcp` 使用 `postg
 
 “首次”按数据库状态判定，不看容器文件系统：runner 先执行
 `rhosocial-github-actions-tracker-db is-initialized`，全部 `ghat_*` 表都存在就跳过脚本，否则执行。
-因此容器重建、镜像升级都不会重复初始化。`web` / `mcp` 显式设置
+因此容器重建、镜像升级都不会重复初始化。四个常驻服务都显式设置
 `GHAT_INITDB=skip`，不会与 `init` 抢着建表或轮换同一个凭据。
 
 `20-pat.sh` 从环境读取以下变量（`docker/stack.env`）：
@@ -137,9 +163,9 @@ docker compose run --rm -e GHAT_INITDB=force init
 手工方式（不使用 init.d 时）：
 
 ```powershell
-docker compose exec web rhosocial-github-actions-tracker credential pat ensure `
+docker compose exec rest rhosocial-github-actions-tracker credential pat ensure `
   --name work --token <PAT> --probe-repo owner/repo
-docker compose exec web rhosocial-github-actions-tracker credential pat show `
+docker compose exec rest rhosocial-github-actions-tracker credential pat show `
   --name work --probe-repo owner/repo
 ```
 
@@ -149,24 +175,24 @@ docker compose exec web rhosocial-github-actions-tracker credential pat show `
 GHAT_INITDB=skip
 ```
 
-`init` 不执行任何脚本，`web` / `mcp` 也不建表、不碰 PAT。`GHAT_LEGACY=1` 是等价写法。
+`init` 不执行任何脚本，四个常驻服务也不建表、不碰 PAT。`GHAT_LEGACY=1` 是等价写法。
 
 legacy 模式下自行执行：
 
 ```powershell
-docker compose run --rm web rhosocial-github-actions-tracker-db init
-docker compose exec web rhosocial-github-actions-tracker credential pat add --name work --token <PAT>
+docker compose run --rm rest rhosocial-github-actions-tracker-db init
+docker compose exec rest rhosocial-github-actions-tracker credential pat add --name work --token <PAT>
 ```
 
 ## 清理
 
 ```powershell
-docker compose exec web rhosocial-github-actions-tracker-db is-initialized   # 0=已初始化
-docker compose exec web rhosocial-github-actions-tracker-db stats           # 各表行数
-docker compose exec web rhosocial-github-actions-tracker-db usage           # 库总大小 / 每表体积 / pg_trgm
-docker compose exec web rhosocial-github-actions-tracker-db cleanup --runs-before 90d --logs-before 365d
-docker compose exec web rhosocial-github-actions-tracker-db reset --yes    # 删表重建
-docker compose exec web rhosocial-github-actions-tracker-db drop --yes     # 删整个库
+docker compose exec rest rhosocial-github-actions-tracker-db is-initialized   # 0=已初始化
+docker compose exec rest rhosocial-github-actions-tracker-db stats           # 各表行数
+docker compose exec rest rhosocial-github-actions-tracker-db usage           # 库总大小 / 每表体积 / pg_trgm
+docker compose exec rest rhosocial-github-actions-tracker-db cleanup --runs-before 90d --logs-before 365d
+docker compose exec rest rhosocial-github-actions-tracker-db reset --yes    # 删表重建
+docker compose exec rest rhosocial-github-actions-tracker-db drop --yes     # 删整个库
 docker compose -f docker-compose.yml -f docker-compose.bundled.yml down -v
 ```
 
@@ -202,7 +228,7 @@ docker compose run --rm -e GHAT_INITDB=force init
 
 ## 备注
 
-- **证书不进镜像**：只以 `-v` 只读挂载，续期后替换宿主机文件并重启 `web`。
+- **证书不进镜像**：只以 `-v` 只读挂载，续期后替换宿主机文件并重启 `webhook`。
 - **日志不持久化**：uvicorn 访问日志与应用日志都走 stdout/stderr。
 - **compose 与已在跑的实例并存**：`GHAT_WEBHOOK_PORT_HOST` / `GHAT_MCP_PORT_HOST`
   可改宿主机端口，容器内端口不变。
@@ -211,6 +237,6 @@ docker compose run --rm -e GHAT_INITDB=force init
   Docker 发布的端口由 WSL 侧持有，宿主机不一定拿得到监听。表现为 `127.0.0.1` 通、局域网 IP
   一律超时。绕法是让 Windows 自己持有一个 Docker **没有**发布的端口，用
   `scripts/tcp_relay.py --port 18444 --target 127.0.0.1:18080` 转发；证书只看域名不看端口。
-- **REST 的 8000 不对外发布**：本机探测走 `scripts/rest_check.ps1`（打 18080，同一个 FastAPI 应用）。
+- **REST / Web / MCP 默认只绑 `127.0.0.1`**：对外由反向代理；本机探测也可走 `scripts/rest_check.ps1`。
 - **代理只在运行时**：需要代理的部署通过本地覆盖文件（不提交到仓库）注入 `HTTP(S)_PROXY`；
   代理主机必须能从容器内路由到，并把数据库主机加入 `NO_PROXY`。具体地址只写在不提交的本地配置里。

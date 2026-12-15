@@ -106,19 +106,19 @@ def test_init_scripts_are_mounted_and_not_baked_in() -> None:
 
     assert "./docker/init.d:/docker-entrypoint-init.d:ro" in compose
     assert "GHAT_INITDB: ${GHAT_INITDB:-auto}" in compose
-    # Both long-running roles must stay out of the initialization path.
-    assert compose.count('GHAT_INITDB: "skip"') == 2
+    # Every long-running role must stay out of the initialization path.
+    assert compose.count('GHAT_INITDB: "skip"') == 4
     assert "GHAT_BOOTSTRAP_ONLY" not in compose
     assert "docker/init.d" not in dockerfile
 
 
-def test_compose_splits_web_and_mcp_and_adds_an_init_step() -> None:
+def test_compose_splits_the_four_listeners_and_adds_an_init_step() -> None:
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "\n  web:\n" in compose
-    assert "\n  mcp:\n" in compose
-    assert "\n  init:\n" in compose
-    assert "serve" in compose and "all" in compose
-    assert "serve" in compose and "mcp" in compose
+    for service in ("rest", "webhook", "web", "mcp", "init"):
+        assert f"\n  {service}:\n" in compose
+    for listener in ("rest", "webhook", "web", "mcp"):
+        assert f'"serve", "{listener}"' in compose
+    assert '"serve", "all"' not in compose
     # The bundled overlay is what adds the database service; the base file must
     # not define one. The image is the postgres-exts build: the official
     # postgres:18 also serves the extensions this schema needs (pg_trgm ships in

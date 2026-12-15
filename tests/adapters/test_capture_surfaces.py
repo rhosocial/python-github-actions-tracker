@@ -16,11 +16,20 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from rhosocial.agentplane import ActionContext, Principal
+from rhosocial.agentplane.security.delegated.store.async_ import (
+    AsyncInMemoryDelegatedLinkStore,
+)
 
+from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_admin_check
+from rhosocial.github_actions_tracker.adapters.mcp.scopes import ADMIN_SCOPE
 from rhosocial.github_actions_tracker.adapters.mcp.tools.status import _capture_payload
 from rhosocial.github_actions_tracker.adapters.rest.routes import capture as capture_routes
+from rhosocial.github_actions_tracker.adapters.web.app import create_web_app
 from rhosocial.github_actions_tracker.adapters.web.capture import build_capture_web_app
-from rhosocial.github_actions_tracker.agentplane_app import build_application
+from rhosocial.github_actions_tracker.agentplane_app import (
+    build_application,
+    build_delegated_web_app,
+)
 from rhosocial.github_actions_tracker.views import (
     CaptureJobView,
     CaptureQueuePage,
@@ -204,3 +213,66 @@ def test_web_page_defaults_to_denying_everyone() -> None:
         response = client.get("/capture")
 
     assert response.status_code == 403
+
+
+# -- Web deployment shape: probes and admin authorization ---------------------
+
+
+class _WebContainer(SimpleNamespace):
+    """The web listener's container: a fake queue plus a readiness report."""
+
+    async def readiness(self, surface: str = "web") -> dict:
+        assert surface == "web"
+        return {"ready": True, "checks": {"database": "ok"}}
+
+
+class _Identity:
+    def __init__(self, principal: Principal | None) -> None:
+        self._principal = principal
+
+    async def __call__(self, request: object) -> Principal | None:
+        return self._principal
+
+
+class _ExplodingIdentity:
+    async def __call__(self, request: object) -> Principal | None:
+        raise AssertionError("a probe must not resolve a browser session")
+
+
+def _console_app(principal: Principal | None):
+    return create_web_app(
+        _WebContainer(capture_queue=_Queue(_summary(), _job())),
+        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        identity_resolver=_Identity(principal),
+        authorize=_web_admin_check(),
+    )
+
+
+def test_web_console_admits_the_admin_scope_and_refuses_everyone_else() -> None:
+    with TestClient(
+        _console_app(Principal("alice", frozenset({ADMIN_SCOPE})))
+    ) as client:
+        allowed = client.get("/admin/capture")
+
+    with TestClient(_console_app(Principal("bob", frozenset()))) as client:
+        refused = client.get("/admin/capture")
+
+    assert allowed.status_code == 200
+    assert refused.status_code == 403
+
+
+def test_web_probes_answer_without_a_session() -> None:
+    app = build_delegated_web_app(
+        _WebContainer(),
+        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        identity_resolver=_ExplodingIdentity(),
+    )
+
+    with TestClient(app) as client:
+        live = client.get("/livez")
+        ready = client.get("/readyz")
+
+    assert live.status_code == 200
+    assert live.json()["status"] == "alive"
+    assert ready.status_code == 200
+    assert ready.json()["checks"]["database"] == "ok"

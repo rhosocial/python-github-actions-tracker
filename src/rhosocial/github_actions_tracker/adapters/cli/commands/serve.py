@@ -226,11 +226,24 @@ def _serve_mcp(args: argparse.Namespace, settings: Any) -> None:
     own name and certificate wants the agents' traffic encrypted too, and the
     alternative -- publishing a plain-HTTP admin surface to the internet --
     is worse than one more certificate path in the environment.
+
+    The delegated tools are offered only when ``GHAT_DELEGATED_WEB_URL`` names
+    a browser endpoint: a link nobody can open is worse than no link. Their
+    store binds to the process pool inside the SDK's lifespan, so this listener
+    never opens a second pool.
     """
+    from ....agentplane_app import DELEGATED_PURPOSES
+    from ....controllers.delegated import LateBoundDelegatedLinkStore
     from ...mcp.server import create_mcp_app
 
+    store = None
+    if settings.delegated_web_url:
+        store = LateBoundDelegatedLinkStore(
+            base_url=settings.delegated_web_url,
+            usages=DELEGATED_PURPOSES.values(),
+        )
     _serve(
-        create_mcp_app,
+        lambda: create_mcp_app(delegated_store=store),
         args.host,
         args.port,
         ssl_certfile=settings.mcp_ssl_certfile,
@@ -239,15 +252,17 @@ def _serve_mcp(args: argparse.Namespace, settings: Any) -> None:
 
 
 def _serve_webhook(args: argparse.Namespace, settings: Any) -> None:
-    """Start webhook receiver server (same app as REST, different port).
+    """Start webhook receiver server (same app factory as REST, different routes).
 
     The receiver terminates TLS itself: GitHub delivers only to an https URL
     with a publicly trusted certificate, so the configured full-chain PEM and
     its key are handed to uvicorn here. Without them the listener serves plain
     HTTP and GitHub refuses to register the callback.
 
-    It is the same application as REST, with one difference: ``surface``. This
-    listener's every request is a delivery verified from the in-memory secret
+    It is the same ``create_app`` shell as REST, with two differences:
+    ``surface`` and the route set. This listener registers only the delivery
+    route (plus the shared probes and metrics); it does not answer ``/api/v1``.
+    Its every request is a delivery verified from the in-memory secret
     snapshot, so "the snapshot never loaded" makes *this* listener unable to
     answer -- which is what its readiness probe says, while the REST listener
     on the same container stays ready and reports the same fact.
@@ -346,6 +361,7 @@ def _serve_many(
                                         base_url=_delegated_base(settings, port),
                                     ),
                                     identity_resolver=_web_identity(),
+                                    authorize=_web_admin_check(),
                                 ),
                                 host=host,
                                 port=port,
@@ -356,10 +372,19 @@ def _serve_many(
                     )
                 elif name == "mcp":
                     host, port = _address(name, settings.mcp_host, settings.mcp_port)
+                    mcp_store = None
+                    if settings.delegated_web_url:
+                        mcp_store = build_delegated_store(
+                            database=database,
+                            base_url=settings.delegated_web_url,
+                        )
                     listeners.append(
                         (
                             uvicorn.Config(
-                                create_mcp_app(container=container),
+                                create_mcp_app(
+                                    container=container,
+                                    delegated_store=mcp_store,
+                                ),
                                 host=host,
                                 port=port,
                                 log_level="info",
@@ -411,3 +436,20 @@ def _web_identity() -> Any:
     return WebSessionIdentity(
         AsyncKeycloakResolver(KeycloakConfig(issuer=issuer, audience=audience))
     )
+
+
+def _web_admin_check() -> Any:
+    """Who may open the capture console: a principal with the admin scope.
+
+    The web middleware resolves the session once and leaves it on
+    ``request.state.principal``; this check is synchronous, so it only reads
+    that value. With no session or no scope the console stays refused, exactly
+    as the adapter's default does.
+    """
+    from ...mcp.scopes import ADMIN_SCOPE
+
+    def authorize(request: Any) -> bool:
+        principal = getattr(request.state, "principal", None)
+        return principal is not None and principal.has_scope(ADMIN_SCOPE)
+
+    return authorize

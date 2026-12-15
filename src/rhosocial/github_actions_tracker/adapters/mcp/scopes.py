@@ -18,6 +18,9 @@ CREDENTIAL_SCOPE = "ghat.credentials:write"
 #: Registering/unregistering one's own access to a tracked repository through a
 #: delegated confirmation link.
 REPOSITORY_WRITE_SCOPE = "ghat.repos:write"
+#: Observing the public state of a delegated link (the neutral ``wait`` scope:
+#: a user who may only register repositories must still be able to wait).
+DELEGATED_SCOPE = "ghat.delegated:read"
 #: Granted to a verified GitHub webhook delivery.
 WEBHOOK_SCOPE = "ghat.webhooks:deliver"
 
@@ -36,6 +39,7 @@ SCOPES: list[str] = [
     "ghat.runs:write",
     ADMIN_SCOPE,
     CREDENTIAL_SCOPE,
+    DELEGATED_SCOPE,
     WEBHOOK_SCOPE,
 ]
 

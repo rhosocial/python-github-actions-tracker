@@ -36,6 +36,9 @@ htmlcov/
 # Environment
 .env
 .env.local
+dev.env
+*.env
+!*.env.example
 
 # Plans (local only, not tracked)
 .claude/plan/
@@ -62,3 +65,6 @@ docker-compose.override.yml
 # workflow builds from it before uploading.
 /site/
 /_site/
+
+# Local browser E2E material (session tokens)
+tests/config/

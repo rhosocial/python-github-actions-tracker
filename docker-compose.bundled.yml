@@ -21,6 +21,22 @@ services:
       postgres:
         condition: service_healthy
 
+  rest:
+    environment:
+      GHAT_DB_HOST: postgres
+      GHAT_DB_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  webhook:
+    environment:
+      GHAT_DB_HOST: postgres
+      GHAT_DB_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   web:
     environment:
       GHAT_DB_HOST: postgres

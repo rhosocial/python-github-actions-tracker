@@ -40,7 +40,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 - schema 一次性在启动时检查（`missing_tables`），结果写进 `/readyz` 的 body，但**不参与就绪判定**：建表是 `init` 的事，摘流不会把表建出来。
 - ambient PAT 缺失、台账为空都**不算** not-ready：前者是按仓库绑定的正常模式，后者只是还没收到投递。
 - `/readyz` 的 `auth_cache` 只对 **webhook 面**生效：webhook 的每次投签都从内存快照验，快照从未加载说明它无法回答任何投递，因此 webhook 面 503；快照过期但已加载仍 ready（旧的照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们用静态 key，与快照无关。
-- 各面通过 `Container.readiness(surface=...)` 传入自己是哪一个（`rest` / `webhook` / `mcp`），webhook 端口与 REST 端口跑的是同一个 `create_app`，差别只在 `surface`。
+- 各面通过 `Container.readiness(surface=...)` 传入自己是哪一个（`rest` / `webhook` / `mcp`）；REST 与 webhook 共用同一个 `create_app` 外壳（中间件、探针、metrics），但**路由不相交**：REST 只挂 `/api/v1/*`，webhook 只挂 `/webhooks/github`。
 - `/livez`、`/readyz` 与 `ci_status.service` 都带 `build` 块（`revision` / `short_revision` /
   `number` / `built_at`）。`version` 是源码常量，区分不了两次构建；判断“线上是不是我刚推的
   那次”只能看 `build.revision`。它来自镜像环境变量（构建时由 `images.yml` 传入），

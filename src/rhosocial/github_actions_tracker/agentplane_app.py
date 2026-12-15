@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import Field, SecretStr
 from rhosocial.agentplane import (
     AccessConfig,
@@ -74,11 +75,13 @@ from rhosocial.agentplane.shell.web.base import TEMPLATES_DIR, error_page, rende
 from rhosocial.agentplane.shell.web.pages.async_ import AsyncDelegatedPages
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
+from . import __version__
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
 from .adapters.mcp.scopes import (
     CREDENTIAL_SCOPE,
+    DELEGATED_SCOPE,
     REPOSITORY_WRITE_SCOPE,
     TOOL_SCOPES,
     WEBHOOK_SCOPE,
@@ -99,6 +102,7 @@ from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
+from .build import build_info
 from .controllers.delegated import DatabaseDelegatedLinkStore
 from .views import CAPTURE_STATE_NAMES
 
@@ -2017,6 +2021,7 @@ def build_mcp_server(
     credential_source: Any = None,
     auth: Any = None,
     instructions: str = "",
+    delegated_store: AsyncDelegatedLinkStore | None = None,
 ) -> Any:
     """Mount the slice on a real ``MCPServer``.
 
@@ -2035,7 +2040,7 @@ def build_mcp_server(
     if credential_source is not None:
         kwargs["token_verifier"] = credential_source
     server = MCPServer(**kwargs)
-    build_application(container).mount_mcp(server)
+    build_application(container, delegated_store=delegated_store).mount_mcp(server)
     return server
 
 
@@ -2691,7 +2696,7 @@ def delegated_link_specs(
     store: AsyncDelegatedLinkStore,
     *,
     issue_scope: str = CREDENTIAL_SCOPE,
-    wait_scope: str = CREDENTIAL_SCOPE,
+    wait_scope: str = DELEGATED_SCOPE,
 ) -> tuple[ActionSpec, ...]:
     """The MCP tools of the delegated channel, with this service's scopes.
 
@@ -3021,9 +3026,51 @@ def build_delegated_web_app(
     resolve = identity_resolver or _no_identity
     web = FastAPI(title="GitHub Actions Tracker Web")
 
+    #: Probes are unauthenticated and must not resolve a session: an orchestrator
+    #: holds no cookie, and a liveness check must not depend on a JWKS lookup.
+    probe_paths = frozenset({"/livez", "/readyz", "/health", "/healthz"})
+
+    @web.middleware("http")
+    async def attach_principal(request: Request, call_next):
+        """Resolve the browser's principal once per request.
+
+        The delegated pages and the admin console both need it; resolving it
+        here keeps one credential read and lets a synchronous ``authorize``
+        callback read ``request.state.principal`` instead of re-verifying.
+        """
+        if request.url.path not in probe_paths:
+            request.state.principal = await resolve(request)
+        return await call_next(request)
+
+    @web.get("/livez")
+    async def livez() -> dict:
+        """Liveness: the process is running; no I/O at all."""
+        return {
+            "status": "alive",
+            "version": __version__,
+            "build": build_info().as_dict(),
+        }
+
+    @web.get("/readyz")
+    @web.get("/health")
+    @web.get("/healthz")
+    async def readyz() -> JSONResponse:
+        """Readiness: this web listener can answer -- today, the database."""
+        report = await container.readiness(surface="web")
+        ready = bool(report["ready"])
+        return JSONResponse(
+            status_code=200 if ready else 503,
+            content={
+                "status": "ready" if ready else "not_ready",
+                "version": __version__,
+                "build": build_info().as_dict(),
+                "checks": report["checks"],
+            },
+        )
+
     @web.get(f"{DELEGATED_PREFIX}/{{token}}", include_in_schema=False)
     async def delegated_view(token: str, request: Request) -> Response:
-        identity = await resolve(request)
+        identity = request.state.principal
         cookie = request.cookies.get(pages.csrf.cookie_name)
         page = await pages.view(
             token,
@@ -3037,7 +3084,7 @@ def build_delegated_web_app(
     async def delegated_submit(token: str, request: Request) -> Response:
         cookie = request.cookies.get(pages.csrf.cookie_name)
         form = {key: str(value) for key, value in (await request.form()).items()}
-        ctx = ActionContext(identity=await resolve(request))
+        ctx = ActionContext(identity=request.state.principal)
         # The framework forwards only mapped fields; the forwarder reads the
         # browser's input from here, so it never becomes part of the link.
         ctx.transport["web_form"] = form

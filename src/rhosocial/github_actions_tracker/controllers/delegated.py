@@ -195,4 +195,85 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         )
 
 
-__all__ = ["DatabaseDelegatedLinkStore"]
+class LateBoundDelegatedLinkStore:
+    """A delegated-link store that binds to the MCP process's pool on first use.
+
+    ``serve mcp`` cannot construct the database-backed store at assembly time:
+    the MCP SDK owns the lifespan, and the pool is opened inside it. The tools
+    are mounted before that, so they hold this proxy; :meth:`bind` replaces it
+    with the real store once the container exists. Binding borrows the process
+    pool -- it never opens a second one.
+
+    A call before binding is a wiring bug, not an expected state: it raises
+    instead of silently using an in-memory store that no Web process could see.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str = "",
+        endpoint: str = "/auth/delegated",
+        usages: Iterable[UsageEntry] = (),
+    ) -> None:
+        self._base_url = base_url
+        self._endpoint = endpoint
+        self._usages: dict[str, UsageEntry] = {entry.purpose: entry for entry in usages}
+        self._inner: DatabaseDelegatedLinkStore | None = None
+
+    @property
+    def bound(self) -> bool:
+        """Whether the process database has been attached yet."""
+        return self._inner is not None
+
+    def bind(self, database: Any) -> None:
+        """Attach the live database; idempotent, and never reopens a pool."""
+        if self._inner is not None:
+            return
+        self._inner = DatabaseDelegatedLinkStore(
+            database=database,
+            base_url=self._base_url,
+            endpoint=self._endpoint,
+            usages=self._usages.values(),
+        )
+
+    def _store(self) -> DatabaseDelegatedLinkStore:
+        if self._inner is None:
+            raise RuntimeError(
+                "the delegated store was used before the MCP process bound its database"
+            )
+        return self._inner
+
+    async def register_usage(self, entry: UsageEntry) -> None:
+        self._usages[entry.purpose] = entry
+        if self._inner is not None:
+            await self._inner.register_usage(entry)
+
+    async def get_usage(self, purpose: str) -> UsageEntry | None:
+        return self._usages.get(purpose)
+
+    async def issue(
+        self,
+        *,
+        purpose: str,
+        ttl_seconds: int | None = None,
+        subject: str | None = None,
+        **fields: Any,
+    ) -> DelegatedLink:
+        return await self._store().issue(
+            purpose=purpose,
+            ttl_seconds=ttl_seconds,
+            subject=subject,
+            **fields,
+        )
+
+    async def check(self, token: str, *, subject: str | None = None) -> Delegation | None:
+        return await self._store().check(token, subject=subject)
+
+    async def redeem(self, token: str, *, subject: str | None = None) -> Delegation | None:
+        return await self._store().redeem(token, subject=subject)
+
+    async def state(self, token: str) -> str | None:
+        return await self._store().state(token)
+
+
+__all__ = ["DatabaseDelegatedLinkStore", "LateBoundDelegatedLinkStore"]

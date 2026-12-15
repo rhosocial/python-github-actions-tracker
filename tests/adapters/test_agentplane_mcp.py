@@ -15,8 +15,13 @@ from types import SimpleNamespace
 from agentplane_support import register_tools
 from mcp.server import MCPServer
 from rhosocial.agentplane import ActionContext, Principal
+from rhosocial.agentplane.security.delegated.store.async_ import (
+    AsyncInMemoryDelegatedLinkStore,
+)
 
+from rhosocial.github_actions_tracker.adapters.mcp.scopes import DELEGATED_SCOPE
 from rhosocial.github_actions_tracker.agentplane_app import (
+    DELEGATED_PURPOSES,
     CancelRunInput,
     CiStatusInput,
     ListReposInput,
@@ -394,3 +399,17 @@ def test_real_mcp_server_refuses_an_unknown_key() -> None:
         assert "unauthorized" in str(exc)
     else:  # pragma: no cover - the assertion above is the contract
         raise AssertionError("an anonymous caller reached the action")
+
+
+def test_delegated_tools_exist_only_with_a_store_and_wait_is_neutral() -> None:
+    """No store, no tools; with one, ``wait`` needs the neutral scope."""
+    without = build_application(_container())
+    assert not any(action.spec.id.startswith("delegated.") for action in without.actions)
+
+    store = AsyncInMemoryDelegatedLinkStore(usages=DELEGATED_PURPOSES.values())
+    with_store = build_application(_container(), delegated_store=store)
+    specs = {action.spec.id: action.spec for action in with_store.actions}
+
+    assert {"delegated.request", "delegated.wait", "repo.manage.request"} <= set(specs)
+    assert specs["delegated.wait"].scopes == frozenset({DELEGATED_SCOPE})
+    assert specs["delegated.request"].scopes == frozenset({"ghat.credentials:write"})

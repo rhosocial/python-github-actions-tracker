@@ -1,13 +1,17 @@
-# GitHub Actions Tracker: the service image, split into the two roles it serves.
+# GitHub Actions Tracker: the service image, split into the four roles it serves.
 #
-#   web   REST (8000, internal) + GitHub webhook receiver (18080, published)
-#   mcp   MCP over Streamable HTTP (8001, published)
-#   init  one-shot first-boot runner for ./docker/init.d; web and mcp wait for it
+#   rest     REST JSON API (8000, bearer)
+#   webhook  GitHub webhook receiver (18080, HMAC + TLS)
+#   web      delegated confirmation pages + capture console (8002, session)
+#   mcp      MCP over Streamable HTTP (8001, bearer/OAuth)
+#   init     one-shot first-boot runner; every app waits for it
 #
-# No database, no certificates and no operational init scripts live in the
-# image. Pair this file with an external PostgreSQL, or add
-# docker-compose.bundled.yml to run postgres:18 beside it. TLS material is
-# mounted from ./docker/certs, never baked in.
+# The four roles can run alone or together; they share one PostgreSQL and one
+# image. `serve all` remains the single-process development shape. No database,
+# no certificates and no operational init scripts live in the image: pair this
+# file with an external PostgreSQL, or add docker-compose.bundled.yml to run
+# postgres:18 beside it. TLS material is mounted from ./docker/certs, never
+# baked in.
 #
 # The first boot creates the schema and, when a PAT is configured, registers the
 # credential. The scripts come from ./docker/init.d (read-only mount): the image
@@ -46,6 +50,15 @@ x-app: &app
     GHAT_API_KEY: ${GHAT_API_KEY:-}
     GHAT_PUBLIC_BASE_URL: ${GHAT_PUBLIC_BASE_URL:-}
     GHAT_WEBHOOK_URL: ${GHAT_WEBHOOK_URL:-}
+    # OAuth mode (Keycloak). Empty keeps the static-bearer mode.
+    GHAT_OAUTH_ISSUER: ${GHAT_OAUTH_ISSUER:-}
+    GHAT_OAUTH_AUDIENCE: ${GHAT_OAUTH_AUDIENCE:-}
+    # Where a delegated link points. Empty means the MCP listener does not
+    # offer the delegated tools (a link nobody can open is worse than none).
+    GHAT_DELEGATED_WEB_URL: ${GHAT_DELEGATED_WEB_URL:-}
+    # Exactly one process consumes the capture queue; the webhook is that
+    # process by default. The lease makes a second safe, not useful.
+    GHAT_CAPTURE_WORKER_ENABLED: ${GHAT_CAPTURE_WORKER_ENABLED:-0}
     GHAT_LOG_LEVEL: ${GHAT_LOG_LEVEL:-INFO}
     # Alias of the PAT the whole process uses. The credential is resolved once
     # at startup and handed to every controller, so a rotation needs a restart.
@@ -82,42 +95,62 @@ services:
     volumes:
       - ./docker/init.d:/docker-entrypoint-init.d:ro
 
-  web:
+  # REST: the JSON API, static bearer. No webhook route, no browser pages.
+  rest:
     <<: *app
-    command: ["rhosocial-github-actions-tracker", "serve", "all"]
+    command: ["rhosocial-github-actions-tracker", "serve", "rest"]
+    environment:
+      <<: *app-env
+      GHAT_INITDB: "skip"
+      GHAT_REST_HOST: 0.0.0.0
+      GHAT_REST_PORT: "8000"
+    ports:
+      - "127.0.0.1:${GHAT_REST_PORT_HOST:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import urllib.request
+          urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=5)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  # GitHub's callback. TLS terminates here because GitHub refuses an http
+  # callback; the HMAC covers the raw body, so the proxy (if any) must not
+  # re-encode it. This is the one process that consumes the capture queue by
+  # default.
+  webhook:
+    <<: *app
+    command: ["rhosocial-github-actions-tracker", "serve", "webhook"]
     environment:
       <<: *app-env
       # init already ran the scripts; doing it again would race the schema on
       # a first boot and rotate the same credential from two containers.
       GHAT_INITDB: "skip"
-      GHAT_REST_HOST: 0.0.0.0
-      GHAT_REST_PORT: "8000"
       GHAT_WEBHOOK_HOST: 0.0.0.0
       GHAT_WEBHOOK_PORT: "18080"
-      # The webhook only enqueues; this process consumes the queue. One
-      # consumer per deployment is enough -- the lease makes a second safe,
-      # not useful. Set it to 0 to leave consumption to another service.
       GHAT_CAPTURE_WORKER_ENABLED: ${GHAT_CAPTURE_WORKER_ENABLED:-1}
-      # The HMAC secret of the GitHub webhooks. It belongs in docker/stack.env,
-      # which is git-ignored, so it never reaches the image or the repository.
-      # TLS material mounted from the host; nothing here enters the image.
-      # Set either variable to an empty string to serve plain HTTP (for a
-      # deployment that terminates TLS in a reverse proxy).
+      # The HMAC secret belongs in docker/stack.env; TLS material is mounted
+      # from the host. Set either path empty to serve plain HTTP (a deployment
+      # that terminates TLS in a reverse proxy).
       GHAT_WEBHOOK_SSL_CERTFILE: ${GHAT_WEBHOOK_SSL_CERTFILE-/certs/fullchain.pem}
       GHAT_WEBHOOK_SSL_KEYFILE: ${GHAT_WEBHOOK_SSL_KEYFILE-/certs/privkey.pem}
     ports:
       # The fixed port. GitHub reaches the webhook receiver here over https.
-      # Overridable for local testing beside a running instance.
       - "${GHAT_WEBHOOK_PORT_HOST:-18080}:18080"
     volumes:
       - ./docker/certs:/certs:ro
     healthcheck:
       # "Up" only says the process exists. /readyz is the readiness probe: it
       # asks the database for one round trip, which is the part that actually
-      # breaks -- a stale database address leaves the container running and
-      # every request answering 500. /livez (no I/O) is what a restart policy
-      # should watch; probing it here would restart a healthy process whose
-      # database is merely unreachable.
+      # breaks. /livez (no I/O) is what a restart policy should watch.
       test:
         - CMD
         - python
@@ -140,6 +173,35 @@ services:
       init:
         condition: service_completed_successfully
 
+  # Browser pages: the delegated confirmation form and the capture console.
+  # Its credential is the Keycloak session cookie, not the REST bearer; the
+  # console additionally requires the ghat.admin:admin scope.
+  web:
+    <<: *app
+    command: ["rhosocial-github-actions-tracker", "serve", "web"]
+    environment:
+      <<: *app-env
+      GHAT_INITDB: "skip"
+      GHAT_WEB_HOST: 0.0.0.0
+      GHAT_WEB_PORT: "8002"
+    ports:
+      - "127.0.0.1:${GHAT_WEB_PORT_HOST:-8002}:8002"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import urllib.request
+          urllib.request.urlopen("http://127.0.0.1:8002/readyz", timeout=5)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
   mcp:
     <<: *app
     command: ["rhosocial-github-actions-tracker", "serve", "mcp"]
@@ -148,12 +210,13 @@ services:
       GHAT_INITDB: "skip"
       GHAT_MCP_HOST: 0.0.0.0
       GHAT_MCP_PORT: "8001"
+      GHAT_RESOURCE_URL: ${GHAT_RESOURCE_URL:-}
     ports:
-      - "${GHAT_MCP_PORT_HOST:-8001}:8001"
+      - "127.0.0.1:${GHAT_MCP_PORT_HOST:-8001}:8001"
     healthcheck:
-      # Same reason as web: the process being alive is not the same as the
-      # service being able to answer. /readyz reads the database; the MCP
-      # listener answers it before the SDK sees the request.
+      # Same reason as the other listeners: the process being alive is not the
+      # same as the service being able to answer. The MCP listener answers
+      # /readyz before the SDK sees the request.
       test:
         - CMD
         - python
