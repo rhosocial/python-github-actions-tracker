@@ -206,6 +206,10 @@ msgstr "确认"
 msgid "Confirm:"
 msgstr "确认："
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:5
+msgid "Confirm: %(purpose)s"
+msgstr "确认：%(purpose)s"
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:9
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:10
 msgid "This one-time link expires at"

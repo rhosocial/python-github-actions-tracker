@@ -366,7 +366,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .table-count { font-size: 0.82rem; margin: 0 0 0.5rem; }
-.table { width: 100%; border-collapse: collapse; background: var(--surface); }
+.table { width: 100%; min-width: 34rem; border-collapse: collapse; background: var(--surface); }
 .table th, .table td { padding: 0.55rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { background: var(--surface-2); color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
 .table tbody tr:last-child td { border-bottom: 0; }
@@ -412,6 +412,11 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 
 @media (max-width: 640px) {
   .container { padding: 1.25rem 0.9rem 2rem; }
+  .topbar__inner { row-gap: 0.5rem; }
+  .brand { order: 1; }
+  .account { order: 2; margin-left: auto; }
+  .nav { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .nav__link { flex: none; }
   .facts div { grid-template-columns: 1fr; gap: 0.1rem; }
   .menu__label { display: none; }
   .menu__trigger { padding-right: 0.4rem; }
@@ -480,7 +485,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 
 .grow { flex: 1; }
 
-.table--compact { font-size: 0.82rem; }
+.table--compact { font-size: 0.82rem; min-width: 56rem; }
 .table--compact th, .table--compact td { padding: 0.45rem 0.55rem; }
 .table--sticky-actions .actions {
   position: sticky;
@@ -512,3 +517,21 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .footer__lang { display: flex; gap: 0.75rem; }
 .footer__lang a { color: var(--muted); }
 .footer__lang a:hover { color: var(--text); }
+
+
+@media (max-width: 640px) {
+  .table--responsive { min-width: 0; }
+  .table--responsive thead { display: none; }
+  .table--responsive,
+  .table--responsive tbody,
+  .table--responsive tr,
+  .table--responsive td { display: block; width: 100%; }
+  .table--responsive tr { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); }
+  .table--responsive tr:last-child { border-bottom: 0; }
+  .table--responsive td { display: flex; gap: 0.75rem; padding: 0.2rem 0; border: 0; overflow-wrap: anywhere; }
+  .table--responsive td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    min-width: 5.5rem;
+  }
+}
