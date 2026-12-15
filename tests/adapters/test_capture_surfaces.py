@@ -351,3 +351,32 @@ def test_web_page_accepts_language_and_switches_it() -> None:
     assert switched.status_code == 303
     assert switched.headers["location"] == "/capture"
     assert unsafe.headers["location"] == "/"
+
+class _DisabledDirectory:
+    async def resolve(self, issuer: str, subject: str):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(is_disabled=True)
+
+
+def test_a_disabled_local_user_is_refused_even_with_a_valid_session() -> None:
+    container = _WebContainer(
+        capture_queue=_Queue(_summary(), _job()),
+        directory=_DisabledDirectory(),
+    )
+    app = create_web_app(
+        container,
+        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        identity_resolver=_Identity(
+            Principal(
+                "alice",
+                frozenset({ADMIN_SCOPE}),
+                claims={"iss": "https://issuer.example", "sub": "alice"},
+            )
+        ),
+        authorize=_web_admin_check(),
+    )
+    with TestClient(app) as client:
+        response = client.get("/admin/capture")
+
+    assert response.status_code == 403

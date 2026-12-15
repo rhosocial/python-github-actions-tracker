@@ -3083,7 +3083,18 @@ def build_delegated_web_app(
         callback read ``request.state.principal`` instead of re-verifying.
         """
         if request.url.path not in probe_paths:
-            request.state.principal = await resolve(request)
+            principal = await resolve(request)
+            if principal is not None:
+                key = identity_key(principal)
+                directory = getattr(container, "directory", None)
+                if key is not None and directory is not None:
+                    try:
+                        user = await directory.resolve(key.issuer, key.subject)
+                        if user.is_disabled:
+                            principal = None
+                    except Exception:  # noqa: BLE001 - fail closed on a status lookup
+                        principal = None
+            request.state.principal = principal
             if (
                 login_url
                 and request.state.principal is None
