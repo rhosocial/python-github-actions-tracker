@@ -39,6 +39,7 @@ from rhosocial.agentplane.security.csrf.base import (
 
 from ...controllers.capture import CaptureQueueData
 from ...views import CAPTURE_STATE_NAMES
+from .errors import resolve_error
 from .i18n import (
     DEFAULT_LOCALE,
     LOCALE_COOKIE,
@@ -145,17 +146,19 @@ def build_capture_web_app(
 
     def _error(
         request: Request,
-        title: str,
-        message: str,
-        status: int,
+        code: str,
         *,
         back_url: str | None = None,
+        **params: Any,
     ) -> Response:
         locale = getattr(request.state, "locale", DEFAULT_LOCALE)
+        gettext = translations(locale).gettext
+        status, title, message, values = resolve_error(code, gettext, params)
         return HTMLResponse(
             _environment(locale).get_template("web_error.html").render(
                 title=title,
                 message=message,
+                error_code=code,
                 status=status,
                 back_url=back_url,
                 back_label="Back to capture queue",
@@ -166,13 +169,13 @@ def build_capture_web_app(
         )
 
     def _refused(request: Request) -> Response:
-        return _error(request, "Forbidden", "The capture queue is admin-only.", 403)
+        return _error(request, "capture.forbidden")
 
     @app.get("/locale/{lang}")
     async def switch_locale(request: Request, lang: str, next: str = "/") -> Response:
         locale = normalize_locale(lang)
         if locale is None:
-            return _error(request, "Unsupported language", "unsupported language", 400)
+            return _error(request, "language.unsupported")
         target = next if next.startswith("/") and not next.startswith("//") else "/"
         response = RedirectResponse(target, status_code=303)
         response.set_cookie(
@@ -193,7 +196,7 @@ def build_capture_web_app(
             return _refused(request)
         queue = _queue_of(container)
         if queue is None:
-            return _error(request, "Unavailable", "The capture queue is not configured.", 503)
+            return _error(request, "capture.not_configured")
         selected = state if state in CAPTURE_STATE_NAMES else None
         summary = await queue.summary()
         page = await queue.page(state=selected, limit=50)
@@ -220,7 +223,7 @@ def build_capture_web_app(
             return _refused(request)
         queue = _queue_of(container)
         if queue is None:
-            return _error(request, "Unavailable", "The capture queue is not configured.", 503)
+            return _error(request, "capture.not_configured")
         form = {key: str(value) for key, value in (await request.form()).items()}
         if not check(
             csrf_config,
@@ -229,14 +232,14 @@ def build_capture_web_app(
             header=request.headers.get(csrf_config.header_name),
             form=form,
         ):
-            return _error(request, "Request rejected", "CSRF check failed: reload the page.", 403)
+            return _error(request, "capture.csrf_invalid")
         changed = await queue.requeue(job_id) if action == "requeue" else await queue.drop(job_id)
         if not changed:
             return _error(
                 request,
-                "Not found",
-                f"Capture job {job_id} is not in a state to {action}.",
-                404,
+                "capture.not_actionable",
+                job_id=job_id,
+                action=action,
                 back_url=f"{prefix}/capture",
             )
         return RedirectResponse(f"{prefix}/capture", status_code=303)

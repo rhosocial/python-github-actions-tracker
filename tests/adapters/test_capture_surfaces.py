@@ -208,6 +208,7 @@ def test_web_page_refuses_a_post_without_the_csrf_token() -> None:
         response = client.post("/capture/7/drop", data={"csrf_token": "forged"})
 
     assert response.status_code == 403
+    assert "capture.csrf_invalid" in response.text
     assert queue.calls == []
 
 
@@ -218,6 +219,7 @@ def test_web_page_defaults_to_denying_everyone() -> None:
         response = client.get("/capture")
 
     assert response.status_code == 403
+    assert "capture.forbidden" in response.text
 
 
 # -- Web deployment shape: probes and admin authorization ---------------------

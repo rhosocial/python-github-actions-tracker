@@ -207,6 +207,7 @@ msgid "Confirm:"
 msgstr "确认："
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:5
+#, python-format
 msgid "Confirm: %(purpose)s"
 msgstr "确认：%(purpose)s"
 
@@ -309,4 +310,15 @@ msgstr "允许"
 
 msgid "deny"
 msgstr "拒绝"
+
+#, python-format
+msgid "Capture job %(job_id)s is not in a state to %(action)s."
+msgstr "捕获任务 %(job_id)s 当前状态无法 %(action)s。"
+
+#, python-format
+msgid "An internal error occurred. Reference: %(request_id)s."
+msgstr "发生内部错误。参考编号：%(request_id)s。"
+
+msgid "Unsupported language."
+msgstr "不支持的语言。"
 

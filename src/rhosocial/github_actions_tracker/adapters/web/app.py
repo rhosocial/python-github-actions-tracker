@@ -17,7 +17,9 @@ The visual shell follows the shared interaction contract
 keeps a local copy of the templates and stylesheet; there is no account menu
 here because the web surface has no local login -- the Keycloak cookie is the
 identity. The pages share the ``RHOSOCIAL_LOCALE`` cookie with the user app and
-load their ``.po`` catalogs from ``adapters/web/locales``.
+load their ``.po`` catalogs from ``adapters/web/locales``. Browser errors carry a
+stable code and params (``adapters/web/errors.py``); the template translates the
+code and the exception text stays in the log.
 """
 
 from __future__ import annotations

@@ -2953,6 +2953,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
                 "delegated_invalid.html",
                 status=410,
                 message="This link is invalid, expired or already used.",
+                error_code="delegated.invalid",
                 locale=locale,
                 next_path=next_path,
             )
