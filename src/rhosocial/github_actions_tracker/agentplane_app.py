@@ -99,6 +99,7 @@ from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
+from .controllers.delegated import DatabaseDelegatedLinkStore
 from .views import CAPTURE_STATE_NAMES
 
 TOOL_NAME = "ci_status"
@@ -2555,11 +2556,26 @@ WEB_TEMPLATES_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "temp
 
 def build_delegated_store(
     *,
+    database: Any = None,
     base_url: str = "",
     endpoint: str = DELEGATED_PREFIX,
-) -> AsyncInMemoryDelegatedLinkStore:
-    """The process-local link store, with this service's purposes registered."""
-    return AsyncInMemoryDelegatedLinkStore(
+) -> AsyncDelegatedLinkStore:
+    """The delegated-link store, with this service's purposes registered.
+
+    With a ``database`` the store is persisted in the tracker's own table: the
+    MCP process issues a link and the Web process redeems it, and only shared
+    storage lets the second see the first. Without one the store is
+    process-local -- for tests that have no database to bind, never for a
+    deployment.
+    """
+    if database is None:
+        return AsyncInMemoryDelegatedLinkStore(
+            base_url=base_url,
+            endpoint=endpoint,
+            usages=DELEGATED_PURPOSES.values(),
+        )
+    return DatabaseDelegatedLinkStore(
+        database=database,
         base_url=base_url,
         endpoint=endpoint,
         usages=DELEGATED_PURPOSES.values(),

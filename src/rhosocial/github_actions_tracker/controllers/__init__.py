@@ -30,6 +30,7 @@ from .capture_worker import (
     CaptureWorker,
     LogCaptureExecutor,
 )
+from .delegated import DatabaseDelegatedLinkStore
 from .directory import UserDirectoryController
 from .dispatch import DispatchController
 from .logs import RunLogCapture
@@ -48,6 +49,7 @@ __all__ = [
     "CaptureQueueData",
     "CaptureWorker",
     "ClaimedCaptureJob",
+    "DatabaseDelegatedLinkStore",
     "DispatchController",
     "LogCaptureExecutor",
     "QueryController",

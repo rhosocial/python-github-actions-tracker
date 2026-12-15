@@ -29,6 +29,7 @@ imports while still letting ``typing.get_type_hints`` resolve the annotations.
 from .attempt import AsyncRunAttempt, RunAttempt
 from .binding import AsyncRepositoryBinding, RepositoryBinding
 from .capture_job import AsyncCaptureJob, CaptureJob
+from .delegated_link import AsyncDelegatedLinkRecord, DelegatedLinkRecord
 from .job import AsyncJob, Job
 from .log import AsyncJobLog, AsyncStepLog, JobLog, StepLog
 from .pat_credential import AsyncPatCredential, PatCredential
@@ -68,6 +69,7 @@ _MODEL_CLASSES: tuple[type, ...] = (
     UserRepository,
     WebhookDelivery,
     CaptureJob,
+    DelegatedLinkRecord,
     AsyncPatCredential,
     AsyncRepositoryBinding,
     AsyncRepository,
@@ -140,6 +142,7 @@ __all__ = [
     "GhatUserTombstone",
     "UserRepository",
     "CaptureJob",
+    "DelegatedLinkRecord",
     # async twins
     "AsyncPatCredential",
     "AsyncRepositoryBinding",
@@ -156,6 +159,7 @@ __all__ = [
     "AsyncGhatUserTombstone",
     "AsyncUserRepository",
     "AsyncCaptureJob",
+    "AsyncDelegatedLinkRecord",
     "identity_fingerprint",
     # constants
     "EVENT_WORKFLOW_JOB",

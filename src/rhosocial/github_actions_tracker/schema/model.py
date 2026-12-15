@@ -230,6 +230,7 @@ class Schema:
             # No foreign keys: it can be dropped at any point.
             "ghat_webhook_delivery",
             "ghat_capture_jobs",
+            "ghat_delegated_links",
             "ghat_job_logs",
             "ghat_step_logs",
             "ghat_steps",
@@ -784,6 +785,45 @@ CORE_SCHEMA = Schema(
                     unique=True,
                     nulls_not_distinct=True,
                 ),
+            ),
+        ),
+        Table(
+            # One row per one-time delegated link. The MCP process issues a
+            # link and the Web process redeems it, so the record cannot live in
+            # either process's memory: this table is the shared ground.
+            #
+            # The token is an unguessable uuid4 hex, not a signed token -- the
+            # holder of the row verifies by lookup. Redemption is one
+            # conditional UPDATE (``state = 'redeemed' WHERE state = 'pending'``),
+            # which is atomic on its own: exactly one of several racing
+            # processes wins, without a transaction or a lock held by the app.
+            #
+            # payload is the link's private fields (a repository name, for
+            # example) as opaque JSON: the web page reads them, the MCP channel
+            # never echoes them. No credential is ever stored here -- the link
+            # authorises an action, it does not carry a secret.
+            name="ghat_delegated_links",
+            columns=(
+                _SERIAL,
+                # The uuid the URL carries. Unique, never reused.
+                Column("token", ColumnType.VARCHAR, length=64, nullable=False),
+                # The registered use this link was issued for.
+                Column("purpose", ColumnType.VARCHAR, length=64, nullable=False),
+                # The subject the link is bound to, when the usage binds one.
+                Column("subject", ColumnType.VARCHAR, length=255),
+                # Opaque JSON fields carried from issue to redemption.
+                Column("payload", ColumnType.JSONB, nullable=False),
+                # pending | redeemed (expiry is derived from expires_at).
+                Column("state", ColumnType.VARCHAR, length=16, nullable=False, default="pending"),
+                Column("expires_at", ColumnType.TIMESTAMPTZ, nullable=False),
+                _TIMESTAMP_CREATED,
+                Column("redeemed_at", ColumnType.TIMESTAMPTZ),
+            ),
+            indexes=(
+                # Lookup by the token in the URL; also the single-use guard.
+                Index("uq_delegated_links_token", ("token",), unique=True),
+                # Cleanup of dead links.
+                Index("idx_delegated_links_expires", ("expires_at",)),
             ),
         ),
     ),

@@ -1,0 +1,198 @@
+# src/rhosocial/github_actions_tracker/controllers/delegated.py
+"""The database-backed delegated-link store, written entirely with the ORM.
+
+The framework defines the contract (:class:`AsyncDelegatedLinkStore`) and a
+process-local implementation for tests. A real deployment splits the two ends
+of a link across processes -- the MCP server issues it, the Web app redeems it
+-- so the tracker implements the contract over ``ghat_delegated_links``.
+
+Two properties are worth naming:
+
+* **Single use is the database's decision.** Redemption is one conditional
+  bulk update (``update_all`` on a query narrowed to the pending, unexpired,
+  subject-matching row); it reports the affected rows, so racing redeemers
+  cannot both win. No application lock and no unit of work is involved.
+* **Usages stay in memory.** A usage entry (TTL, target action, parameter
+  mapping, subject binding) is code, registered at assembly time by every
+  process alike. Only the link *records* need to be shared.
+
+The private ``payload`` never crosses the MCP channel: it is written when the
+link is issued and read by the Web page that redeems it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from rhosocial.agentplane.security.delegated.base import (
+    DelegatedLink,
+    Delegation,
+    UsageEntry,
+)
+
+from ..models.delegated_link import (
+    STATE_EXPIRED,
+    STATE_PENDING,
+    STATE_REDEEMED,
+    AsyncDelegatedLinkRecord,
+)
+from .mixins import DatabaseConnectionMixin
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
+    """Delegated links persisted in the tracker's own database.
+
+    One instance per process is expected; the rows are what the processes
+    share, not the instances.
+    """
+
+    def __init__(
+        self,
+        *,
+        database=None,
+        base_url: str = "",
+        endpoint: str = "/auth/delegated",
+        usages: Iterable[UsageEntry] = (),
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(database=database, **kwargs)
+        self._usages: dict[str, UsageEntry] = {entry.purpose: entry for entry in usages}
+        self._base_url = base_url.rstrip("/")
+        self._endpoint = endpoint.rstrip("/")
+
+    # -- usage registry (code-owned, identical in every process) --------------
+
+    async def register_usage(self, entry: UsageEntry) -> None:
+        """Register a purpose; the last registration of a name wins."""
+        self._usages[entry.purpose] = entry
+
+    async def get_usage(self, purpose: str) -> UsageEntry | None:
+        """The registered usage for ``purpose``, if any."""
+        return self._usages.get(purpose)
+
+    # -- links ----------------------------------------------------------------
+
+    async def issue(
+        self,
+        *,
+        purpose: str,
+        ttl_seconds: int | None = None,
+        subject: str | None = None,
+        **fields: Any,
+    ) -> DelegatedLink:
+        """Persist a new link and return its public projection.
+
+        ``fields`` must be JSON-serializable: they are stored as the link's
+        opaque payload and handed back on redemption.
+        """
+        entry = self._usages.get(purpose)
+        if entry is None:
+            raise ValueError(f"unregistered purpose: {purpose}")
+        ttl = ttl_seconds if ttl_seconds is not None else entry.ttl_seconds
+        token = uuid.uuid4().hex
+        expires = _now() + timedelta(seconds=ttl)
+        async with self.connection():
+            record = AsyncDelegatedLinkRecord(
+                token=token,
+                purpose=purpose,
+                subject=subject,
+                payload=dict(fields),
+                state=STATE_PENDING,
+                expires_at=expires,
+            )
+            await record.save()
+        return DelegatedLink(
+            uuid=token,
+            url=f"{self._base_url}{self._endpoint}/{token}",
+            expires_at=expires,
+        )
+
+    async def check(self, token: str, *, subject: str | None = None) -> Delegation | None:
+        """The pending, unexpired link, if it may be shown to ``subject``."""
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+        return self._delegation(record, subject)
+
+    async def redeem(self, token: str, *, subject: str | None = None) -> Delegation | None:
+        """Consume the link exactly once and return it.
+
+        The row is read first to learn its purpose and to apply the subject
+        binding, then the update repeats every condition -- pending, unexpired,
+        and the subject when the usage binds one -- so a link cannot be
+        redeemed twice, or by the wrong person between the two statements.
+        Losing the race answers ``None``, same as an expired or unknown link.
+        """
+        now = _now()
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+            delegation = self._delegation(record, subject, now=now)
+            if delegation is None:
+                return None
+            query = AsyncDelegatedLinkRecord.query().where(
+                (AsyncDelegatedLinkRecord.c.token == token)
+                & (AsyncDelegatedLinkRecord.c.state == STATE_PENDING)
+                & (AsyncDelegatedLinkRecord.c.expires_at > now)
+            )
+            if delegation.usage is not None and delegation.usage.subject_binding:
+                query = query.where(AsyncDelegatedLinkRecord.c.subject == subject)
+            affected = await query.update_all({"state": STATE_REDEEMED, "redeemed_at": now})
+        return delegation if affected == 1 else None
+
+    async def state(self, token: str) -> str | None:
+        """``pending`` / ``redeemed`` / ``expired``, or ``None`` when unknown."""
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+        if record is None:
+            return None
+        if record.is_expired(_now()):
+            return STATE_EXPIRED
+        return str(record.state)
+
+    # -- mapping --------------------------------------------------------------
+
+    def _delegation(
+        self,
+        record: AsyncDelegatedLinkRecord | None,
+        subject: str | None,
+        *,
+        now: datetime | None = None,
+    ) -> Delegation | None:
+        """Map a row to a :class:`Delegation`, applying the subject binding.
+
+        A pending row past its expiry maps to ``None`` even though the state
+        column still says ``pending``: expiry is derived, not stored.
+        """
+        if record is None:
+            return None
+        if record.is_expired(now or _now()):
+            return None
+        entry = self._usages.get(str(record.purpose))
+        if entry is None:
+            return None
+        if entry.subject_binding and (subject is None or subject != record.subject):
+            return None
+        payload = record.payload
+        return Delegation(
+            uuid=str(record.token),
+            purpose=str(record.purpose),
+            fields=dict(payload) if isinstance(payload, dict) else {},
+            subject=record.subject,
+            usage=entry,
+            expires_at=record.expires_at,
+        )
+
+
+__all__ = ["DatabaseDelegatedLinkStore"]

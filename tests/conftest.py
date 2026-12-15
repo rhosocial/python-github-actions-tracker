@@ -35,6 +35,7 @@ from rhosocial.github_actions_tracker.core.exceptions import GithubAPIError
 from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import (
     AsyncCaptureJob,
+    AsyncDelegatedLinkRecord,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncJob,
@@ -73,6 +74,7 @@ ASYNC_MODELS: tuple[type, ...] = (
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncCaptureJob,
+    AsyncDelegatedLinkRecord,
 )
 
 
