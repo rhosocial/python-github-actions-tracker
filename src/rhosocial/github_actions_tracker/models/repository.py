@@ -7,11 +7,10 @@ workflow list, and -- through :mod:`models.binding` -- records which credential
 answers for it. A repository with no binding is an anonymous subscription of a
 publicly readable repository.
 
-``user_id`` is the optional owner (a ``ghat_users`` row). It is nullable on
-purpose: a row without an owner is the legacy operator's -- created before the
-user directory existed, or by the static operator key -- and only the operator
-path lists it. A user-scoped listing (:meth:`Repository.for_user`) returns that
-user's rows and nothing else.
+The row is global: it has no owner column, because several people can use one
+repository. Per-user access lives in ``ghat_user_repositories``
+(:mod:`models.user_repository`); deleting a repository here deletes that
+access relation with it, but unregistering one user never deletes the row.
 
 The credential itself lives in a provider (``credentials/pat`` today). This
 module never imports a provider's models: it reads the binding's opaque
@@ -46,7 +45,6 @@ from rhosocial.activerecord.base import IdentityAttribute, UseColumnAttributes
 from rhosocial.activerecord.base.field_proxy import FieldProxy
 from rhosocial.activerecord.field.timestamp import DefaultTimestampMixin, UtcTimestampMixin
 from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
-from rhosocial.activerecord.query import ActiveQuery, AsyncActiveQuery
 from rhosocial.activerecord.relation.async_descriptors import AsyncHasMany, AsyncHasOne
 from rhosocial.activerecord.relation.descriptors import HasMany, HasOne
 
@@ -104,10 +102,6 @@ class Repository(
     id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
         None
     )
-    #: The owning user, or ``None`` for a legacy operator-owned subscription.
-    #: NULL is not anonymous: an unowned row is the operator's, listed by the
-    #: unscoped path and never by another user's scoped one.
-    user_id: int | None = None
     github_repo_id: int = 0
     full_name: str = ""
     owner: str = ""
@@ -143,16 +137,6 @@ class Repository(
         """Return the subscription for a GitHub repository id, or ``None``."""
         return cls.find_one(cls.c.github_repo_id == github_repo_id)
 
-    @classmethod
-    def for_user(cls, user_id: int) -> ActiveQuery:
-        """Query builder over the subscriptions owned by one user.
-
-        Unowned rows are the operator's and deliberately absent: a user's
-        listing must not claim a legacy subscription just because nobody owns
-        it. The operator path keeps :meth:`query` (no owner predicate).
-        """
-        return cls.query().where(cls.c.user_id == user_id)
-
     # ---- behavior -------------------------------------------------------------
 
     def unsubscribe(self) -> None:
@@ -163,9 +147,15 @@ class Repository(
         plain foreign keys, so the dependent rows go first.
         """
         self._purge_repository_data()
-        # The binding goes with the subscription: leaving it behind would keep
-        # the credential "in use" forever.
         if self.id is not None:
+            # Access rows go with the repository: they are a relation to it and
+            # have no meaning once it is gone. (The reverse is not true --
+            # unregistering a user keeps the repository.)
+            from .user_repository import UserRepository
+
+            UserRepository.query().where(UserRepository.c.repository_id == self.id).delete_all()
+            # The binding goes with the subscription: leaving it behind would
+            # keep the credential "in use" forever.
             from .binding import RepositoryBinding
 
             RepositoryBinding.unbind(self.id)
@@ -354,9 +344,6 @@ class AsyncRepository(
     id: Annotated[int | None, UseColumnAttributes(IdentityAttribute(generation="BY DEFAULT"))] = (
         None
     )
-    #: The owning user, or ``None`` for a legacy operator-owned subscription;
-    #: see :attr:`Repository.user_id`.
-    user_id: int | None = None
     github_repo_id: int = 0
     full_name: str = ""
     owner: str = ""
@@ -392,14 +379,6 @@ class AsyncRepository(
         """Return the subscription for a GitHub repository id, or ``None``."""
         return await cls.find_one(cls.c.github_repo_id == github_repo_id)
 
-    @classmethod
-    def for_user(cls, user_id: int) -> AsyncActiveQuery:
-        """Query builder over the subscriptions owned by one user.
-
-        See :meth:`Repository.for_user`: unowned rows belong to the operator.
-        """
-        return cls.query().where(cls.c.user_id == user_id)
-
     # ---- behavior -------------------------------------------------------------
 
     async def unsubscribe(self) -> None:
@@ -409,12 +388,20 @@ class AsyncRepository(
         the webhooks first, so the model needs no client.
         """
         from .binding import AsyncRepositoryBinding
+        from .user_repository import AsyncUserRepository
 
         await self._purge_repository_data()
         # The binding goes with the subscription: leaving it behind would keep
         # the credential "in use" forever, and the next delete would be refused
         # for a repository nobody is tracking any more.
         if self.id is not None:
+            # Access rows go with the repository; unregistering a user is the
+            # other direction and keeps it.
+            await (
+                AsyncUserRepository.query()
+                .where(AsyncUserRepository.c.repository_id == self.id)
+                .delete_all()
+            )
             await AsyncRepositoryBinding.unbind(self.id)
         await self.delete()
         logger.info("Unsubscribed from '%s'", self.full_name)

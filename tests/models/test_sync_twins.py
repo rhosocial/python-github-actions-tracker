@@ -32,6 +32,7 @@ from rhosocial.github_actions_tracker.models import (
     RunAttempt,
     Step,
     StepLog,
+    UserRepository,
     Workflow,
     WorkflowRun,
 )
@@ -47,6 +48,7 @@ SYNC_MODELS = (
     StepLog,
     JobLog,
     GhatUser,
+    UserRepository,
 )
 
 

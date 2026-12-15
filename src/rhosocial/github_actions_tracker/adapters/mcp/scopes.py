@@ -15,6 +15,9 @@ from __future__ import annotations
 ADMIN_SCOPE = "ghat.admin:admin"
 #: Rotating one's own stored PAT through a delegated confirmation link.
 CREDENTIAL_SCOPE = "ghat.credentials:write"
+#: Registering/unregistering one's own access to a tracked repository through a
+#: delegated confirmation link.
+REPOSITORY_WRITE_SCOPE = "ghat.repos:write"
 #: Granted to a verified GitHub webhook delivery.
 WEBHOOK_SCOPE = "ghat.webhooks:deliver"
 
@@ -23,6 +26,8 @@ SCOPES: list[str] = [
     # Reading the service's own status and the tracked repositories.
     "ghat.status:read",
     "ghat.repos:read",
+    # Managing one's own access to a repository (through a delegated link).
+    REPOSITORY_WRITE_SCOPE,
     # Reading runs, jobs and logs.
     "ghat.runs:read",
     "ghat.jobs:read",

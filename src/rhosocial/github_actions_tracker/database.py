@@ -37,6 +37,7 @@ from .core.exceptions import DatabaseUnavailableError, ValidationError
 from .credentials import PROVIDER_MODELS
 from .models import (
     AsyncGhatUser,
+    AsyncGhatUserTombstone,
     AsyncJob,
     AsyncJobLog,
     AsyncRepository,
@@ -44,6 +45,7 @@ from .models import (
     AsyncRepoWebhookSecret,
     AsyncStep,
     AsyncStepLog,
+    AsyncUserRepository,
     AsyncWorkflow,
     AsyncWorkflowRun,
 )
@@ -80,9 +82,11 @@ class TrackerConnectionConfig(PostgresConnectionConfig):
 MODELS: tuple[type, ...] = (
     *PROVIDER_MODELS,
     AsyncGhatUser,
+    AsyncGhatUserTombstone,
     AsyncRepository,
     AsyncRepositoryBinding,
     AsyncRepoWebhookSecret,
+    AsyncUserRepository,
     AsyncWorkflow,
     AsyncWorkflowRun,
     AsyncJob,

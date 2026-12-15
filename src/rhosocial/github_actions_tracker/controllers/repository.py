@@ -24,11 +24,12 @@ from ..core.exceptions import (
     GhatError,
     GithubAPIError,
     RepositoryNotFoundError,
+    RepositoryNotRegisteredError,
     TokenNotFoundError,
     ValidationError,
     map_api_error,
 )
-from ..models import AsyncRepository, AsyncWorkflow
+from ..models import AsyncRepository, AsyncUserRepository, AsyncWorkflow
 from ..models.binding import AsyncRepositoryBinding
 from ..models.pat_credential import PROVIDER_KIND
 from ..models.webhook_secret import (
@@ -275,10 +276,11 @@ class RepositoryController(DatabaseConnectionMixin):
     async def list_repositories_for_user(
         self, user_id: int, filter: str | None = None
     ) -> list[AsyncRepository]:
-        """List the repositories owned by one user, optionally filtered by name.
+        """List the repositories one user registered, optionally filtered by name.
 
-        Only rows whose ``user_id`` is exactly ``user_id``: an unowned row is
-        the operator's, so it is not another user's to see.
+        Registration is per-user access over global repository rows: a
+        repository nobody registered is still tracked, it just is not this
+        user's to operate on.
         """
         return _filtered(await self._store.list_for_user(user_id), filter)
 
@@ -389,7 +391,34 @@ class RepositoryController(DatabaseConnectionMixin):
 
     async def get_repository_info(self, repository: str) -> dict[str, Any]:
         """Describe a subscribed repository, from the stored row."""
-        repo = await self.repository(repository)
+        return self._info(await self.repository(repository))
+
+    async def repository_for_user(self, repository: str, user_id: int) -> AsyncRepository:
+        """The tracked repository, if this user registered access to it.
+
+        Raises:
+            RepositoryNotFoundError: The repository is not tracked at all.
+            RepositoryNotRegisteredError: It is tracked, but not registered
+                for this user -- the caller's next step is the delegated
+                registration link, not an operator subscription.
+        """
+        repo = await self._store.by_name(repository)
+        if repo is None:
+            raise RepositoryNotFoundError(f"Repository '{repository}' is not tracked")
+        if not await self._store.is_registered(user_id, repo):
+            raise RepositoryNotRegisteredError(
+                f"Repository '{repo.full_name}' is not registered for this user; "
+                "ask the user whether to register it (request_repo_management)"
+            )
+        return repo
+
+    async def get_repository_info_for_user(self, repository: str, user_id: int) -> dict[str, Any]:
+        """Describe a repository this user registered; see :meth:`repository_for_user`."""
+        return self._info(await self.repository_for_user(repository, user_id))
+
+    @staticmethod
+    def _info(repo: AsyncRepository) -> dict[str, Any]:
+        """The describe payload of one stored repository row."""
         return {
             "full_name": repo.full_name,
             "owner": repo.owner,
@@ -824,19 +853,31 @@ class RepositoryData(DatabaseConnectionMixin):
     async def list_for_user(
         self, user_id: int, *, limit: int = 200, offset: int = 0
     ) -> list[AsyncRepository]:
-        """The repositories owned by one user, oldest first.
+        """The repositories one user registered, oldest first.
 
-        Unowned rows are the operator's and are not returned: a scoped read
-        answers for one user, not for "everyone without an owner".
+        Read through the access relation, not an owner column: the repository
+        row is global and may serve several users. A user with no registration
+        gets an empty list, while the operator path still sees every row.
         """
         async with self.connection():
+            repository_ids = await AsyncUserRepository.repository_ids_for(user_id)
+            if not repository_ids:
+                return []
             return await (
-                AsyncRepository.for_user(user_id)
+                AsyncRepository.query()
+                .where(AsyncRepository.c.id.in_(repository_ids))
                 .order_by((AsyncRepository.c.id, "ASC"))
                 .limit(limit)
                 .offset(offset)
                 .all()
             )
+
+    async def is_registered(self, user_id: int, repo: AsyncRepository) -> bool:
+        """Whether this user registered access to ``repo``."""
+        if repo.id is None:
+            return False
+        async with self.connection():
+            return await AsyncUserRepository.is_registered(user_id, repo.id)
 
     async def count(self) -> int:
         """How many repositories are subscribed."""

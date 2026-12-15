@@ -36,6 +36,17 @@ class RepositoryNotFoundError(GhatError):
     pass
 
 
+class RepositoryNotRegisteredError(RepositoryNotFoundError):
+    """The repository is tracked, but this user registered no access to it.
+
+    A subclass so every existing "repository missing" handler still catches
+    it, while the MCP envelope can tell the two apart: subscribing is an
+    operator action, registering is the user's own (through a delegated link).
+    """
+
+    pass
+
+
 class IdentityTombstonedError(GhatError):
     """An identity was deleted and must not be recreated by a lookup.
 

@@ -34,6 +34,7 @@ EXPECTED_TABLES = (
     "ghat_users",
     "ghat_user_tombstones",
     "ghat_repositories",
+    "ghat_user_repositories",
     "ghat_repository_bindings",
     "ghat_repo_webhook_secrets",
     "ghat_workflows",
@@ -259,6 +260,24 @@ def test_workflow_keys_carry_both_lookup_halves() -> None:
     workflows = _statement_for("ghat_workflows")
     assert 'UNIQUE ("repository_id", "workflow_id")' in workflows
     assert 'UNIQUE ("repository_id", "path")' in workflows
+
+
+def test_repository_access_is_a_join_table_not_an_owner_column() -> None:
+    """A repository is global; who may use it is a relation, not a column.
+
+    One repository row serves every registered user, so an owner column on
+    ``ghat_repositories`` could only ever name one of them. The pair is unique
+    (two registrations of one user and repository are one row) and both ends
+    cascade -- access has no meaning without either.
+    """
+    repositories = _statement_for("ghat_repositories")
+    assert '"user_id"' not in repositories
+
+    access = _statement_for("ghat_user_repositories")
+    assert 'UNIQUE ("user_id", "repository_id")' in access
+    assert 'REFERENCES "ghat_users"' in access
+    assert 'REFERENCES "ghat_repositories"' in access
+    assert '"registered_at" TIMESTAMP WITH TIME ZONE NOT NULL' in access
 
 
 def test_drop_order_covers_every_table_and_legacy_name() -> None:

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage repository access</title>
+</head>
+<body>
+  <main>
+    <h1>Manage repository access</h1>
+    <p>This one-time link expires at {{ expires_at }}.</p>
+
+    <h2>Your repositories</h2>
+    {% if registered %}
+    <ul>
+      {% for name in registered %}
+      <li>
+        {{ name }}
+        <form method="post" action="{{ form_path }}">
+          <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+          <input type="hidden" name="operation" value="unregister">
+          <input type="hidden" name="repository" value="{{ name }}">
+          <label>
+            <input type="checkbox" name="confirm" value="yes" required>
+            unregister
+          </label>
+          <button type="submit">Remove access</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>You have not registered any repository yet.</p>
+    {% endif %}
+
+    <h2>Register a repository</h2>
+    <form method="post" action="{{ form_path }}">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="operation" value="register">
+      <label>repository
+        <input name="repository" value="{{ repository_prefill }}" placeholder="owner/repo" required>
+      </label>
+      <button type="submit">Register</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -46,6 +46,7 @@ from ...core.exceptions import (
     JobNotFoundError,
     RateLimitError,
     RepositoryNotFoundError,
+    RepositoryNotRegisteredError,
     RunInProgressError,
     RunNotFoundError,
     TokenDeactivatedError,
@@ -150,6 +151,16 @@ SAFE_WRITE = ToolAnnotations(
 
 def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
     """Map an exception onto ``(code, hint, action_url)``."""
+    if isinstance(exc, RepositoryNotRegisteredError):
+        # Tracked, but this user has no access row: the fix is the user's own
+        # delegated link, not the operator's subscription page.
+        return (
+            "repository_not_registered",
+            "This repository is tracked but not registered for you. Ask the user "
+            "whether to register it; if yes, call request_repo_management, wait "
+            "for the link to be redeemed, then retry.",
+            None,
+        )
     if isinstance(exc, RepositoryNotFoundError):
         return (
             "repository_not_subscribed",

@@ -25,7 +25,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request, Response
 from pydantic import Field, SecretStr
@@ -77,7 +77,12 @@ from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 from .adapters.cli.commands.status import status_payload
 from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
-from .adapters.mcp.scopes import CREDENTIAL_SCOPE, TOOL_SCOPES, WEBHOOK_SCOPE
+from .adapters.mcp.scopes import (
+    CREDENTIAL_SCOPE,
+    REPOSITORY_WRITE_SCOPE,
+    TOOL_SCOPES,
+    WEBHOOK_SCOPE,
+)
 from .adapters.mcp.tools.query import QueryReporter
 from .adapters.mcp.tools.repository import ListReposReporter
 from .adapters.mcp.tools.status import CiStatusReporter
@@ -305,18 +310,31 @@ class ListReposInput:
 
 
 class ListRepos(AsyncAction):
-    """The ``list_repos`` use case as a standalone Action."""
+    """The ``list_repos`` use case as a standalone Action.
+
+    A verified identity scopes the answer to that user's registrations. No
+    identity keeps the operator path. The repository row itself is global, so a
+    user who registered nothing gets an empty list, not "nothing is tracked".
+    """
 
     def __init__(self, container: Any) -> None:
         self._reporter = ListReposReporter(container)
+        self._container = container
 
     async def run(self, ctx: ActionContext) -> dict[str, Any]:
         data: ListReposInput = ctx.input
+        identity = identity_key(ctx.identity)
+        directory = getattr(self._container, "directory", None) if identity else None
+        user_id: int | None = None
+        if identity is not None and directory is not None:
+            user = await directory.resolve(identity.issuer, identity.subject)
+            user_id = user.id
         return await self._reporter.report(
             repository=data.repository,
             limit=data.limit,
             offset=data.offset,
             refresh=data.refresh,
+            user_id=user_id,
         )
 
 
@@ -1097,11 +1115,11 @@ DeleteUserInput = mapping_input(
 
 
 class DeleteUser(AsyncAction):
-    """Erase one user's owned rows and refuse their identity ever after.
+    """Erase one user's access and credentials, and refuse their identity after.
 
     The tombstone is written by the directory before anything is removed, so
     this action is idempotent: a retry after a partial failure finishes the
-    erasure and reports what it found.
+    erasure and reports what it found. Repository rows stay -- they are global.
     """
 
     def __init__(self, directory: Any) -> None:
@@ -1113,7 +1131,7 @@ class DeleteUser(AsyncAction):
         return {
             "tombstoned": result.tombstoned,
             "user_removed": result.user_removed,
-            "repositories_removed": result.repositories_removed,
+            "registrations_removed": result.registrations_removed,
             "credentials_removed": result.credentials_removed,
         }
 
@@ -2280,9 +2298,10 @@ def build_cli_application(container: Any) -> AsyncApplication:
 # --- delegated action links ---------------------------------------------------
 #
 # A delegated link is a one-time, purpose-bound browser confirmation: the MCP
-# tool issues it, the model only ever sees uuid/url/expires_at, and the secret is
-# typed into the web page. The one purpose this service registers rotates a
-# stored PAT.
+# tool issues it, the model only ever sees uuid/url/expires_at, and whatever the
+# browser types (a new PAT, a repository to register) reaches the target action
+# through the page, never through the link record. Two purposes are registered:
+# rotating a stored PAT, and managing a user's repository access.
 
 #: Purpose name registered in the delegated store.
 UPDATE_PAT_PURPOSE = "update_pat"
@@ -2290,12 +2309,18 @@ UPDATE_PAT_PURPOSE = "update_pat"
 #: Action a redeemed link forwards into.
 UPDATE_PAT_TARGET = "pat.update"
 
+#: Purpose for registering/unregistering a user's repository access.
+MANAGE_REPOS_PURPOSE = "manage_repos"
+
+#: Action a redeemed repository-management link forwards into.
+MANAGE_REPOS_TARGET = "repo.manage"
+
 #: Where the confirmation page lives (and the store's URL endpoint).
 DELEGATED_PREFIX = "/auth/delegated"
 
-#: The one registered use of a link. ``subject_binding`` makes redemption
-#: require the same subject the link was issued to; the mapping hands the target
-#: the caller's subject and the credential alias carried by the link.
+#: The registered use of a PAT-rotation link. ``subject_binding`` makes
+#: redemption require the same subject the link was issued to; the mapping hands
+#: the target the caller's subject and the credential alias carried by the link.
 UPDATE_PAT_USAGE = UsageEntry(
     purpose=UPDATE_PAT_PURPOSE,
     ttl_seconds=300,
@@ -2304,8 +2329,21 @@ UPDATE_PAT_USAGE = UsageEntry(
     subject_binding=True,
 )
 
+#: The registered use of a repository-management link. Same binding and same
+#: one identity parameter; the operation and repository come from the form.
+MANAGE_REPOS_USAGE = UsageEntry(
+    purpose=MANAGE_REPOS_PURPOSE,
+    ttl_seconds=300,
+    target=MANAGE_REPOS_TARGET,
+    param_mapping={"user": "user"},
+    subject_binding=True,
+)
+
 #: Every delegated purpose this service registers, by purpose name.
-DELEGATED_PURPOSES: dict[str, UsageEntry] = {UPDATE_PAT_USAGE.purpose: UPDATE_PAT_USAGE}
+DELEGATED_PURPOSES: dict[str, UsageEntry] = {
+    UPDATE_PAT_USAGE.purpose: UPDATE_PAT_USAGE,
+    MANAGE_REPOS_USAGE.purpose: MANAGE_REPOS_USAGE,
+}
 
 #: The tracker's own delegated templates; the framework's remain the fallback.
 WEB_TEMPLATES_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "templates"
@@ -2354,6 +2392,81 @@ class RequestDelegatedLink(AsyncAction):
         }
 
 
+class RequestRepoManagementInput(PydanticInput):
+    """Input of ``request_repo_management``: an optional repository to prefill.
+
+    The link itself is bound to the caller, not to this field -- the page lets
+    the user register or unregister any of their repositories. Naming one just
+    fills in the form they land on.
+    """
+
+    repository: str | None = Field(
+        default=None,
+        pattern=r"^[^/\s]+/[^/\s]+$",
+        description="owner/repo to prefill on the management page",
+    )
+
+
+class RequestRepoManagement(AsyncAction):
+    """Issue a repository-management link bound to the authenticated caller.
+
+    Same public projection as every delegated request (uuid/url/expires_at) and
+    the same subject rule: the subject comes from the context, so the link
+    cannot be aimed at somebody else.
+    """
+
+    def __init__(self, store: AsyncDelegatedLinkStore) -> None:
+        self._store = store
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: RequestRepoManagementInput = ctx.input
+        if ctx.identity is None:
+            raise Unauthenticated("requesting a delegated link requires an identity")
+        fields: dict[str, Any] = {}
+        if data.repository:
+            fields["repository"] = data.repository
+        link = await self._store.issue(
+            purpose=MANAGE_REPOS_PURPOSE,
+            subject=ctx.identity.subject,
+            **fields,
+        )
+        return {
+            "uuid": link.uuid,
+            "url": link.url,
+            "expires_at": link.expires_at.isoformat(),
+        }
+
+
+def repo_management_request_spec(store: AsyncDelegatedLinkStore) -> ActionSpec:
+    """Declare the repository-management request tool once."""
+    return ActionSpec(
+        id="repo.manage.request",
+        action=RequestRepoManagement(store),
+        track="async",
+        summary="Request a one-time link to register or unregister repository access.",
+        input=RequestRepoManagementInput,
+        scopes=frozenset({REPOSITORY_WRITE_SCOPE}),
+        effect="write",
+        idempotent=False,
+        credential="required",
+        surfaces=frozenset({"mcp"}),
+        mcp=McpBinding(
+            tool="request_repo_management",
+            description=(
+                "Request a one-time browser link where the user registers or "
+                "unregisters their own access to tracked repositories. Returns "
+                "only uuid, url and expires_at: show the url to the user, then "
+                "call delegated_wait and, when it completes, call list_repos "
+                "again."
+            ),
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+
+
 def delegated_link_specs(
     store: AsyncDelegatedLinkStore,
     *,
@@ -2362,9 +2475,10 @@ def delegated_link_specs(
 ) -> tuple[ActionSpec, ...]:
     """The MCP tools of the delegated channel, with this service's scopes.
 
-    The framework declares the two tools (request / wait) and their public
-    payloads; the tracker supplies the scope each needs and the subject binding
-    of the request.
+    The framework declares the tools (request / wait) and their public
+    payloads; the tracker supplies the scope each needs, the subject binding of
+    the requests, and the second request tool (repository management) that
+    shares the same store and the same wait.
     """
     request, wait = async_delegated_mcp_specs(store)
     return (
@@ -2374,6 +2488,7 @@ def delegated_link_specs(
             scopes=frozenset({issue_scope}),
         ),
         replace(wait, scopes=frozenset({wait_scope})),
+        repo_management_request_spec(store),
     )
 
 
@@ -2443,13 +2558,91 @@ def update_pat_spec(container: Any) -> ActionSpec:
     )
 
 
-class PatUpdateForwarder:
-    """Forward a redeemed link into ``pat.update`` with the browser's input.
+class ManageRepositoriesInput(PydanticInput):
+    """Input of ``repo.manage``: one operation on one repository.
 
-    The framework forwards only the mapped identity and link fields. The new PAT
-    value is typed into the browser, so it is read from the submitted form here
-    and validated into the target's Pydantic input before dispatch: the target
-    receives a model, and the value never becomes part of a link record.
+    The form supplies ``operation`` and ``repository``; ``user`` is the subject
+    the link was issued to (mapped from the link, never typed). Pydantic is the
+    only validator: the operation is a closed set and the name is owner/name.
+    """
+
+    user: str = Field(description="Subject the link was issued to")
+    operation: Literal["register", "unregister"] = Field(
+        description="Add or remove this user's access"
+    )
+    repository: str = Field(
+        pattern=r"^[^/\s]+/[^/\s]+$",
+        description="Repository full name (owner/repo)",
+    )
+
+
+class ManageRepositories(AsyncAction):
+    """Register or unregister the caller's access to one repository.
+
+    Reached only through a redeemed link. The subject is resolved to the local
+    user here, and ownership is checked: a link issued to somebody else answers
+    as a denial, never as a silent write. The repository itself is global, so
+    unregistering removes one access row and registering twice is one row.
+    """
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: ManageRepositoriesInput = ctx.input
+        key = identity_key(ctx.identity)
+        if key is None:
+            raise Unauthenticated("managing repositories requires a verified user identity")
+        directory = getattr(self._container, "directory", None)
+        if directory is None:
+            raise ServiceUnavailable("the user directory is not configured")
+        user = await directory.resolve(key.issuer, key.subject)
+        if user.id is None or data.user != key.subject:
+            raise PermissionDenied("the delegated link does not belong to the caller")
+        try:
+            result = (
+                await directory.register(user.id, data.repository)
+                if data.operation == "register"
+                else await directory.unregister(user.id, data.repository)
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's mapping, made semantic
+            raise _core_error(exc) from exc
+        # Bounded summary: the operation, its state, and one count -- never the
+        # user's repository list.
+        return {
+            "operation": result.operation,
+            "repository": result.repository,
+            "registered": result.registered,
+            "changed": result.changed,
+            "registered_repositories": result.registered_repositories,
+        }
+
+
+def manage_repositories_spec(container: Any) -> ActionSpec:
+    """Declare the target of the ``manage_repos`` link once."""
+    return ActionSpec(
+        id=MANAGE_REPOS_TARGET,
+        action=ManageRepositories(container),
+        track="async",
+        summary="Register or unregister a repository after a delegated confirmation.",
+        input=ManageRepositoriesInput,
+        scopes=frozenset(),
+        effect="write",
+        idempotent=True,
+        credential="required",
+        # A target reached through a forwarder, never through a shell.
+        surfaces=frozenset(),
+    )
+
+
+class TrackerLinkForwarder:
+    """Forward a redeemed link into its target with the browser's input.
+
+    The framework forwards only the mapped identity and link fields. Whatever
+    the browser typed (a new PAT value, an operation and a repository) is read
+    from the submitted form here and validated into the target's Pydantic input
+    before dispatch: the target receives a model, and the value never becomes
+    part of a link record.
     """
 
     def __init__(self, application: AsyncApplication) -> None:
@@ -2458,10 +2651,16 @@ class PatUpdateForwarder:
     async def forward(self, target: str, ctx: ActionContext, params: Mapping[str, Any]) -> Any:
         form = dict(ctx.transport.get("web_form") or {})
         raw = dict(params)
-        for name in ("token", "expires_at"):
-            if name in form:
-                raw[name] = form[name] or None
-        payload = UpdatePatInput.from_protocol_data(raw)
+        if target == MANAGE_REPOS_TARGET:
+            for name in ("operation", "repository"):
+                if name in form:
+                    raw[name] = form[name]
+            payload: Any = ManageRepositoriesInput.from_protocol_data(raw)
+        else:
+            for name in ("token", "expires_at"):
+                if name in form:
+                    raw[name] = form[name] or None
+            payload = UpdatePatInput.from_protocol_data(raw)
         target_ctx = ActionContext(
             identity=ctx.identity,
             input=payload,
@@ -2489,11 +2688,17 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
     could never be opened even by the person the link belongs to. The browser
     that opens it is the one that will redeem it, so the subject is known here.
     Redemption is unchanged: ``submit`` still makes the store's atomic decision.
+
+    The repository-management purpose gets its own template: it lists the
+    repositories the viewer already registered (one unregister form each) and a
+    field to register another. The list is a read -- :meth:`find`, not
+    :meth:`resolve` -- because a page view must not create a user row.
     """
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, container: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._env = _web_environment()
+        self._container = container
 
     async def view(
         self,
@@ -2501,6 +2706,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         *,
         csrf_cookie: str | None = None,
         subject: str | None = None,
+        identity: Any = None,
     ) -> Page:
         delegation = await self.store.check(token, subject=subject)
         if delegation is None:
@@ -2508,17 +2714,46 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         csrf_token = csrf_cookie or self.csrf.issue()
         headers = {} if csrf_cookie else {"Set-Cookie": cookie_header(self.csrf, csrf_token)}
         expires = delegation.expires_at
+        common = {
+            "headers": headers,
+            "purpose": delegation.purpose,
+            "expires_at": expires.isoformat() if expires is not None else "",
+            "form_path": f"{self.url_prefix}/{token}",
+            "csrf_field": self.csrf.form_field,
+            "csrf_token": csrf_token,
+        }
+        if delegation.purpose == MANAGE_REPOS_PURPOSE:
+            fields = dict(delegation.fields)
+            return render_page(
+                self._env,
+                "manage_repos.html",
+                registered=await self._registered_for(identity),
+                repository_prefill=str(fields.get("repository") or ""),
+                **common,
+            )
         return render_page(
             self._env,
             "delegated_view.html",
-            headers=headers,
-            purpose=delegation.purpose,
-            expires_at=expires.isoformat() if expires is not None else "",
             fields=dict(delegation.fields),
-            form_path=f"{self.url_prefix}/{token}",
-            csrf_field=self.csrf.form_field,
-            csrf_token=csrf_token,
+            **common,
         )
+
+    async def _registered_for(self, identity: Any) -> list[str]:
+        """The viewer's registered repository names, or none when unknown."""
+        container = self._container
+        if identity is None or container is None:
+            return []
+        key = identity_key(identity)
+        if key is None:
+            return []
+        directory = getattr(container, "directory", None)
+        repository = getattr(container, "repository", None)
+        if directory is None or repository is None:
+            return []
+        user = await directory.find(key.issuer, key.subject)
+        if user is None or user.id is None:
+            return []
+        return [repo.full_name for repo in await repository.list_repositories_for_user(user.id)]
 
 
 def _web_environment() -> Any:
@@ -2550,14 +2785,18 @@ def build_delegated_web_app(
         title="GitHub Actions Tracker delegated targets",
         settings=None,
         container=AsyncContainer(),
-        actions=(AsyncMountedAction(spec=update_pat_spec(container), surface="target"),),
+        actions=(
+            AsyncMountedAction(spec=update_pat_spec(container), surface="target"),
+            AsyncMountedAction(spec=manage_repositories_spec(container), surface="target"),
+        ),
         surfaces={"target": arest_surface(access=AccessConfig(credential="bearer"))},
     )
     pages = TrackerDelegatedPages(
         store,
-        PatUpdateForwarder(target_application),
+        TrackerLinkForwarder(target_application),
         url_prefix=DELEGATED_PREFIX,
         step_up=step_up,
+        container=container,
     )
     resolve = identity_resolver or _no_identity
     web = FastAPI(title="GitHub Actions Tracker Web")
@@ -2570,6 +2809,7 @@ def build_delegated_web_app(
             token,
             csrf_cookie=cookie,
             subject=identity.subject if identity is not None else None,
+            identity=identity,
         )
         return _page_response(page)
 

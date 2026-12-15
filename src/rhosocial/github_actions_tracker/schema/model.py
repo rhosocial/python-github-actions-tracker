@@ -31,8 +31,17 @@ An attempt is a first-class entity here rather than an integer on
 the attempt is what a job actually belongs to. ``ghat_jobs.attempt_id`` is a real
 foreign key, which is only possible because of the paragraph above.
 
-**Ownership is nullable, and NULL means the operator.** ``ghat_repositories``
-and ``ghat_pat_credentials`` carry an optional ``user_id`` pointing at
+**A repository is global; access to it is per user.** ``ghat_repositories``
+holds one row per GitHub repository, whoever may use it, and
+``ghat_user_repositories`` is the access relation: one row per ``(user,
+repository)`` pair, unique on that pair. Registering a repository adds the
+user's access; unregistering removes only that user's row. The repository, its
+webhook secret and its CI history stay -- a delivery for a repository no user
+registered is still processed, because tracking and per-user access are
+different questions.
+
+**Credential ownership is nullable, and NULL means the operator.**
+``ghat_pat_credentials`` carries an optional ``user_id`` pointing at
 ``ghat_users``. A row without an owner predates the user directory or was
 created by the static operator key, so it belongs to the legacy operator and
 stays visible to the operator path; a user-scoped read returns only that user's
@@ -224,6 +233,7 @@ class Schema:
             "ghat_workflows",
             "ghat_repository_bindings",
             "ghat_repo_webhook_secrets",
+            "ghat_user_repositories",
             "ghat_repositories",
             "ghat_user_tombstones",
             "ghat_users",
@@ -263,8 +273,9 @@ CORE_SCHEMA = Schema(
             # means); only access policy may refuse.
             #
             # It comes first because two tables below point their user_id at
-            # it: a foreign key needs its target to already exist, and the
-            # renderer creates tables in this order.
+            # it -- the repository-access relation and the credential table: a
+            # foreign key needs its target to already exist, and the renderer
+            # creates tables in this order.
             name="ghat_users",
             columns=(
                 _SERIAL,
@@ -291,13 +302,14 @@ CORE_SCHEMA = Schema(
             ),
         ),
         Table(
+            # Global, not per user: one row per GitHub repository, however many
+            # people registered access to it. It deliberately has no owner
+            # column -- an owner would say "this repository belongs to one
+            # person", which is the shape that made a second user's access
+            # impossible to express without moving the row.
             name="ghat_repositories",
             columns=(
                 _SERIAL,
-                # The owner, when the row was created by a person. NULL is the
-                # legacy operator's row: it predates the directory or came from
-                # the static key, and only the operator path lists it.
-                Column("user_id", ColumnType.INTEGER),
                 Column("github_repo_id", ColumnType.BIGINT, nullable=False, unique=True),
                 Column("full_name", ColumnType.VARCHAR, length=255, nullable=False),
                 Column("owner", ColumnType.VARCHAR, length=100, nullable=False),
@@ -307,11 +319,41 @@ CORE_SCHEMA = Schema(
                 _TIMESTAMP_CREATED,
                 _TIMESTAMP_UPDATED,
             ),
-            # SET NULL, not CASCADE: dropping a user must not drop the CI history
-            # of repositories, nor the credentials. Their rows return to the
-            # operator's, which is where unowned rows already live.
-            foreign_keys=(ForeignKey("user_id", "ghat_users", on_delete=OnDelete.SET_NULL),),
-            indexes=(Index("idx_repositories_user", ("user_id",)),),
+        ),
+        Table(
+            # Which users may operate on which repositories. Registration is
+            # per-user access, not tracking: the repository above exists (and
+            # its webhooks are processed) whether or not anyone registered it.
+            #
+            # UNIQUE(user_id, repository_id) is the race referee for two
+            # concurrent registrations of the same pair (find_one_or_create
+            # recovers from the violation by re-reading), and it is also the
+            # lookup index of "may this user use this repository?".
+            #
+            # CASCADE on both keys: the row is access, so it has no meaning
+            # once either end is gone. registered_at is the row's only time --
+            # it is a fact ("this access began"), never updated.
+            name="ghat_user_repositories",
+            columns=(
+                _SERIAL,
+                Column("user_id", ColumnType.INTEGER, nullable=False),
+                Column("repository_id", ColumnType.INTEGER, nullable=False),
+                Column(
+                    "registered_at",
+                    ColumnType.TIMESTAMPTZ,
+                    nullable=False,
+                    default=DefaultNow(),
+                ),
+            ),
+            foreign_keys=(
+                ForeignKey("user_id", "ghat_users", on_delete=OnDelete.CASCADE),
+                ForeignKey("repository_id", "ghat_repositories", on_delete=OnDelete.CASCADE),
+            ),
+            unique_constraints=(UniqueConstraint(("user_id", "repository_id")),),
+            # The unique key serves user-first lookups; this one serves the
+            # reverse question ("who registered this repository?") and the
+            # cascade when a repository is dropped.
+            indexes=(Index("idx_user_repositories_repository", ("repository_id",)),),
         ),
         Table(
             name="ghat_repository_bindings",
@@ -703,9 +745,10 @@ PAT_SCHEMA = Table(
         _TIMESTAMP_CREATED,
         _TIMESTAMP_UPDATED,
     ),
-    # SET NULL for the same reason as ghat_repositories.user_id: dropping a
-    # user returns their credentials to the operator rather than destroying
-    # them, and a credential with no owner is the legacy state already.
+    # SET NULL: dropping a user returns their credentials to the operator
+    # rather than destroying them, and a credential with no owner is the
+    # legacy state already. (Access rows in ghat_user_repositories cascade
+    # instead -- access has no meaning without its user, a credential does.)
     foreign_keys=(ForeignKey("user_id", "ghat_users", on_delete=OnDelete.SET_NULL),),
     indexes=(
         Index("idx_pat_active", ("is_active",)),

@@ -56,6 +56,7 @@ class ListReposReporter:
         limit: int = 50,
         offset: int = 0,
         refresh: bool = False,
+        user_id: int | None = None,
     ) -> dict[str, Any]:
         """List tracked repositories, or describe one of them.
 
@@ -64,6 +65,9 @@ class ListReposReporter:
             limit: Page size for the list form (clamped to 50).
             offset: Rows to skip for the list form.
             refresh: Re-read this repository's workflow list from GitHub.
+            user_id: The resolved user this call acts for. When given, both
+                forms are scoped to the repositories that user registered;
+                when omitted the operator path runs and sees every row.
 
         Returns:
             Either ``{"items": [...]}`` or
@@ -80,7 +84,11 @@ class ListReposReporter:
             service = container.repository
 
             if repository is None:
-                repos = await service.list_repositories()
+                repos = (
+                    await service.list_repositories_for_user(user_id)
+                    if user_id is not None
+                    else await service.list_repositories()
+                )
                 page = paged(
                     [_repository_entry(repo) for repo in repos[page_offset : page_offset + size]],
                     limit=size,
@@ -88,12 +96,19 @@ class ListReposReporter:
                     total=len(repos),
                     hint=(
                         "Pass repository=<owner/repo> to see its workflows. "
-                        "Use find_runs to query runs."
+                        "Use find_runs to query runs. A repository that is "
+                        "missing from this list is either untracked or not "
+                        "registered for you; request_repo_management lets the "
+                        "user register it."
                     ),
                 )
                 return page
 
-            repo = await service.get_repository_info(repository)
+            repo = (
+                await service.get_repository_info_for_user(repository, user_id)
+                if user_id is not None
+                else await service.get_repository_info(repository)
+            )
             workflows = (
                 await service.refresh_workflows(repository)
                 if refresh
