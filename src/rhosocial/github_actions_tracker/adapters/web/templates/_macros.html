@@ -1,0 +1,20 @@
+{% macro csrf_input(field, token) -%}
+<input type="hidden" name="{{ field }}" value="{{ token }}">
+{%- endmacro %}
+
+{% macro state_badge(state) -%}
+{%- set value = (state or '')|string|lower -%}
+<span class="badge{% if value == 'done' %} badge--ok{% elif value in ('failed', 'dropped', 'cancelled') %} badge--danger{% elif value in ('pending', 'leased') %} badge--warn{% else %} badge--muted{% endif %}">{{ state or '—' }}</span>
+{%- endmacro %}
+
+{% macro repo_list(items) -%}
+{%- if items -%}
+<ul class="plain-list">
+  {%- for item in items -%}
+  <li>{{ item }}</li>
+  {%- endfor -%}
+</ul>
+{%- else -%}
+<p class="empty">No repositories registered yet.</p>
+{%- endif -%}
+{%- endmacro %}

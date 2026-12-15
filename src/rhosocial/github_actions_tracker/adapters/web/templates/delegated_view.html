@@ -1,29 +1,30 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Confirm action: {{ purpose }}</title>
-</head>
-<body>
-  <main>
-    <h1>Confirm: {{ purpose }}</h1>
-    <p>This one-time link expires at {{ expires_at }}.</p>
-    <dl>
-      {% for name, value in fields.items() %}
-      <dt>{{ name }}</dt><dd>{{ value }}</dd>
-      {% endfor %}
-    </dl>
-    <form method="post" action="{{ form_path }}">
-      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      {% for name, value in fields.items() %}
-      <label>{{ name }} <input name="{{ name }}" value="{{ value }}"></label>
-      {% endfor %}
-      <label>new token
-        <input type="password" name="token" autocomplete="off" required>
-      </label>
-      <button type="submit">Confirm</button>
-    </form>
-  </main>
-</body>
-</html>
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+
+{% block title %}Confirm {{ purpose }} · rhosocial tracker{% endblock %}
+{% block heading %}Confirm: {{ purpose }}{% endblock %}
+
+{% block content %}
+<section class="card card--narrow">
+  <p class="notice">This one-time link expires at {{ expires_at }}.</p>
+
+  {% if fields %}
+  <dl class="detail-list">
+    {% for name, value in fields.items() %}
+    <dt>{{ name }}</dt><dd class="mono">{{ value }}</dd>
+    {% endfor %}
+  </dl>
+  {% endif %}
+
+  <form method="post" action="{{ form_path }}">
+    {{ csrf_input(csrf_field, csrf_token) }}
+    <label class="field">
+      <span>New token</span>
+      <input type="password" name="token" autocomplete="off" required>
+    </label>
+    <div class="form-actions">
+      <button class="button" type="submit">Confirm</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

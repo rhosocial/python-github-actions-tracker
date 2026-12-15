@@ -186,8 +186,13 @@ def test_web_page_renders_the_same_fields_and_acts_with_csrf() -> None:
         page = client.get("/capture")
         token = page.text.split('name="csrf_token" value="')[1].split('"')[0]
         dropped = client.post("/capture/7/drop", data={"csrf_token": token})
+        static = client.get("/static/app.css")
 
     assert page.status_code == 200
+    assert "/static/app.css" in page.text
+    assert "<footer" in page.text
+    assert static.status_code == 200
+    assert "--accent" in static.text
     for value in ("node-a:12:abcd", "archive_unavailable", "900_500"):
         assert value.replace("_", "") in page.text.replace("_", "")
     assert dropped.status_code in (200, 303)

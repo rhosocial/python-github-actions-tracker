@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Action completed · rhosocial tracker{% endblock %}
+{% block heading %}Action completed{% endblock %}
+
+{% block content %}
+<section class="card card--narrow">
+  <p class="muted">Purpose: {{ purpose }}</p>
+  <pre class="result">{{ result }}</pre>
+</section>
+{% endblock %}

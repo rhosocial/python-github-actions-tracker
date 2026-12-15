@@ -11,6 +11,12 @@ write protection.
 The console is mounted under ``/admin``; the confirmation page keeps the
 framework's ``/auth/delegated`` prefix, so a reverse proxy can route the two
 independently if a deployment wants the console on an internal network only.
+
+The visual shell follows the shared interaction contract
+(``python-user/UI_CONTRACT.md``). This adapter is its second implementation and
+keeps a local copy of the templates and stylesheet; there is no account menu
+here because the web surface has no local login -- the Keycloak cookie is the
+identity.
 """
 
 from __future__ import annotations

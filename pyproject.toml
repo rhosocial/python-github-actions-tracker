@@ -81,7 +81,7 @@ namespaces = true
 [tool.setuptools.package-data]
 # The delegated page overrides the framework's view template; the rest of the
 # templates stay in rhosocial-agentplane.
-"rhosocial.github_actions_tracker.adapters.web" = ["templates/*.html"]
+"rhosocial.github_actions_tracker.adapters.web" = ["templates/*.html", "static/*"]
 
 [tool.ruff]
 line-length = 100

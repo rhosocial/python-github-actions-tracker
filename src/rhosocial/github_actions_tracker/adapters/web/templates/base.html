@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ title|default('rhosocial tracker') }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ static_prefix|default('') }}/static/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar__inner">
+      <a class="brand" href="{{ home_url|default('/') }}" aria-label="rhosocial tracker">
+        <span class="brand__mark" aria-hidden="true">r</span>
+        <span class="brand__name">rhosocial <span>tracker</span></span>
+      </a>
+      {% if nav %}
+      <nav class="nav" aria-label="Main">
+        {% for item in nav %}
+        <a class="nav__link{% if item.active %} is-active{% endif %}" href="{{ item.href }}">{{ item.label }}</a>
+        {% endfor %}
+      </nav>
+      {% endif %}
+      {% if account_label %}
+      <div class="account"><span class="muted">{{ account_label }}</span></div>
+      {% endif %}
+    </div>
+  </header>
+  <main id="main" class="container">
+    <div class="page-head">
+      <div>
+        <h1>{% block heading %}{{ title|default('') }}{% endblock %}</h1>
+        {% block subtitle %}{% endblock %}
+      </div>
+      {% block actions %}{% endblock %}
+    </div>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer">
+    <div class="footer__inner">
+      <p><strong>rhosocial tracker</strong> <span class="muted">GitHub Actions run tracking</span></p>
+      <p class="muted">Delegated links are one-time · roles are checked on every request</p>
+    </div>
+  </footer>
+</body>
+</html>

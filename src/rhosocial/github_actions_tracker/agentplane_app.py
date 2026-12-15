@@ -29,6 +29,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
 from rhosocial.agentplane import (
     AccessConfig,
@@ -2557,6 +2558,7 @@ DELEGATED_PURPOSES: dict[str, UsageEntry] = {
 
 #: The tracker's own delegated templates; the framework's remain the fallback.
 WEB_TEMPLATES_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "templates"
+WEB_STATIC_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "static"
 
 
 def build_delegated_store(
@@ -3025,6 +3027,7 @@ def build_delegated_web_app(
     )
     resolve = identity_resolver or _no_identity
     web = FastAPI(title="GitHub Actions Tracker Web")
+    web.mount("/static", StaticFiles(directory=str(WEB_STATIC_DIR)), name="static")
 
     #: Probes are unauthenticated and must not resolve a session: an orchestrator
     #: holds no cookie, and a liveness check must not depend on a JWKS lookup.

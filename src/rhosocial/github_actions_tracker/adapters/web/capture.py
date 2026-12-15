@@ -29,6 +29,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from rhosocial.agentplane.security.csrf.base import (
     CsrfConfig,
@@ -41,6 +42,9 @@ from ...views import CAPTURE_STATE_NAMES
 
 #: Where this adapter's templates live; the same directory the delegated pages use.
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+
+#: One stylesheet for every browser page this adapter serves.
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 #: Decides whether a request may see or change the queue. The deployment plugs
 #: in its own; the default is "nobody", which is the honest answer while there
@@ -105,9 +109,29 @@ def build_capture_web_app(
     csrf_config = csrf or CsrfConfig()
     env = _environment()
     app = FastAPI(title="GitHub Actions Tracker capture queue", docs_url=None, redoc_url=None)
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    shell = {
+        "static_prefix": prefix,
+        "home_url": f"{prefix}/capture",
+        "nav": [{"label": "Capture", "href": f"{prefix}/capture", "active": True}],
+    }
+
+    def _error(title: str, message: str, status: int, *, back_url: str | None = None) -> Response:
+        return HTMLResponse(
+            env.get_template("web_error.html").render(
+                title=title,
+                message=message,
+                status=status,
+                back_url=back_url,
+                back_label="Back to capture queue",
+                **shell,
+            ),
+            status_code=status,
+        )
 
     def _refused() -> Response:
-        return HTMLResponse("Forbidden: the capture queue is admin-only", status_code=403)
+        return _error("Forbidden", "The capture queue is admin-only.", 403)
 
     @app.get("/capture", response_class=HTMLResponse)
     async def capture_queue(request: Request, state: str | None = None) -> Response:
@@ -116,7 +140,7 @@ def build_capture_web_app(
             return _refused()
         queue = _queue_of(container)
         if queue is None:
-            return HTMLResponse("The capture queue is not configured", status_code=503)
+            return _error("Unavailable", "The capture queue is not configured.", 503)
         selected = state if state in CAPTURE_STATE_NAMES else None
         summary = await queue.summary()
         page = await queue.page(state=selected, limit=50)
@@ -130,6 +154,7 @@ def build_capture_web_app(
                 csrf_field=csrf_config.form_field,
                 csrf_token=token,
                 prefix=prefix,
+                **shell,
             ),
             headers=headers,
         )
@@ -140,7 +165,7 @@ def build_capture_web_app(
             return _refused()
         queue = _queue_of(container)
         if queue is None:
-            return HTMLResponse("The capture queue is not configured", status_code=503)
+            return _error("Unavailable", "The capture queue is not configured.", 503)
         form = {key: str(value) for key, value in (await request.form()).items()}
         if not check(
             csrf_config,
@@ -149,10 +174,15 @@ def build_capture_web_app(
             header=request.headers.get(csrf_config.header_name),
             form=form,
         ):
-            return HTMLResponse("CSRF check failed: reload the page", status_code=403)
+            return _error("Request rejected", "CSRF check failed: reload the page.", 403)
         changed = await queue.requeue(job_id) if action == "requeue" else await queue.drop(job_id)
         if not changed:
-            return HTMLResponse(f"Capture job {job_id} is not in a state to {action}", 404)
+            return _error(
+                "Not found",
+                f"Capture job {job_id} is not in a state to {action}.",
+                404,
+                back_url=f"{prefix}/capture",
+            )
         return RedirectResponse(f"{prefix}/capture", status_code=303)
 
     @app.post("/capture/{job_id}/requeue")
