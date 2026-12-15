@@ -37,9 +37,8 @@ PRIVATE = re.compile(
 )
 
 #: Names that appear in documentation as examples rather than as our infrastructure.
-#: `host.docker.internal` is a Docker Desktop alias, and the proxy snippet needs a
-#: database address to keep out of the proxy -- any LAN address does, so it picks one.
-EXAMPLES = {"host.docker.internal", "192.168.1.3"}
+#: `host.docker.internal` is a Docker Desktop alias.
+EXAMPLES = {"host.docker.internal"}
 
 #: Files a reader of the site actually sees, plus the code the site documents.
 PUBLIC = ("README.md", "README.zh-CN.md", "docs", "src")
