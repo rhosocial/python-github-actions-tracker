@@ -29,18 +29,17 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from ..config import CaptureSettings
 from ..core.exceptions import (
     GhatError,
     RepositoryNotFoundError,
     ValidationError,
     WebhookNotFoundError,
 )
+from ..models.capture_job import KIND_JOB_LOG, KIND_RUN_ARCHIVE
 from ..models.webhook_delivery import (
     EVENT_WORKFLOW_JOB,
     EVENT_WORKFLOW_RUN,
@@ -55,14 +54,13 @@ from ..models.webhook_delivery import (
 from ..models.webhook_secret import AsyncRepoWebhookSecret
 from ..services.github.protocols import RunReader, WebhookManager
 from ..views import ENV_WEBHOOK_URL, _clean_str, _webhook_defaults
-from .capture import CaptureQueue, CaptureRequest
+from .capture import CaptureQueueData
 from .mixins import DatabaseConnectionMixin
 from .protocols import ConnectionSource, RunFetch
 
 if TYPE_CHECKING:
     from ..core.run_tracker import RunTracker
-    from ..models import AsyncJob, AsyncRepository, AsyncWorkflowRun
-    from .logs import RunLogCapture
+    from ..models import AsyncRepository, AsyncWorkflowRun
     from .repository import RepositoryData
     from .run import RunData
 
@@ -132,10 +130,11 @@ class WebhookController(DatabaseConnectionMixin):
         deliveries: The delivery ledger.
         tracker: The tracker shared with the dispatch path. A run this service
             started is the one a delivery is expected for.
-        database: The process's database seam, used by the eager log fetch of a
-            failed job: that fetch outlives the request, so it takes a connection
-            of its own rather than borrowing the one the response is about to
-            return.
+        database: The process's database seam, used by the enqueue of a
+            capture: that write is one short statement of its own.
+        captures: The capture queue. The delivery only enqueues; a worker
+            elsewhere downloads. ``None`` keeps the delivery path from queueing
+            anything (a process with no database, or a test of the ledger).
     """
 
     def __init__(
@@ -148,18 +147,11 @@ class WebhookController(DatabaseConnectionMixin):
         runs_data: RunData,
         deliveries: DeliveryLedger,
         tracker: RunTracker | None = None,
-        logs: RunLogCapture | None = None,
         database: ConnectionSource | None = None,
-        capture: CaptureSettings | None = None,
-        captures: CaptureQueue | None = None,
+        captures: CaptureQueueData | None = None,
     ) -> None:
         super().__init__(database=database)
-        self._capture_settings = capture or CaptureSettings()
-        self._captures = captures or CaptureQueue(
-            self._capture_settings,
-            {"run": self._capture_run, "job": self._capture_job},
-            enabled=database is not None,
-        )
+        self._captures = captures
         self._webhooks = webhooks
         self._readers = readers
         self._runs = runs
@@ -167,9 +159,6 @@ class WebhookController(DatabaseConnectionMixin):
         self._store = runs_data
         self._ledger = deliveries
         self._tracker = tracker
-        #: Step-log capture. A completion delivery is the earliest moment GitHub
-        #: still has the per-step files, so it is the moment to take them.
-        self._logs = logs
 
     # -- hooks -----------------------------------------------------------------
 
@@ -337,8 +326,7 @@ class WebhookController(DatabaseConnectionMixin):
             # The adoption reads the parent run from GitHub; it happens first so
             # that network time is not spent between the writes below.
             await self.ensure_parent_run(event_type, data)
-            notes: dict[str, str] = {}
-            handled = await self.handle_event(event_type, data, notes)
+            handled = await self.handle_event(event_type, data)
         except Exception as exc:  # pragma: no cover - defensive
             return await self.record_delivery(
                 event_type=event_type,
@@ -357,11 +345,6 @@ class WebhookController(DatabaseConnectionMixin):
             repository_full_name=repository_full_name,
             handled=handled,
             reason=REASON_PROCESSED if handled else REASON_IGNORED,
-            # What a completion capture stored, when there was one. The reason
-            # stays the delivery's own verdict; this rides behind it as the
-            # detail, which the ledger's consumers already split on ":" -- see
-            # the stream health's reason grouping.
-            detail=notes.get("capture", ""),
         )
 
     async def record_delivery(
@@ -458,37 +441,25 @@ class WebhookController(DatabaseConnectionMixin):
             reason=REASON_SIGNATURE_FAILED,
         )
 
-    async def handle_event(
-        self,
-        event_type: str,
-        payload: Mapping[str, Any],
-        notes: dict[str, str] | None = None,
-    ) -> bool:
+    async def handle_event(self, event_type: str, payload: Mapping[str, Any]) -> bool:
         """Dispatch a delivery to its handler.
 
         Args:
             event_type: GitHub's event name.
             payload: The parsed delivery body.
-            notes: Optional accumulator a handler can leave one line in, for the
-                ledger to carry. It exists so an outcome that is *not* the
-                delivery's own handled/ignored verdict -- what a completion
-                capture managed to store -- still reaches the record without
-                changing what the handler returns.
 
         Returns:
             ``True`` when the delivery was applied, ``False`` when it was ignored
             (unknown type, unsubscribed repository, unknown parent run).
         """
         if event_type == "workflow_run":
-            return await self.handle_workflow_run(payload, notes)
+            return await self.handle_workflow_run(payload)
         if event_type == "workflow_job":
             return await self.handle_workflow_job(payload)
         logger.debug("Ignoring unsupported webhook event '%s'", event_type)
         return False
 
-    async def handle_workflow_run(
-        self, payload: Mapping[str, Any], notes: dict[str, str] | None = None
-    ) -> bool:
+    async def handle_workflow_run(self, payload: Mapping[str, Any]) -> bool:
         """Handle a ``workflow_run`` event.
 
         The subscription is the authorization, not the trigger: a run of a
@@ -543,12 +514,15 @@ class WebhookController(DatabaseConnectionMixin):
         if run.latest_status == "completed" and self._tracker is not None:
             # Terminal state: stop tracking, so the tracker stays bounded.
             self._tracker.remove(github_run_id)
-        if run.latest_status == "completed" and self._logs is not None:
+        if run.latest_status == "completed" and self._captures is not None:
             # The per-step archive is freshest now, but downloading it must not
-            # hold GitHub's response. The queue coalesces redeliveries, bounds
-            # concurrency and drops overflow; any of those is repairable by a
-            # read while the archive window is still open.
-            self._captures.submit(CaptureRequest("run", f"run:{run.id}", (repo, run)))
+            # hold GitHub's response. One insert queues it; a worker anywhere
+            # downloads it under a lease. A redelivery collides on the target
+            # key, and a target served in the last freshness window is skipped
+            # inside the same statement.
+            await self._captures.enqueue(
+                KIND_RUN_ARCHIVE, github_run_id, repository_id=repo.id or 0
+            )
         return True
 
     async def handle_workflow_job(self, payload: Mapping[str, Any]) -> bool:
@@ -618,8 +592,19 @@ class WebhookController(DatabaseConnectionMixin):
             job.status,
             job.conclusion,
         )
-        if job.is_failed:
-            self._schedule_log_fetch(run, job)
+        if job.is_failed and self._captures is not None:
+            # The job's merged log is available now and cheap to queue; the
+            # download itself belongs to the worker, not to GitHub's request.
+            # The repository is the credential's address, so a delivery that
+            # cannot name one has nothing to queue against.
+            repo = await self._repository(payload)
+            if repo is not None:
+                await self._captures.enqueue(
+                    KIND_JOB_LOG,
+                    github_run_id,
+                    github_job_id,
+                    repository_id=repo.id or 0,
+                )
         # No step-log capture here. The archive is per run, and GitHub answers
         # ``404 Not Found`` for it until the whole run finishes -- measured on a
         # 12-job matrix, one 404 per job completion. Capture belongs to the run's
@@ -715,77 +700,6 @@ class WebhookController(DatabaseConnectionMixin):
         )
         return run
 
-    async def start_captures(self) -> None:
-        """Start the single drain task. Called by the webhook app's lifespan."""
-        await self._captures.start()
-
-    async def drain_captures(self) -> None:
-        """Let in-flight captures finish before the pool closes."""
-        await self._captures.drain()
-
-    @property
-    def capture_health(self) -> Any:
-        """Numbers for ``ci_status.health.capture``."""
-        return self._captures.snapshot()
-
-    async def _capture_run(self, payload: Any) -> None:
-        """Handler for a completed run; the short retry budget lives here."""
-        repo, run = payload
-        if self._logs is None:
-            return
-        started = time.perf_counter()
-        view = await self._logs.ensure(
-            repo,
-            run,
-            retry=True,
-            attempts=self._capture_settings.retries,
-            delay=self._capture_settings.retry_delay_seconds,
-        )
-        logger.info(
-            "Capture of run %s in %.2fs: %s",
-            run.github_run_id,
-            time.perf_counter() - started,
-            _capture_note(view),
-        )
-
-    async def _capture_job(self, payload: Any) -> None:
-        """Handler for one failed job's log."""
-        run, job = payload
-        await self._fetch_job_logs(run, job)
-
-    def _schedule_log_fetch(self, run: AsyncWorkflowRun, job: AsyncJob) -> None:
-        """Queue a failed job's log fetch without blocking the delivery."""
-        self._captures.submit(CaptureRequest("job", f"job:{job.id}", (run, job)))
-
-    async def _fetch_job_logs(self, run: AsyncWorkflowRun, job: AsyncJob) -> None:
-        """Fetch and store the logs of a failed job (best effort).
-
-        The credential is the group's business: the repository the run belongs to
-        is enough to ask, and an anonymous repository simply gets a refusal from
-        GitHub that is logged rather than raised.
-        """
-        try:
-            repo = await self._store.repository_of(run)
-            if repo is None:
-                return
-            content = await self._readers.get_job_logs(repo.full_name, job.github_job_id)
-            # The attempt is the authority for the month the row lands in, and
-            # the delivery already resolved the run -- one lookup, no derivation.
-            attempt = await self._store.latest_attempt(run)
-            await self._store.store_log(job, content, attempt)
-            logger.info(
-                "Stored %d byte(s) of logs for job %s of '%s'",
-                len(content),
-                job.github_job_id,
-                repo.full_name,
-            )
-        except GhatError as exc:
-            logger.warning("Could not fetch logs of job %s: %s", job.github_job_id, exc)
-        except Exception as exc:  # pragma: no cover - defensive
-            logger.warning(
-                "Unexpected error while fetching logs of job %s: %s", job.github_job_id, exc
-            )
-
 
 def _int(value: Any) -> int:
     """Coerce a GitHub scalar to ``int``, using ``0`` when it is not one."""
@@ -795,24 +709,6 @@ def _int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
-
-
-def _capture_note(view: Any) -> str:
-    """One line about what a completion capture actually got.
-
-    The shape is ``capture stored=<n> missing=<k>``, or ``capture <reason>``
-    when the capture declined to try -- ``already_captured`` (the read path got
-    there first), ``archive_unavailable`` (GitHub answered 404/5xx on every
-    attempt), ``not_step_archive`` (the archive carried no per-step split at
-    all). A stored count of ``0`` with a non-empty ``missing`` is the case that
-    matters: the window is running and nothing is in hand yet.
-    """
-    reason = getattr(view, "skipped_reason", "") or ""
-    if reason:
-        return f"capture {reason}"
-    stored = int(getattr(view, "steps_stored", 0) or 0)
-    missing = len(getattr(view, "missing_steps", ()) or ())
-    return f"capture stored={stored} missing={missing}"
 
 
 # -- the rows the flows above are built from ------------------------------

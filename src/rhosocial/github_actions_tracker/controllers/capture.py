@@ -1,217 +1,361 @@
 # src/rhosocial/github_actions_tracker/controllers/capture.py
-"""A bounded, in-process executor for log capture after a webhook delivery.
+"""The persistent capture queue: production, claiming and lifecycle.
 
-GitHub acknowledges a delivery when the request is answered, so nothing that
-downloads an archive or writes many rows may happen on that path. This module
-holds the work instead: a webhook adds one small request in constant time, and a
-single drain task performs them with a fixed concurrency.
+The in-process executor this replaces had no table: a restart forgot the work,
+and two processes could not tell each other what they were doing. The queue is
+one row per unit of work in ``ghat_capture_jobs``, and every operation that has
+to be atomic is one SQL statement:
 
-Three properties are deliberate:
+* **enqueue** is ``INSERT ... ON CONFLICT DO NOTHING`` (with the freshness
+  guard in the same statement), so a redelivery cannot create a second row;
+* **claim** is ``UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED)``, one
+  statement so the row lock and the state change cannot be separated -- the
+  connection is in autocommit mode, and a two-statement claim would release the
+  lock between them;
+* **heartbeat** and **finish** are guarded by ``lease_owner``: a worker whose
+  lease was reclaimed writes nothing.
 
-* **Coalescing** -- a request is keyed by run or job, so a redelivery of the same
-  event cannot queue a second download of the same archive.
-* **Bounded** -- pending plus in-flight work is capped. When the cap is hit the
-  oldest pending request is dropped, counted and *logged*, not silently lost.
-* **Best effort** -- the delivery ledger already records that GitHub was heard.
-  A capture dropped here is repaired by a read inside the one-hour archive
-  window; after that, the step split is simply unavailable, which was always
-  the contract.
+`repository_id` is on the row and a token is not. The worker resolves the
+repository-level service credential when it executes (``credential_unavailable``
+when there is none) -- never a user token, and never a secret stored in a queue
+row that outlives the request that made it.
 
-There is no table, no polling and no restart promise. What survives a restart
-is the delivery and the read path, which is why this is not the task queue the
-architecture rules forbid.
+Raw SQL here is deliberate: the ORM's expression surface has no
+``FOR UPDATE SKIP LOCKED`` claim or ``ON CONFLICT`` with a conditional
+``SELECT``, and splitting these into read-then-write would reintroduce the race
+the single statement removes.
 """
 
 from __future__ import annotations
 
-import asyncio
-import contextvars
 import logging
-from collections import Counter, OrderedDict
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
+
+from rhosocial.activerecord.backend.options import ExecutionOptions
+from rhosocial.activerecord.backend.schema.statement_type import StatementType
 
 from ..config import CaptureSettings
+from ..models.capture_job import (
+    KIND_RUN_ARCHIVE,
+    STATE_CANCELLED,
+    STATE_DONE,
+    STATE_DROPPED,
+    AsyncCaptureJob,
+)
+from .mixins import DatabaseConnectionMixin
 
 logger = logging.getLogger(__name__)
 
+#: Every statement below is DML with a ``RETURNING`` clause (or a plain
+#: ``SELECT``), so the result set must be asked for: ``execute`` defaults to
+#: DDL and would run the statement and throw its returned rows away.
+_RETURNING = ExecutionOptions(stmt_type=StatementType.DML, process_result_set=True)
+_SELECT = ExecutionOptions(stmt_type=StatementType.DQL)
+
+#: Insert one row unless the same target finished recently. The freshness
+#: window lives in the statement, not in a read before it: read-then-insert is
+#: the race the unique key would then have to absorb anyway.
+_INSERT = """
+INSERT INTO ghat_capture_jobs (kind, run_id, job_id, repository_id, state, not_before)
+SELECT %s, %s, %s, %s, 'pending', now()
+WHERE NOT EXISTS (
+    SELECT 1 FROM ghat_capture_jobs
+    WHERE kind = %s AND run_id = %s AND job_id IS NOT DISTINCT FROM %s
+      AND state = 'done'
+      AND finished_at IS NOT NULL
+      AND finished_at > now() - make_interval(secs => %s)
+)
+ON CONFLICT (kind, run_id, job_id) DO NOTHING
+RETURNING id
+"""
+
+#: Give a terminal row a new life. Only a finished target older than the
+#: freshness window is reopened; a pending or leased row stays as it is, which
+#: is what makes a duplicate delivery cheap.
+_REOPEN = """
+UPDATE ghat_capture_jobs
+SET state = 'pending', attempts = 0, not_before = now(),
+    lease_owner = NULL, lease_expires = NULL, heartbeat_at = NULL,
+    deadline = NULL, last_reason = NULL, finished_at = NULL,
+    cancel_requested = FALSE, repository_id = %s
+WHERE kind = %s AND run_id = %s AND job_id IS NOT DISTINCT FROM %s
+  AND state IN ('done', 'dropped', 'cancelled')
+  AND (
+      state <> 'done'
+      OR finished_at IS NULL
+      OR finished_at <= now() - make_interval(secs => %s)
+  )
+RETURNING id
+"""
+
+#: Take the oldest claimable row. A row is claimable when it is due, or when its
+#: lease expired (the worker that held it crashed). ``attempts`` increments
+#: here, so a crash still counts against the retry limit.
+_CLAIM = """
+UPDATE ghat_capture_jobs AS j
+SET state = 'leased',
+    lease_owner = %s,
+    lease_expires = now() + make_interval(secs => %s),
+    heartbeat_at = now(),
+    deadline = now() + make_interval(secs => %s),
+    attempts = j.attempts + 1,
+    last_reason = NULL
+WHERE j.id = (
+    SELECT c.id
+    FROM ghat_capture_jobs AS c
+    WHERE (c.state IN ('pending', 'failed') AND c.not_before <= now())
+       OR (c.state = 'leased' AND c.lease_expires IS NOT NULL AND c.lease_expires < now())
+    ORDER BY c.not_before ASC, c.id ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING j.id, j.kind, j.run_id, j.job_id, j.repository_id, j.attempts, j.deadline
+"""
+
+_HEARTBEAT = """
+UPDATE ghat_capture_jobs
+SET lease_expires = now() + make_interval(secs => %s), heartbeat_at = now()
+WHERE id = %s AND lease_owner = %s
+RETURNING id
+"""
+
+_CANCEL_REQUESTED = "SELECT cancel_requested FROM ghat_capture_jobs WHERE id = %s"
+
+_REQUEST_CANCEL = """
+UPDATE ghat_capture_jobs
+SET cancel_requested = TRUE
+WHERE id = %s AND state IN ('pending', 'leased', 'failed')
+RETURNING id
+"""
+
+#: Lease-guarded terminal write. ``lease_owner`` in the predicate is what keeps
+#: a worker that lost its lease from overwriting the new holder's row.
+_FINISH = """
+UPDATE ghat_capture_jobs
+SET state = %s, finished_at = now(), last_reason = %s,
+    lease_owner = NULL, lease_expires = NULL
+WHERE id = %s AND lease_owner = %s
+RETURNING id
+"""
+
+#: One failed claim: back off, or drop once the attempts are spent. The
+#: decision reads ``attempts`` from the row in the same statement, so two
+#: writers cannot disagree about which attempt this was.
+_FAIL = """
+UPDATE ghat_capture_jobs
+SET state = CASE WHEN attempts >= %s THEN 'dropped' ELSE 'failed' END,
+    last_reason = %s,
+    not_before = CASE
+        WHEN attempts >= %s THEN not_before
+        ELSE now() + make_interval(secs => %s)
+    END,
+    finished_at = CASE WHEN attempts >= %s THEN now() ELSE NULL END,
+    lease_owner = NULL, lease_expires = NULL
+WHERE id = %s AND lease_owner = %s
+RETURNING state, attempts
+"""
+
 
 @dataclass(frozen=True)
-class CaptureRequest:
-    """One piece of work, keyed so duplicates coalesce.
+class ClaimedCaptureJob:
+    """One row a worker now owns, as the claim returned it."""
 
-    ``payload`` is passed to the handler registered for ``kind``; it is a small
-    tuple of already-loaded rows, because the task starts within seconds and a
-    re-read would buy nothing.
-    """
-
+    id: int
     kind: str
-    key: str
-    payload: Any
+    run_id: int
+    job_id: int | None
+    repository_id: int
+    attempts: int
+    deadline: datetime | None
 
 
-@dataclass(frozen=True)
-class CaptureHealth:
-    """What ``ci_status`` reports about the executor."""
-
-    pending: int
-    in_flight: int
-    dropped: int
-    outcomes: dict[str, int]
-
-
-class CaptureQueue:
-    """Coalesce and execute webhook-triggered captures under a fixed limit."""
+class CaptureQueueData(DatabaseConnectionMixin):
+    """The rows behind the queue: one method per operation a producer or consumer needs."""
 
     def __init__(
         self,
-        settings: CaptureSettings,
-        handlers: dict[str, Callable[[Any], Awaitable[None]]],
         *,
-        enabled: bool = True,
+        database=None,
+        settings: CaptureSettings | None = None,
+        **kwargs,
     ) -> None:
-        self._settings = settings
-        self._handlers = dict(handlers)
-        self._enabled = enabled
-        self._pending: OrderedDict[str, CaptureRequest] = OrderedDict()
-        self._in_flight: dict[str, asyncio.Task[None]] = {}
-        self._wake = asyncio.Event()
-        self._closing = False
-        self._task: asyncio.Task[None] | None = None
-        self._dropped = 0
-        self._outcomes: Counter[str] = Counter()
+        super().__init__(database=database, **kwargs)
+        self._settings = settings or CaptureSettings()
 
-    # -- submit ---------------------------------------------------------------
+    # -- production -----------------------------------------------------------
 
-    def submit(self, request: CaptureRequest) -> None:
-        """Add one request without waiting, or drop it if the queue is full."""
-        if not self._enabled or self._closing or request.kind not in self._handlers:
-            self._dropped += 1
-            logger.warning("Capture queue is closed; deferred to read path: %s", request.key)
-            return
-        if request.key in self._pending or request.key in self._in_flight:
-            return
+    async def enqueue(
+        self,
+        kind: str,
+        run_id: int,
+        job_id: int | None = None,
+        *,
+        repository_id: int,
+        freshness_seconds: int | None = None,
+    ) -> int | None:
+        """Queue one capture, or answer ``None`` when it is already covered.
 
-        total = len(self._pending) + len(self._in_flight)
-        if total >= self._settings.max_pending:
-            oldest, _ = self._pending.popitem(last=False)
-            self._dropped += 1
-            logger.warning(
-                "Capture queue full (%d); dropped '%s' (kept '%s'); deferred to read path",
-                total,
-                oldest,
-                request.key,
-            )
+        Args:
+            kind: ``run_archive`` or ``job_log``.
+            run_id: GitHub run id.
+            job_id: GitHub job id for ``job_log``; ``None`` for a run archive.
+            repository_id: Local repository row, the address of the credential.
+            freshness_seconds: Override the configured freshness window.
 
-        self._pending[request.key] = request
-        logger.debug(
-            "Capture queued: %s pending=%d in_flight=%d",
-            request.key,
-            len(self._pending),
-            len(self._in_flight),
-        )
-
-        # The drain may be waiting on the event; a fresh context keeps a webhook
-        # request's connection binding out of the tasks it creates.
-        def wake() -> None:
-            self._wake.set()
-
-        contextvars.Context().run(wake)
-
-    # -- lifecycle ------------------------------------------------------------
-
-    async def start(self) -> None:
-        """Start the drain task in an empty context, safe to call more than once.
-
-        ``asyncio.create_task`` copies the calling context. A drain started from
-        a webhook request would inherit its connection binding, and every
-        handler task would inherit it in turn and keep using it after the
-        response returned the connection to the pool. Starting in a fresh
-        context makes all descendants clean.
+        Returns:
+            The row id that is now queued, or ``None`` when a fresh done row or
+            an active row already covers the target.
         """
-        if self._task is None:
-
-            def start() -> None:
-                self._task = asyncio.create_task(self._drain())
-
-            contextvars.Context().run(start)
-            logger.debug("Capture queue started (concurrency=%d)", self._settings.concurrency)
-
-    async def drain(self) -> None:
-        """Stop accepting work and let in-flight captures finish or be cancelled."""
-        self._closing = True
-        self._wake.set()
-        if self._task is not None:
-            try:
-                await asyncio.wait_for(self._task, timeout=self._settings.drain_timeout_seconds)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
-                self._task.cancel()
-            self._task = None
-        if self._in_flight:
-            tasks = list(self._in_flight.values())
-            done, pending = await asyncio.wait(tasks, timeout=self._settings.drain_timeout_seconds)
-            cancelled = [key for key, task in self._in_flight.items() if task in pending]
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
-                logger.warning(
-                    "Capture cancelled at shutdown: %s; deferred to read path",
-                    ", ".join(cancelled),
-                )
-            for task in done:
-                task.result() if not task.cancelled() else None
-
-    def snapshot(self) -> CaptureHealth:
-        """Current numbers for the health answer."""
-        return CaptureHealth(
-            pending=len(self._pending),
-            in_flight=len(self._in_flight),
-            dropped=self._dropped,
-            outcomes=dict(self._outcomes),
+        freshness = (
+            self._settings.freshness_seconds
+            if freshness_seconds is None
+            else max(0, freshness_seconds)
         )
+        async with self.connection():
+            backend = AsyncCaptureJob.backend()
+            inserted = await backend.execute(
+                _INSERT,
+                (kind, run_id, job_id, repository_id, kind, run_id, job_id, freshness),
+                options=_RETURNING,
+            )
+            if inserted.data:
+                return int(inserted.data[0]["id"])
+            reopened = await backend.execute(
+                _REOPEN, (repository_id, kind, run_id, job_id, freshness), options=_RETURNING
+            )
+            if reopened.data:
+                logger.info(
+                    "Reopened capture job %s for %s run=%s job=%s",
+                    reopened.data[0]["id"],
+                    kind,
+                    run_id,
+                    job_id,
+                )
+                return int(reopened.data[0]["id"])
+        return None
 
-    # -- internals ------------------------------------------------------------
+    # -- consumption ----------------------------------------------------------
 
-    async def _drain(self) -> None:
-        """Take pending work while there is capacity; otherwise wait for an event."""
-        try:
-            while True:
-                while self._pending and len(self._in_flight) < self._settings.concurrency:
-                    key, request = self._pending.popitem(last=False)
-                    task = asyncio.create_task(self._execute(key, request))
-                    self._in_flight[key] = task
-                    task.add_done_callback(lambda _t, k=key: self._in_flight.pop(k, None))
+    async def claim(
+        self,
+        owner: str,
+        *,
+        lease_ttl: float,
+        timeout: float,
+    ) -> ClaimedCaptureJob | None:
+        """Lease the oldest claimable row to ``owner``, or answer ``None``.
 
-                if self._in_flight:
-                    await asyncio.wait(
-                        list(self._in_flight.values()),
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    continue
+        Args:
+            owner: ``<instance>:<pid>:<rand>``, written to ``lease_owner``.
+            lease_ttl: Seconds the lease lasts without a heartbeat.
+            timeout: Seconds until the row's deadline (the download budget).
+        """
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _CLAIM, (owner, lease_ttl, timeout), options=_RETURNING
+            )
+            if not result.data:
+                return None
+            row = result.data[0]
+        job = ClaimedCaptureJob(
+            id=int(row["id"]),
+            kind=str(row["kind"]),
+            run_id=int(row["run_id"]),
+            job_id=None if row["job_id"] is None else int(row["job_id"]),
+            repository_id=int(row["repository_id"]),
+            attempts=int(row["attempts"]),
+            deadline=row["deadline"],
+        )
+        logger.info(
+            "Claimed capture job %s (%s run=%s job=%s) attempt %s by %s",
+            job.id,
+            job.kind,
+            job.run_id,
+            job.job_id,
+            job.attempts,
+            owner,
+        )
+        return job
 
-                if self._closing:
-                    return
-                self._wake.clear()
-                if not self._pending:
-                    await self._wake.wait()
-        except asyncio.CancelledError:
-            raise
+    async def heartbeat(self, job_id: int, owner: str, *, lease_ttl: float) -> bool:
+        """Renew one lease. ``False`` means the row is gone or owned by someone else."""
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _HEARTBEAT, (lease_ttl, job_id, owner), options=_RETURNING
+            )
+            return bool(result.data)
 
-    async def _execute(self, key: str, request: CaptureRequest) -> None:
-        """Run one handler; a failure is a counted outcome, never a dead drain."""
-        try:
-            await self._handlers[request.kind](request.payload)
-        except asyncio.CancelledError:
-            self._outcomes["cancelled"] += 1
-            raise
-        except Exception as exc:  # noqa: BLE001 - best-effort side effect
-            reason = type(exc).__name__
-            self._outcomes[reason] += 1
-            logger.warning("Capture %s failed: %s: %s", key, reason, exc)
-        else:
-            self._outcomes["ok"] += 1
+    async def cancel_requested(self, job_id: int) -> bool:
+        """Whether an admin asked this row to stop."""
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _CANCEL_REQUESTED, (job_id,), options=_SELECT
+            )
+            rows = result.data or []
+            return bool(rows and rows[0]["cancel_requested"])
+
+    async def request_cancel(self, job_id: int) -> bool:
+        """Ask a queued or leased row to stop; ``True`` when one matched."""
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _REQUEST_CANCEL, (job_id,), options=_RETURNING
+            )
+            return bool(result.data)
+
+    async def finish(
+        self,
+        job_id: int,
+        owner: str,
+        *,
+        state: str = STATE_DONE,
+        reason: str | None = None,
+    ) -> bool:
+        """Write a terminal state, if ``owner`` still holds the lease."""
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _FINISH, (state, reason, job_id, owner), options=_RETURNING
+            )
+            return bool(result.data)
+
+    async def fail(
+        self,
+        job_id: int,
+        owner: str,
+        reason: str,
+        *,
+        max_attempts: int,
+        delay: float,
+    ) -> str | None:
+        """Record a retryable failure: back off, or drop when attempts are spent.
+
+        Returns the new state (``failed`` or ``dropped``), or ``None`` when the
+        lease was lost and nothing was written.
+        """
+        async with self.connection():
+            result = await AsyncCaptureJob.backend().execute(
+                _FAIL,
+                (max_attempts, reason, max_attempts, max(0.0, delay), max_attempts, job_id, owner),
+                options=_RETURNING,
+            )
+            if not result.data:
+                return None
+            row = result.data[0]
+        state = str(row["state"])
+        logger.info(
+            "Capture job %s attempt %s: %s (%s)",
+            job_id,
+            row["attempts"],
+            reason,
+            "dropped" if state == STATE_DROPPED else "will retry",
+        )
+        return state
 
 
-__all__ = ["CaptureHealth", "CaptureQueue", "CaptureRequest"]
+__all__ = [
+    "CaptureQueueData",
+    "ClaimedCaptureJob",
+    "KIND_RUN_ARCHIVE",
+    "STATE_CANCELLED",
+    "STATE_DONE",
+]

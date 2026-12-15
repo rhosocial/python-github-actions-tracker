@@ -23,6 +23,13 @@ from here except to name a type.
 
 from __future__ import annotations
 
+from .capture import CaptureQueueData, ClaimedCaptureJob
+from .capture_worker import (
+    CaptureExecutor,
+    CaptureOutcome,
+    CaptureWorker,
+    LogCaptureExecutor,
+)
 from .directory import UserDirectoryController
 from .dispatch import DispatchController
 from .logs import RunLogCapture
@@ -36,7 +43,13 @@ from .webhook import DeliveryLedger, WebhookController
 from .workflow import WorkflowController
 
 __all__ = [
+    "CaptureExecutor",
+    "CaptureOutcome",
+    "CaptureQueueData",
+    "CaptureWorker",
+    "ClaimedCaptureJob",
     "DispatchController",
+    "LogCaptureExecutor",
     "QueryController",
     "RepositoryController",
     "RepositoryData",

@@ -162,33 +162,50 @@ class LogSettings:
 
 @dataclass(frozen=True)
 class CaptureSettings:
-    """The webhook-triggered log capture executor.
+    """The persistent capture queue: who consumes it, and how hard it tries.
 
     This is deliberately separate from :class:`LogSettings`: the latter budgets
     a *read* that asked for logs (6 attempts, 60 seconds apart), while these
-    numbers bound a best-effort side effect that must never hold the webhook
-    response. A failed capture here is dropped and repaired by that read path.
+    numbers bound a background consumer whose work must never hold the webhook
+    response. The queue is a table, so a failure here is retried by a lease
+    rather than dropped and repaired only by a read.
     """
 
-    #: How many captures may be downloading/writing at once.
-    concurrency: int = 4
-    #: Upper bound on pending + in-flight requests. Excess is dropped, counted,
-    #: and left to the read path rather than growing without limit.
-    max_pending: int = 1000
-    #: How long shutdown waits for in-flight captures before cancelling them.
-    drain_timeout_seconds: float = 5.0
-    #: Retries inside one webhook-triggered capture.
+    #: Whether a process with a database starts the queue consumer at all. The
+    #: webhook is the producer; any application may be the consumer, so this is
+    #: a deployment choice, not a property of the webhook listener -- off by
+    #: default, and exactly one process of a deployment turns it on.
+    worker_enabled: bool = False
+    #: How many jobs one process downloads at once.
+    workers: int = 1
+    #: A done row younger than this makes a new enqueue of the same target a
+    #: no-op: the archive cannot have gained anything worth a second download.
+    freshness_seconds: int = 900
+    #: How many claims one row may take before it is dropped.
+    max_attempts: int = 3
+    #: Wall-clock budget of one download, enforced by the worker.
+    timeout_seconds: float = 120.0
+    #: How often a leased row renews its lease, and checks for cancellation.
+    heartbeat_seconds: float = 15.0
+    #: The instance name in ``lease_owner``. Empty means the host name.
+    instance_id: str = ""
+    #: Retries inside one archive download (distinct from :attr:`max_attempts`,
+    #: which counts claims of the queue row).
     retries: int = 3
     #: Seconds between those retries.
     retry_delay_seconds: float = 5.0
 
     @classmethod
     def from_env(cls) -> CaptureSettings:
-        """Build settings from the ``GHAT_CAPTURE_*`` variables."""
+        """Build settings from the ``GHAT_CAPTURE_*`` and ``GHAT_INSTANCE_ID`` variables."""
         return cls(
-            concurrency=max(1, _int_env("GHAT_CAPTURE_CONCURRENCY", 4)),
-            max_pending=max(1, _int_env("GHAT_CAPTURE_MAX_PENDING", 1000)),
-            drain_timeout_seconds=max(0.0, _float_env("GHAT_CAPTURE_DRAIN_TIMEOUT_SECONDS", 5.0)),
+            worker_enabled=_bool_env("GHAT_CAPTURE_WORKER_ENABLED", False),
+            workers=max(1, _int_env("GHAT_CAPTURE_WORKERS", 1)),
+            freshness_seconds=max(0, _int_env("GHAT_CAPTURE_FRESHNESS_SECONDS", 900)),
+            max_attempts=max(1, _int_env("GHAT_CAPTURE_MAX_ATTEMPTS", 3)),
+            timeout_seconds=max(1.0, _float_env("GHAT_CAPTURE_TIMEOUT_SECONDS", 120.0)),
+            heartbeat_seconds=max(0.1, _float_env("GHAT_CAPTURE_HEARTBEAT_SECONDS", 15.0)),
+            instance_id=os.getenv("GHAT_INSTANCE_ID", ""),
             retries=max(1, _int_env("GHAT_CAPTURE_WEBHOOK_RETRIES", 3)),
             retry_delay_seconds=max(
                 0.0, _float_env("GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS", 5.0)

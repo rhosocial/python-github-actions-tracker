@@ -94,6 +94,10 @@ services:
       GHAT_REST_PORT: "8000"
       GHAT_WEBHOOK_HOST: 0.0.0.0
       GHAT_WEBHOOK_PORT: "18080"
+      # The webhook only enqueues; this process consumes the queue. One
+      # consumer per deployment is enough -- the lease makes a second safe,
+      # not useful. Set it to 0 to leave consumption to another service.
+      GHAT_CAPTURE_WORKER_ENABLED: ${GHAT_CAPTURE_WORKER_ENABLED:-1}
       # The HMAC secret of the GitHub webhooks. It belongs in docker/stack.env,
       # which is git-ignored, so it never reaches the image or the repository.
       # TLS material mounted from the host; nothing here enters the image.

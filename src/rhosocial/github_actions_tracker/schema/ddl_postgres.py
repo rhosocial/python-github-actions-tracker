@@ -353,8 +353,8 @@ def render_create_index(table: Table) -> list[str]:
     """
     from rhosocial.activerecord.backend.expression.objects import Index as IndexNode
     from rhosocial.activerecord.backend.expression.objects import Table as TableNode
-    from rhosocial.activerecord.backend.expression.statements.ddl_index import (
-        CreateIndexStatement,
+    from rhosocial.activerecord.backend.impl.postgres.expression.ddl.index_definition import (
+        PostgresCreateIndexExpression,
     )
 
     d = dialect()
@@ -362,13 +362,16 @@ def render_create_index(table: Table) -> list[str]:
     for index in table.indexes:
         if index.method == "gin" or index.opclass:
             continue
-        sql, params = CreateIndexStatement(
+        # The Postgres expression, not the generic one: NULLS NOT DISTINCT is a
+        # PostgreSQL-only option and the generic node has no field for it.
+        sql, params = PostgresCreateIndexExpression(
             d,
             index=IndexNode(d, index.name),
             table=TableNode(d, table.name),
             columns=list(index.columns),
             unique=index.unique,
             if_not_exists=True,
+            nulls_not_distinct=index.nulls_not_distinct,
         ).to_sql()
         if params:
             raise ValueError(f"index '{index.name}' produced bind parameters {params!r}")

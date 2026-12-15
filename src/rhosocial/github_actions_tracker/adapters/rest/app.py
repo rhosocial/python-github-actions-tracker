@@ -116,17 +116,17 @@ def create_app(
         # webhook` builds it inside this lifespan, so assembly-time wiring
         # would capture None. Registered before any request is served.
         _mount_webhook_shell(app, ready)
-        # Webhook-triggered log capture runs in this process only. Start its
-        # bounded drain with the app and let in-flight writes finish before the
-        # pool closes; nothing else in this service starts it.
-        webhook = getattr(ready, "webhook", None)
-        if getattr(webhook, "capture_health", None) is not None:
-            await webhook.start_captures()
+        # The capture queue's consumer, when this deployment runs one. The
+        # webhook only enqueues; this is the other half, and it is idempotent
+        # because `serve all` runs two lifespans over one container.
+        worker = getattr(ready, "capture_worker", None)
+        if worker is not None:
+            await worker.start()
         try:
             yield
         finally:
-            if getattr(webhook, "capture_health", None) is not None:
-                await webhook.drain_captures()
+            if worker is not None:
+                await worker.stop()
             if owned is not None:
                 await owned.close()
 

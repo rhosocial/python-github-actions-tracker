@@ -45,6 +45,7 @@ EXPECTED_TABLES = (
     "ghat_step_logs",
     "ghat_job_logs",
     "ghat_webhook_delivery",
+    "ghat_capture_jobs",
     "ghat_pat_credentials",
 )
 
@@ -278,6 +279,19 @@ def test_repository_access_is_a_join_table_not_an_owner_column() -> None:
     assert 'REFERENCES "ghat_users"' in access
     assert 'REFERENCES "ghat_repositories"' in access
     assert '"registered_at" TIMESTAMP WITH TIME ZONE NOT NULL' in access
+
+
+def test_the_capture_queue_target_key_treats_a_null_job_as_one_value() -> None:
+    """A run-level row has no job id, and PostgreSQL's default would let it repeat.
+
+    ``UNIQUE (kind, run_id, job_id)`` without ``NULLS NOT DISTINCT`` does not
+    dedupe a run archive at all: every NULL is distinct from every other NULL.
+    The index is what makes a redelivery one row.
+    """
+    statements = [item for item in _rendered() if "uq_capture_jobs_target" in item]
+    assert len(statements) == 1
+    assert '"job_id"' in statements[0]
+    assert "NULLS NOT DISTINCT" in statements[0]
 
 
 def test_drop_order_covers_every_table_and_legacy_name() -> None:

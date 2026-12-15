@@ -25,6 +25,7 @@ from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnecti
 
 from rhosocial.github_actions_tracker import models
 from rhosocial.github_actions_tracker.models import (
+    CaptureJob,
     GhatUser,
     Job,
     JobLog,
@@ -49,6 +50,7 @@ SYNC_MODELS = (
     JobLog,
     GhatUser,
     UserRepository,
+    CaptureJob,
 )
 
 

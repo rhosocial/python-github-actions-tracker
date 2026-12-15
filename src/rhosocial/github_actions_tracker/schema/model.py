@@ -149,6 +149,12 @@ class Index:
     #: a trigram index answer substring matches; it is a property of the index,
     #: not of the queries against it.
     opclass: str | None = None
+    #: Whether a UNIQUE index treats NULL as equal to NULL. PostgreSQL's default
+    #: is the opposite (every NULL is distinct), which silently disables a
+    #: dedupe key that has a nullable column in it -- the capture queue keys a
+    #: run-level row by ``(kind, run_id, NULL)`` and two of those would not
+    #: collide. Only meaningful together with ``unique``.
+    nulls_not_distinct: bool = False
 
 
 @dataclass(frozen=True)
@@ -223,6 +229,7 @@ class Schema:
         return (
             # No foreign keys: it can be dropped at any point.
             "ghat_webhook_delivery",
+            "ghat_capture_jobs",
             "ghat_job_logs",
             "ghat_step_logs",
             "ghat_steps",
@@ -708,6 +715,75 @@ CORE_SCHEMA = Schema(
                 # Redelivery detection and "what happened to this delivery?".
                 Index("idx_delivery_delivery_id", ("delivery_id",)),
                 Index("idx_delivery_run", ("github_run_id",)),
+            ),
+        ),
+        Table(
+            # One row per unit of log-capture work, so the work survives the
+            # process that accepted it. The webhook only enqueues (one insert)
+            # and answers GitHub; a worker anywhere claims the row under a lease
+            # and does the download outside any database connection.
+            #
+            # Nothing here holds log text. The payload is a pair of GitHub ids
+            # plus the local repository id -- enough to resolve the credential
+            # and the rows at execution time, and nothing that grows with a log.
+            #
+            # run_id / job_id are GitHub's ids (BIGINT, globally unique), not
+            # local row ids: a delivery may name a run before this database has
+            # adopted it, and the worker resolves the row when it executes.
+            # job_id is NULL for a run-level archive -- which is why the dedupe
+            # key is a UNIQUE index with NULLS NOT DISTINCT: PostgreSQL's default
+            # treats every NULL as distinct and would let two run-level rows for
+            # one run coexist.
+            #
+            # repository_id is the local row (INTEGER, like every other local
+            # key): it is how the worker finds the repository-level service
+            # credential without ever touching a user token.
+            name="ghat_capture_jobs",
+            columns=(
+                _SERIAL,
+                # job_log | run_archive
+                Column("kind", ColumnType.VARCHAR, length=32, nullable=False),
+                Column("run_id", ColumnType.BIGINT, nullable=False),
+                Column("job_id", ColumnType.BIGINT),
+                Column("repository_id", ColumnType.INTEGER, nullable=False),
+                # pending | leased | done | failed | dropped | cancelled
+                Column("state", ColumnType.VARCHAR, length=16, nullable=False, default="pending"),
+                # Claims so far. Incremented at claim time, so a crash counts too.
+                Column("attempts", ColumnType.INTEGER, nullable=False, default=0),
+                # Earliest time the row may be claimed again: set on enqueue and
+                # pushed forward by the exponential backoff of a failure.
+                Column("not_before", ColumnType.TIMESTAMPTZ, nullable=False, default=DefaultNow()),
+                # Who holds the row: <instance>:<pid>:<rand>. NULL when free.
+                Column("lease_owner", ColumnType.VARCHAR, length=255),
+                Column("lease_expires", ColumnType.TIMESTAMPTZ),
+                Column("heartbeat_at", ColumnType.TIMESTAMPTZ),
+                # Cooperative cancellation, written by an admin surface and read
+                # by the worker at its checkpoints.
+                Column("cancel_requested", ColumnType.BOOLEAN, nullable=False, default=False),
+                # The wall-clock budget of one execution, fixed at claim time.
+                Column("deadline", ColumnType.TIMESTAMPTZ),
+                # A terminal reason code -- never log text. "credential_unavailable"
+                # and "capture_closed" are the two an operator acts on differently.
+                Column("last_reason", ColumnType.VARCHAR, length=64),
+                _TIMESTAMP_CREATED,
+                Column("finished_at", ColumnType.TIMESTAMPTZ),
+            ),
+            foreign_keys=(
+                ForeignKey("repository_id", "ghat_repositories", on_delete=OnDelete.CASCADE),
+            ),
+            indexes=(
+                # The claim query: the oldest claimable row of a state.
+                Index("idx_capture_jobs_state", ("state", "not_before")),
+                # Dedupe (a fresh done row) and the retention cleanup.
+                Index("idx_capture_jobs_finished", ("finished_at",)),
+                # The target key: one row per run/job, whatever its state, with
+                # NULL job_id equal to NULL. See the table comment.
+                Index(
+                    "uq_capture_jobs_target",
+                    ("kind", "run_id", "job_id"),
+                    unique=True,
+                    nulls_not_distinct=True,
+                ),
             ),
         ),
     ),

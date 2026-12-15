@@ -379,7 +379,7 @@ class TestTheJobDelivery:
         repo = await subscribe(fake, full_name=REPO)
         await RunData().adopt_run(repo, _run_payload(status="in_progress"))
         fake.run_log_archive = _archive()
-        service = make_webhook_service(client=fake, logs=_capture(fake))
+        service = make_webhook_service(client=fake)
 
         payload = {
             "action": "completed",
@@ -762,7 +762,7 @@ class TestHealingAStaleJob:
         fake = _fake()
         repo = await subscribe(fake, full_name=REPO)
         await RunData().adopt_run(repo, _run_payload(status="in_progress"))
-        service = make_webhook_service(client=fake, logs=_capture(fake))
+        service = make_webhook_service(client=fake)
         payload = {
             "action": "completed",
             "repository": {"id": 91, "full_name": REPO},

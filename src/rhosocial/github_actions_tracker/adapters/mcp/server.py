@@ -435,11 +435,23 @@ class _DatabaseBoundApp:
                 startup = getattr(database, "startup_connection", None) or database.connection
                 async with startup():
                     self._services.bind(await Container.start(database))
+                # The capture queue's consumer, when this deployment runs one
+                # on the MCP listener too. Idempotent: the container is built
+                # once, and a disabled worker is simply absent.
+                worker = getattr(self._services, "capture_worker", None)
+                if worker is not None:
+                    await worker.start()
 
     def _tap_shutdown(self, send: Any) -> Any:
         async def tapped(message: Any) -> None:
             await send(message)
-            if message["type"] == "lifespan.shutdown.complete" and self._database:
+            if message["type"] != "lifespan.shutdown.complete":
+                return
+            if self._services.bound:
+                worker = getattr(self._services, "capture_worker", None)
+                if worker is not None:
+                    await worker.stop()
+            if self._database:
                 database, self._database = self._database, None
                 await database.close()
 

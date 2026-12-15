@@ -34,6 +34,7 @@ from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnecti
 from rhosocial.github_actions_tracker.core.exceptions import GithubAPIError
 from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import (
+    AsyncCaptureJob,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncJob,
@@ -71,6 +72,7 @@ ASYNC_MODELS: tuple[type, ...] = (
     AsyncWebhookDelivery,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
+    AsyncCaptureJob,
 )
 
 
@@ -421,7 +423,7 @@ def make_webhook_service(
     tracker=None,
     database=None,
     credential=None,
-    logs=None,
+    captures=None,
 ):
     """The push-channel service over a fake transport.
 
@@ -449,7 +451,7 @@ def make_webhook_service(
         deliveries=DeliveryLedger(database=database),
         tracker=tracker,
         database=database,
-        logs=logs,
+        captures=captures,
     )
 
 

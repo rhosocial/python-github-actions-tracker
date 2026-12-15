@@ -36,6 +36,7 @@ from .config import Settings, get_settings
 from .core.exceptions import DatabaseUnavailableError, ValidationError
 from .credentials import PROVIDER_MODELS
 from .models import (
+    AsyncCaptureJob,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncJob,
@@ -93,6 +94,7 @@ MODELS: tuple[type, ...] = (
     AsyncStep,
     AsyncStepLog,
     AsyncJobLog,
+    AsyncCaptureJob,
 )
 
 

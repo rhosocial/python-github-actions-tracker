@@ -32,8 +32,11 @@ from .authorization.loader import WebhookSecretLoader
 from .certificates import CertificateInspector, hostname_of
 from .config import Settings, get_settings
 from .controllers import (
+    CaptureQueueData,
+    CaptureWorker,
     DeliveryLedger,
     DispatchController,
+    LogCaptureExecutor,
     QueryController,
     RepositoryController,
     RepositoryData,
@@ -118,6 +121,10 @@ class Container:
     #: asking the engine how full it is crosses every controller's boundary, so
     #: it belongs to the composition root.
     capacity: CapacityAdvisor | None = None
+    #: The capture queue consumer, started and stopped by an application's
+    #: lifespan. ``None`` when the process has no database or the deployment
+    #: turned the worker off -- the queue still accepts work in that case.
+    capture_worker: CaptureWorker | None = None
 
     # -- construction ----------------------------------------------------------
 
@@ -165,6 +172,26 @@ class Container:
             runs_data=runs_data,
             settings=resolved_settings.logs,
         )
+        capture_queue = CaptureQueueData(database=database, settings=resolved_settings.capture)
+        # The consumer needs a database to lease rows from; the producer (the
+        # webhook) enqueues even without one running in this process. Built only
+        # when the deployment asks for it, so a test or CLI process that opens a
+        # container does not start a background loop.
+        capture_worker: CaptureWorker | None = None
+        if database is not None and resolved_settings.capture.worker_enabled:
+            capture_worker = CaptureWorker(
+                queue=capture_queue,
+                executor=LogCaptureExecutor(
+                    queue=capture_queue,
+                    runs_data=runs_data,
+                    logs=logs,
+                    readers=github_runs,
+                    credential_for=cls._capture_credential(credential),
+                    retries=resolved_settings.capture.retries,
+                    retry_delay_seconds=resolved_settings.capture.retry_delay_seconds,
+                ),
+                settings=resolved_settings.capture,
+            )
         # The capacity question needs the engine, not the controllers: it asks
         # the introspector directly and reports "not answerable" when the engine
         # has no such questions. Built unconditionally -- a deployment without a
@@ -236,12 +263,12 @@ class Container:
                 runs_data=runs_data,
                 deliveries=ledger,
                 tracker=shared_tracker,
-                logs=logs,
                 database=database,
-                capture=resolved_settings.capture,
+                captures=capture_queue,
             ),
             workflow=WorkflowController(repositories=repositories, trigger=trigger),
             capacity=capacity,
+            capture_worker=capture_worker,
             database=database,
             credential=credential,
             tracker=shared_tracker,
@@ -479,6 +506,25 @@ class Container:
                 if repo is None:
                     return None
                 return await resolve_for_repository(repo)
+
+        return resolve
+
+    @staticmethod
+    def _capture_credential(ambient: Any):
+        """``repo -> credential`` for the capture worker, at execution time.
+
+        The worker has no user behind it, so this is the repository-level
+        service credential: the binding when one exists, the process's ambient
+        service PAT otherwise. Never a user token -- there is no user in scope
+        to resolve one from.
+
+        The reads behind one answer borrow the caller's connection scope (the
+        worker opens one around this call): no GitHub call happens inside it.
+        """
+
+        async def resolve(repo: Any) -> Any | None:
+            credential = await resolve_for_repository(repo)
+            return credential if credential is not None else ambient
 
         return resolve
 
