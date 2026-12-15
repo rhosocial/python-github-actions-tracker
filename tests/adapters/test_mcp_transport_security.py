@@ -37,7 +37,7 @@ class TestTheAllowlistIsDerivedFromThePublishedName:
 
     def test_the_host_a_client_actually_sends_is_allowed(self, monkeypatch) -> None:
         """``Host`` carries the port, and the wildcard is what matches it."""
-        name = "github-actions-tracker-mcp.n.rho.im"
+        name = "tracker-mcp.example.com"
         settings = _transport_security(f"https://{name}:8001/mcp")
         assert settings is not None
         host = f"{name}:8001"
