@@ -155,7 +155,9 @@ def build_capture_web_app(
         gettext = translations(locale).gettext
         status, title, message, values = resolve_error(code, gettext, params)
         return HTMLResponse(
-            _environment(locale).get_template("web_error.html").render(
+            _environment(locale)
+            .get_template("web_error.html")
+            .render(
                 title=title,
                 message=message,
                 error_code=code,
@@ -203,7 +205,9 @@ def build_capture_web_app(
         token, headers = _csrf_token(request, csrf_config)
         locale = getattr(request.state, "locale", DEFAULT_LOCALE)
         return HTMLResponse(
-            _environment(locale).get_template("capture_queue.html").render(
+            _environment(locale)
+            .get_template("capture_queue.html")
+            .render(
                 summary=summary,
                 page=page,
                 states=CAPTURE_STATE_NAMES,

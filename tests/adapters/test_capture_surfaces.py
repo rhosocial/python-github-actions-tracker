@@ -256,9 +256,7 @@ def _console_app(principal: Principal | None):
 
 
 def test_web_console_admits_the_admin_scope_and_refuses_everyone_else() -> None:
-    with TestClient(
-        _console_app(Principal("alice", frozenset({ADMIN_SCOPE})))
-    ) as client:
+    with TestClient(_console_app(Principal("alice", frozenset({ADMIN_SCOPE})))) as client:
         allowed = client.get("/admin/capture")
 
     with TestClient(_console_app(Principal("bob", frozenset()))) as client:

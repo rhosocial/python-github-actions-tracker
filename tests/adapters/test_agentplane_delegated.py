@@ -340,9 +340,7 @@ async def test_a_session_cookie_reaches_the_delegated_page_and_redeems(bound) ->
     await _seed()
     slice_ = _slice()
     link = await _issue(slice_.mcp)
-    identity = WebSessionIdentity(
-        _SessionResolver(), cookie_name="RHOSOCIAL_ACCESS"
-    )
+    identity = WebSessionIdentity(_SessionResolver(), cookie_name="RHOSOCIAL_ACCESS")
     web = build_delegated_web_app(
         slice_.container,
         store=slice_.store,
@@ -350,9 +348,7 @@ async def test_a_session_cookie_reaches_the_delegated_page_and_redeems(bound) ->
         identity_resolver=identity,
     )
 
-    async with _client(
-        web, cookies={"RHOSOCIAL_ACCESS": "session-token"}
-    ) as client:
+    async with _client(web, cookies={"RHOSOCIAL_ACCESS": "session-token"}) as client:
         view = await client.get(f"{DELEGATED_PREFIX}/{link['uuid']}")
         assert view.status_code == 200, view.text
         submit = await client.post(
