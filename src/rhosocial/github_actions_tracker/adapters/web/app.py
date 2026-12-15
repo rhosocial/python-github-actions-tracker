@@ -41,6 +41,7 @@ def create_web_app(
     store: Any,
     identity_resolver: Any = None,
     authorize: AdminCheck | None = None,
+    login_url: str = "",
 ) -> FastAPI:
     """Assemble the browser-facing app.
 
@@ -61,6 +62,7 @@ def create_web_app(
         container,
         store=store,
         identity_resolver=identity_resolver,
+        login_url=login_url,
     )
     app.mount(
         ADMIN_PREFIX,

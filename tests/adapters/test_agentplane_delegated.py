@@ -335,6 +335,28 @@ class _SessionResolver:
         return _principal("alice") if credential == "session-token" else None
 
 
+async def test_an_anonymous_browser_is_sent_to_the_login_page(bound) -> None:
+    await _seed()
+    slice_ = _slice()
+    identity = WebSessionIdentity(_SessionResolver(), cookie_name="RHOSOCIAL_ACCESS")
+    web = build_delegated_web_app(
+        slice_.container,
+        store=slice_.store,
+        step_up=no_step_up,
+        identity_resolver=identity,
+        login_url="http://user-app.test/auth/continue",
+    )
+
+    async with _client(web) as client:
+        response = await client.get(f"{DELEGATED_PREFIX}/anything")
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith(
+        "http://user-app.test/auth/continue?next="
+    )
+    assert "%2Fauth%2Fdelegated%2Fanything" in response.headers["location"]
+
+
 async def test_a_session_cookie_reaches_the_delegated_page_and_redeems(bound) -> None:
     """Same flow as the header test, with ``WebSessionIdentity`` in front."""
     await _seed()

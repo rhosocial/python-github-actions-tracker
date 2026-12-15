@@ -272,6 +272,9 @@ class ServiceSettings:
     #: Empty means the delegated tools are not offered: a link nobody can open
     #: is worse than no link.
     delegated_web_url: str = ""
+    #: Where an anonymous browser is sent to sign in (the user app's
+    #: ``/auth/continue``). Empty keeps anonymous pages anonymous.
+    login_url: str = ""
     api_key: str = ""
     webhook_url: str = ""
     #: TLS material for the webhook listener. GitHub requires an https callback
@@ -343,6 +346,7 @@ class ServiceSettings:
             web_host=os.getenv("GHAT_WEB_HOST", "0.0.0.0"),
             web_port=_int_env("GHAT_WEB_PORT", 8002),
             delegated_web_url=os.getenv("GHAT_DELEGATED_WEB_URL", ""),
+            login_url=os.getenv("GHAT_LOGIN_URL", ""),
             api_key=os.getenv("GHAT_API_KEY", ""),
             webhook_url=os.getenv("GHAT_WEBHOOK_URL", ""),
             webhook_ssl_certfile=os.getenv("GHAT_WEBHOOK_SSL_CERTFILE", ""),

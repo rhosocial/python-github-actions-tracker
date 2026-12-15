@@ -302,18 +302,21 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_IMAGE` | 发布镜像 | compose 使用的镜像；本地构建后设为 `github-actions-tracker:local` |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | 宿主发布的 webhook 端口（容器内固定 18080） |
 | `GHAT_MCP_PORT_HOST` | `8001` | 宿主发布的 MCP 端口（容器内固定 8001） |
-| `GHAT_OAUTH_ISSUER` | 空 | **预留**：OAuth 模式下的 issuer；当前不可用，见下方说明 |
+| `GHAT_OAUTH_ISSUER` | 空 | 浏览器/OAuth issuer，如 `https://auth.example.com/realms/rhosocial`；与 `GHAT_OAUTH_AUDIENCE` 同时设置时，web 监听器本地验证 user-app 的 `RHOSOCIAL_ACCESS` cookie |
+| `GHAT_OAUTH_AUDIENCE` | 空 | 期望的 access token audience，如 `ghat` |
+| `GHAT_LOGIN_URL` | 空 | 匿名浏览器跳转的 user-app 入口，如 `http://<host>:8081/auth/continue`；tracker 会附加 `next=<url>`，留空则匿名页面保持匿名 |
 | `GHAT_RESOURCE_URL` | 空 | 本服务对外发布的完整 URL，如 `https://tracker-mcp.example.com:8001/mcp`。**公网部署 MCP 时必须设置**：`GHAT_RESOURCE_URL` 既是 OAuth 模式下的 resource 标识，也是推导 Host 白名单（防 DNS rebinding）的唯一依据；不设置则只有 loopback 的 Host 能通过，公网请求会得到 `421 Invalid Host header` |
 | `GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 `GHAT_RESOURCE_URL` 推导并附带 loopback |
 | `GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`（逗号分隔）。默认由 `GHAT_RESOURCE_URL` 推导；只在请求带 `Origin` 头时校验 |
 
 ## 凭据方式
 
-本服务目前**只提供静态 Bearer 鉴权**（`GHAT_API_KEY`），MCP 与 REST 共用同一个 key，
-CLI 不使用该 key。`GHAT_RESOURCE_URL` 在 OAuth 分支里也是 resource 标识，但 `GHAT_RESOURCE_URL` 现在
-**已经是一个必需的环境变量**，不再是预留项；真正仍不可用的是 `GHAT_OAUTH_ISSUER`——本项目不
-附带授权服务器，也没有可用的 JWKS 来源。只设置 `GHAT_OAUTH_ISSUER` 而没有 verifier 时，服务
-仍会按 Bearer 模式启动。
+本服务的 REST 与 MCP **只提供静态 Bearer 鉴权**（`GHAT_API_KEY`）。浏览器/OAuth 是独立模式：
+设置 `GHAT_OAUTH_ISSUER` 与 `GHAT_OAUTH_AUDIENCE` 后，web 监听器读取 user-app 的
+`RHOSOCIAL_ACCESS` cookie，并用 realm 的 JWKS 本地验签。只设置 issuer 时仍按 Bearer 模式启动。
+
+capture 控制台接受带 `ghat.admin:admin` scope 或 Keycloak realm 角色 `service-admin` 的主体。
+运维人员应在 Keycloak 中分配该角色；user-app 的本地 RBAC 只在 user-app 内生效。
 
 ## TLS 证书目录
 

@@ -322,18 +322,24 @@ default prefix for the webhook callback URL.
 | `GHAT_IMAGE` | published image | the image compose uses; set to `github-actions-tracker:local` for a local build |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | host-published webhook port (18080 in the container) |
 | `GHAT_MCP_PORT_HOST` | `8001` | host-published MCP port (8001 in the container) |
-| `GHAT_OAUTH_ISSUER` | empty | **Reserved**: issuer for an OAuth mode that is not available yet |
+| `GHAT_OAUTH_ISSUER` | empty | browser/OAuth issuer, e.g. `https://auth.example.com/realms/rhosocial`. With `GHAT_OAUTH_AUDIENCE` set, the web listener verifies the user-app's `RHOSOCIAL_ACCESS` cookie locally |
+| `GHAT_OAUTH_AUDIENCE` | empty | expected access-token audience, e.g. `ghat` |
+| `GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
 | `GHAT_RESOURCE_URL` | empty | the full URL this MCP server is published as, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required for a public MCP deployment**: it is both the resource identifier for an OAuth verifier, when one is configured, and the only basis for deriving the Host allowlist (DNS rebinding protection). Without it only a loopback `Host` passes and public requests receive `421 Invalid Host header` |
 | `GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |
 | `GHAT_MCP_ALLOWED_ORIGINS` | empty | extra allowed `Origin` values. Defaults to the derived resource origin; checked only when a request carries `Origin` |
 
 ## Credential shape
 
-Only **static Bearer authentication** (`GHAT_API_KEY`) is provided today. MCP and REST share the same
-key, and the CLI does not use it. `GHAT_RESOURCE_URL` is also the OAuth resource identifier, when a
-verifier exists, but it is already a required variable for a public MCP deployment; the variable that
-is still reserved is `GHAT_OAUTH_ISSUER` — this project ships no authorization server and no JWKS
-source. Setting `GHAT_OAUTH_ISSUER` alone still starts the service in Bearer mode.
+Only **static Bearer authentication** (`GHAT_API_KEY`) is provided for REST and
+MCP. The optional browser/OAuth mode is separate: the web listener reads the
+user-app's `RHOSOCIAL_ACCESS` cookie and verifies it locally against the realm's
+JWKS when `GHAT_OAUTH_ISSUER` and `GHAT_OAUTH_AUDIENCE` are set. Setting only
+`GHAT_OAUTH_ISSUER` still starts the service in Bearer mode.
+
+The capture console admits a principal with the `ghat.admin:admin` scope or the
+Keycloak realm role `service-admin`. Assign that role to operators in Keycloak;
+user-app's local RBAC is authoritative inside user-app, not in this service.
 
 ## TLS certificate directory
 

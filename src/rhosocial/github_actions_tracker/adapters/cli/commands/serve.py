@@ -362,6 +362,7 @@ def _serve_many(
                                     ),
                                     identity_resolver=_web_identity(),
                                     authorize=_web_admin_check(),
+                                    login_url=settings.login_url,
                                 ),
                                 host=host,
                                 port=port,
@@ -450,6 +451,15 @@ def _web_admin_check() -> Any:
 
     def authorize(request: Any) -> bool:
         principal = getattr(request.state, "principal", None)
-        return principal is not None and principal.has_scope(ADMIN_SCOPE)
+        if principal is None:
+            return False
+        if principal.has_scope(ADMIN_SCOPE):
+            return True
+        # Keycloak realm roles are the browser's admin vocabulary. The user
+        # app cannot request tracker scopes for a user, while the realm role
+        # is already part of the standard ``roles`` client scope.
+        realm_access = (getattr(principal, "claims", {}) or {}).get("realm_access", {})
+        roles = realm_access.get("roles", []) if isinstance(realm_access, dict) else []
+        return "service-admin" in roles
 
     return authorize

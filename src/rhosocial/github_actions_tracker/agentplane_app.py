@@ -3025,6 +3025,7 @@ def build_delegated_web_app(
     store: AsyncDelegatedLinkStore,
     step_up: Callable[[ActionContext], Awaitable[None]] | None = no_step_up,
     identity_resolver: Callable[[Any], Awaitable[Principal | None]] | None = None,
+    login_url: str = "",
 ) -> FastAPI:
     """Assemble the FastAPI confirmation page and the application behind it.
 
@@ -3083,6 +3084,19 @@ def build_delegated_web_app(
         """
         if request.url.path not in probe_paths:
             request.state.principal = await resolve(request)
+            if (
+                login_url
+                and request.state.principal is None
+                and not request.url.path.startswith("/static")
+            ):
+                from urllib.parse import quote
+
+                target = str(request.url)
+                separator = "&" if "?" in login_url else "?"
+                return RedirectResponse(
+                    f"{login_url}{separator}next={quote(target, safe='')}",
+                    status_code=303,
+                )
         return await call_next(request)
 
     @web.get("/livez")
