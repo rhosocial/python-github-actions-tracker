@@ -18,7 +18,12 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from ....credentials.pat import pat_provider
 from ..formatters import format_output
+
+#: The PAT provider's registry key. Owned by the provider, not spelled here:
+#: the CLI only routes a kind to the handler table that implements it.
+_PAT_KIND = pat_provider.kind
 
 #: A subcommand handler: given the parsed arguments and a service, do the work.
 _Handler = Callable[[argparse.Namespace, object], Awaitable[None]]
@@ -59,7 +64,7 @@ async def _add(args: argparse.Namespace, service: object) -> None:
         probe_repo=getattr(args, "probe_repo", None),
         github_name=getattr(args, "github_name", None),
     )
-    print(f"Credential 'pat/{record.name}' added.")
+    print(f"Credential '{_PAT_KIND}/{record.name}' added.")
     if record.owner_login:
         print(f"  account:     {record.owner_login}")
     if record.github_name:
@@ -90,7 +95,7 @@ async def _ensure(args: argparse.Namespace, service: object) -> None:
         github_name=getattr(args, "github_name", None),
     )
     action = "added" if created else "rotated"
-    print(f"Credential 'pat/{record.name}' {action} and verified.")
+    print(f"Credential '{_PAT_KIND}/{record.name}' {action} and verified.")
     if record.owner_login:
         print(f"  account:     {record.owner_login}")
     if record.github_name:
@@ -139,7 +144,7 @@ async def _rotate(args: argparse.Namespace, service: object) -> None:
         token=args.token,
         probe_repo=getattr(args, "probe_repo", None),
     )
-    print(f"Credential 'pat/{record.name}' rotated; bindings kept.")
+    print(f"Credential '{_PAT_KIND}/{record.name}' rotated; bindings kept.")
 
 
 async def _refresh(args: argparse.Namespace, service: object) -> None:
@@ -152,7 +157,7 @@ async def _refresh(args: argparse.Namespace, service: object) -> None:
     record = await service.refresh_token(  # type: ignore[attr-defined]
         args.name, probe_repo=getattr(args, "probe_repo", None)
     )
-    print(f"Credential 'pat/{record.name}' re-probed.")
+    print(f"Credential '{_PAT_KIND}/{record.name}' re-probed.")
     if record.owner_login:
         print(f"  account:     {record.owner_login}")
     if record.expires_at:
@@ -167,10 +172,10 @@ async def _refresh(args: argparse.Namespace, service: object) -> None:
 async def _remove(args: argparse.Namespace, service: object) -> None:
     """Delete a credential; refused while repositories still use it."""
     await service.delete_token(args.name)  # type: ignore[attr-defined]
-    print(f"Credential 'pat/{args.name}' removed.")
+    print(f"Credential '{_PAT_KIND}/{args.name}' removed.")
 
 
-#: Subcommand name -> handler for the ``pat`` provider.
+#: Subcommand name -> handler for the PAT provider.
 _PAT_HANDLERS: dict[str, _Handler] = {
     "add": _add,
     "ensure": _ensure,
@@ -181,6 +186,10 @@ _PAT_HANDLERS: dict[str, _Handler] = {
     "remove": _remove,
 }
 
+#: Provider kind -> its handler table. A second provider adds an entry (and its
+#: own parser) instead of a branch inside one dispatcher.
+_HANDLERS: dict[str, dict[str, _Handler]] = {_PAT_KIND: _PAT_HANDLERS}
+
 
 async def run(args: argparse.Namespace, container: Any) -> None:
     """Dispatch a ``credential`` subcommand.
@@ -190,10 +199,13 @@ async def run(args: argparse.Namespace, container: Any) -> None:
         api_key: API key for authentication.
     """
 
-    kind = getattr(args, "credential_kind", None) or "pat"
-    handlers = {"pat": _PAT_HANDLERS}.get(kind)
+    from ....credentials import default_provider_kind
+
+    kind = getattr(args, "credential_kind", None) or default_provider_kind()
+    handlers = _HANDLERS.get(kind)
     if handlers is None:
-        print(f"Error: unknown credential kind '{kind}' (known: pat)", file=sys.stderr)
+        known = ", ".join(sorted(_HANDLERS))
+        print(f"Error: unknown credential kind '{kind}' (known: {known})", file=sys.stderr)
         raise SystemExit(2)
 
     handler = handlers.get(getattr(args, "credential_command", None) or "")

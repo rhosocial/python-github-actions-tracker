@@ -10,6 +10,11 @@ made ``models`` depend on the provider registry.
 Anonymous is a legitimate answer: a repository with no binding is read with
 GitHub's anonymous rate limit. ``require_*`` is for the operations that cannot
 proceed without authorization (dispatching, managing hooks) and says so.
+
+This is the **repository layer** of the two-layer credential rule: a webhook or
+background flow resolves here, by repository, and never by user. A
+user-initiated flow passes the caller's own credential to the capability
+instead; the two never substitute for each other.
 """
 
 from __future__ import annotations

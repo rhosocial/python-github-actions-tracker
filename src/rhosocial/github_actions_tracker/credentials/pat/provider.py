@@ -283,6 +283,24 @@ class AsyncPatProvider(_PatProviderBase):
 
         return await AsyncRepositoryBinding.release_for_provider(self.kind, ref)
 
+    async def purge_user(self, user_id: int) -> int:
+        """Delete one user's credentials, releasing their bindings first.
+
+        A binding that still pointed at a deleted row would be a dangling
+        reference, so it goes even when the repository belongs to somebody
+        else. Repository-level credentials are unowned (``user_id`` is NULL)
+        and are therefore never selected here: erasing a person must not cut
+        off a repository's webhook or background work.
+        """
+        from ...models.binding import AsyncRepositoryBinding
+
+        credentials = await AsyncPatCredential.for_user(user_id).all()
+        for credential in credentials:
+            if credential.id is not None:
+                await AsyncRepositoryBinding.release_for_provider(self.kind, credential.id)
+            await credential.delete()
+        return len(credentials)
+
     # ---- lifecycle ---------------------------------------------------------
 
     async def add(
@@ -589,7 +607,9 @@ class PatProvider(_PatProviderBase):
 async_provider = AsyncPatProvider()
 sync_provider = PatProvider()
 
-register_provider(async_provider, sync_provider)
+#: PAT is the default provider: the one a caller gets when it names no kind.
+#: A second provider registers itself; it does not edit the callers.
+register_provider(async_provider, sync_provider, default=True)
 
 __all__ = [
     "DDL",

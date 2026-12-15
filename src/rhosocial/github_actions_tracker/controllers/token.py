@@ -25,9 +25,6 @@ from .protocols import ConnectionSource
 
 logger = logging.getLogger(__name__)
 
-#: Provider kind this controller drives.
-PROVIDER_KIND = "pat"
-
 
 class TokenController(DatabaseConnectionMixin):
     """Manage credentials: add, verify, list, rotate, delete.
@@ -220,10 +217,10 @@ class TokenController(DatabaseConnectionMixin):
     # -- internals -------------------------------------------------------------
 
     def _provider(self):
-        """The provider that owns the credential rows."""
-        from ..credentials import get_provider
+        """The registered provider a caller gets when it names no kind."""
+        from ..credentials import default_provider
 
-        return get_provider(PROVIDER_KIND)
+        return default_provider()
 
     async def _find_ref(self, name: str) -> int:
         """Resolve a credential alias to its provider id, or raise."""
@@ -293,12 +290,13 @@ class TokenController(DatabaseConnectionMixin):
         probe_repo: str | None = None,
     ) -> dict[str, Any]:
         """Measure a credential's capabilities and label the answer."""
+        provider = self._provider()
         async with self.connection():
-            measured = await self._provider().capabilities(
+            measured = await provider.capabilities(
                 ref, refresh=refresh, client=self._probe, probe_repo=probe_repo
             )
         answer = measured.as_dict()
-        answer["credential"] = f"{PROVIDER_KIND}/{name}"
+        answer["credential"] = f"{provider.kind}/{name}"
         return answer
 
 

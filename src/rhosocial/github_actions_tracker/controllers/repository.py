@@ -29,9 +29,9 @@ from ..core.exceptions import (
     ValidationError,
     map_api_error,
 )
+from ..credentials import default_provider_kind
 from ..models import AsyncRepository, AsyncUserRepository, AsyncWorkflow
 from ..models.binding import AsyncRepositoryBinding
-from ..models.pat_credential import PROVIDER_KIND
 from ..models.webhook_secret import (
     STATE_PENDING_USER,
     STATE_PUSHED,
@@ -60,10 +60,9 @@ logger = logging.getLogger(__name__)
 #: Events a webhook subscribes to by default.
 DEFAULT_WEBHOOK_EVENTS: tuple[str, ...] = ("workflow_run", "workflow_job")
 
-#: Provider kind this service binds repositories to. Aliased to the credential
-#: model's canonical value so the string lives in one place; a second provider
-#: gets its own service rather than a branch here.
-CREDENTIAL_KIND = PROVIDER_KIND
+#: Provider kind this service binds repositories to when the caller names none.
+#: It is the registry's default, so a second provider does not edit this module.
+CREDENTIAL_KIND = default_provider_kind()
 
 
 def _filtered(repos: Sequence[AsyncRepository], filter: str | None) -> list[AsyncRepository]:
@@ -245,7 +244,7 @@ class RepositoryController(DatabaseConnectionMixin):
         if not kind or ref is None:
             raise ValidationError(
                 "A binding needs a provider kind and ref; pass a resolved credential "
-                "reference such as 'pat/work'."
+                f"reference such as '{self._kind}/work'."
             )
         repo = await self.repository(full_name)
         await self._store.bind(repo.id or 0, kind, ref)

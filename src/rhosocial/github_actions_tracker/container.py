@@ -49,7 +49,8 @@ from .controllers import (
 )
 from .core.interfaces import IGithubClient
 from .core.run_tracker import RunTracker
-from .credentials import AsyncPatCredential, get_provider
+from .credentials import get_provider
+from .credentials.pat import pat_provider
 from .credentials.resolver import resolve_for_repository
 from .database import Database, no_connection
 from .introspection import CapacityAdvisor
@@ -62,9 +63,11 @@ from .services.github import (
 
 logger = logging.getLogger(__name__)
 
-#: The provider kind whose credential may accompany a process. A second
-#: provider gets its own ambient slot rather than a branch here.
-AMBIENT_KIND = "pat"
+#: The provider kind whose credential may accompany a process. The ambient slot
+#: is a PAT concept -- an App mints a token per installation instead -- so it
+#: names the PAT provider rather than the registry default. A second provider
+#: gets its own ambient slot rather than a branch here.
+AMBIENT_KIND = pat_provider.kind
 
 
 @dataclass
@@ -411,8 +414,9 @@ class Container:
         routing instead of raising.
         """
         alias = name or settings.service.pat_name
+        provider = get_provider(AMBIENT_KIND)
         try:
-            record = await AsyncPatCredential.find_by_name(alias)
+            record = await provider.find_by_name(alias)
         except Exception as exc:  # noqa: BLE001 - a startup probe must not stop the service
             logger.warning(
                 "Could not read the '%s' PAT (%s: %s); controllers resolve credentials "
@@ -435,7 +439,7 @@ class Container:
             )
             return None
         try:
-            credential = await get_provider(AMBIENT_KIND).resolve(record.id or 0)
+            credential = await provider.resolve(record.id or 0)
         except Exception as exc:  # noqa: BLE001 - an unusable PAT is a degraded start
             logger.warning(
                 "The '%s' PAT cannot be used (%s); controllers resolve credentials per repository",

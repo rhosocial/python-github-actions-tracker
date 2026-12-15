@@ -116,6 +116,12 @@ DEFAULT_WEBHOOK_EVENTS: tuple[str, ...] = ("workflow_run", "workflow_job")
 class WebhookController(DatabaseConnectionMixin):
     """Manage GitHub webhooks and process incoming deliveries.
 
+    **A delivery has no user behind it.** The credential it uses is the
+    repository-level binding (or the process's ambient credential), never a
+    user's registration or a user-owned token: the repository keeps being
+    updated while its registrant is offline, expired or erased. The user
+    directory is not consulted anywhere on this path.
+
     Args:
         webhooks: The hooks this service owns.
         readers: Run and log reads, used to adopt a run whose job event arrived

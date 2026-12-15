@@ -43,15 +43,13 @@ import logging
 from dataclasses import dataclass
 
 from ..core.exceptions import IdentityTombstonedError, RepositoryNotFoundError
+from ..credentials import purge_user_credentials
 from ..models import (
     AsyncGhatUser,
     AsyncGhatUserTombstone,
-    AsyncPatCredential,
     AsyncRepository,
     AsyncUserRepository,
 )
-from ..models.binding import AsyncRepositoryBinding
-from ..models.pat_credential import PROVIDER_KIND
 from ..models.user import identity_fingerprint
 from .mixins import DatabaseConnectionMixin
 
@@ -129,8 +127,10 @@ class UserDirectoryController(DatabaseConnectionMixin):
         Removes the user's repository **access** rows, the user's own
         credentials, and the user row. The repositories themselves stay: they
         are global, other users may have registered them, and their webhooks
-        keep being tracked either way. An identity that never registered is
-        still tombstoned: the request may arrive before the first login, and
+        keep being tracked either way. A repository-level service credential
+        has no owner and is not removed -- the repository does not stop
+        working because a person was erased. An identity that never registered
+        is still tombstoned: the request may arrive before the first login, and
         the answer must be the same either way.
 
         Idempotent: running it again finds the tombstone and no user.
@@ -160,28 +160,25 @@ class UserDirectoryController(DatabaseConnectionMixin):
             for registration in registrations:
                 await registration.delete()
 
-            credentials = await AsyncPatCredential.for_user(user_id).all()
-            for credential in credentials:
-                if credential.id is not None:
-                    # The token is being erased, not released: a binding that
-                    # still pointed at it would be a dangling reference, so it
-                    # goes even if it belongs to somebody else's repository.
-                    await AsyncRepositoryBinding.release_for_provider(PROVIDER_KIND, credential.id)
-                await credential.delete()
+            # Only credentials that belong to this user. A repository-level
+            # service credential is unowned, and its binding stays: the
+            # repository's webhook and background work do not depend on who
+            # registered it (or on that person existing).
+            credentials_removed = await purge_user_credentials(user_id)
 
             await user.delete()
 
         logger.info(
             "Erased a user: registrations=%d credentials=%d reason=%s",
             len(registrations),
-            len(credentials),
+            credentials_removed,
             reason or "-",
         )
         return UserDeletionResult(
             tombstoned=True,
             user_removed=True,
             registrations_removed=len(registrations),
-            credentials_removed=len(credentials),
+            credentials_removed=credentials_removed,
         )
 
     # -- repository registration ------------------------------------------------

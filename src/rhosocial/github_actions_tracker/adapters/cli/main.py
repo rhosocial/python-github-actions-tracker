@@ -292,11 +292,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     # credential: namespaced by provider kind, so a second provider adds a
     # subcommand rather than a parallel command tree.
+    from ...credentials.pat import pat_provider
+
     credential_parser = subparsers.add_parser(
         "credential", help="Credential management (operator surface)"
     )
     credential_kinds = credential_parser.add_subparsers(dest="credential_kind")
-    pat_parser = credential_kinds.add_parser("pat", help="Fine-grained PAT provider")
+    pat_parser = credential_kinds.add_parser(pat_provider.kind, help="Fine-grained PAT provider")
     pat_sub = pat_parser.add_subparsers(dest="credential_command")
 
     pat_add = pat_sub.add_parser("add")

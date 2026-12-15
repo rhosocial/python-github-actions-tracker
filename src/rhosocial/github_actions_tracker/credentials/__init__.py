@@ -24,12 +24,16 @@ from ..models.pat_credential import AsyncPatCredential, PatCredential
 from .base import (
     Capabilities,
     IAsyncCredentialProvider,
+    IUserOwnedCredentialProvider,
     ResolvedCredential,
+    default_provider,
+    default_provider_kind,
     get_provider,
     get_sync_provider,
     normalize_capabilities,
     parse_credential_ref,
     provider_kinds,
+    purge_user_credentials,
     register_provider,
 )
 from .pat import PROVIDER_MODELS, pat_provider
@@ -51,11 +55,14 @@ def describe_credential(entry: dict[str, Any]) -> str:
 __all__ = [
     "Capabilities",
     "IAsyncCredentialProvider",
+    "IUserOwnedCredentialProvider",
     "PROVIDER_MODELS",
     "PROVIDER_TABLES",
     "AsyncPatCredential",
     "PatCredential",
     "ResolvedCredential",
+    "default_provider",
+    "default_provider_kind",
     "describe_credential",
     "get_provider",
     "get_sync_provider",
@@ -63,5 +70,6 @@ __all__ = [
     "parse_credential_ref",
     "pat_provider",
     "provider_kinds",
+    "purge_user_credentials",
     "register_provider",
 ]
