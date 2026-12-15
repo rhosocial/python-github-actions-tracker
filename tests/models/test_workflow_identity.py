@@ -115,9 +115,8 @@ class TestTheRowIsHistory:
         )
         await run.save()
 
-        backend = AsyncWorkflow.__backend__
         with pytest.raises(IntegrityError):
-            await backend.execute("DELETE FROM ghat_workflows WHERE id = %s", (workflow.id,))
+            await AsyncWorkflow.query().where(AsyncWorkflow.c.id == (workflow.id or 0)).delete_all()
 
         kept = await AsyncWorkflow.find_one(AsyncWorkflow.c.id == (workflow.id or 0))
         assert kept is not None

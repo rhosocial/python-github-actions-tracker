@@ -109,6 +109,8 @@ async def test_a_raw_backend_write_does_not_log_its_values(bound) -> None:
     from rhosocial.github_actions_tracker.models import AsyncRepository
 
     backend = AsyncRepository.__backend__
+    # The subject is the raw-execute log line, so the canary stays a backend
+    # statement: a model save() would log through a different path.
     await backend.execute("CREATE TABLE IF NOT EXISTS _ghat_canary (id int, token text)")
     try:
         with _Capture() as capture:
@@ -131,6 +133,7 @@ async def test_the_value_is_visible_at_debug_on_purpose(bound) -> None:
     from rhosocial.github_actions_tracker.models import AsyncRepository
 
     backend = AsyncRepository.__backend__
+    # Same reason: DEBUG rendering of a raw statement is exactly what is pinned.
     await backend.execute("CREATE TABLE IF NOT EXISTS _ghat_canary (id int, token text)")
     try:
         with _Capture(level=logging.DEBUG) as capture:

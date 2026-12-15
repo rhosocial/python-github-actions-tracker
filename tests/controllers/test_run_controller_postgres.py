@@ -33,11 +33,12 @@ async def test_a_fetched_run_stores_every_row_inside_the_foreign_keys(
     """Fetch stores run -> attempt -> jobs -> steps, and the schema enforces it."""
     # Every foreign key the service relies on, in the database it will run on.
     # On SQLite this whole check would pass with no constraints at all.
-    constraints = await bound_models.execute(
-        "SELECT count(*) AS n FROM information_schema.table_constraints "
-        "WHERE table_schema = current_schema() AND constraint_type = 'FOREIGN KEY'"
-    )
-    assert (constraints.data or [{}])[0].get("n", 0) > 0
+    # Introspection through the backend's own introspector, not a statement:
+    # the question is about the schema, and the ORM is not the schema's owner.
+    foreign_keys = []
+    for table in ("ghat_run_attempts", "ghat_jobs", "ghat_steps"):
+        foreign_keys.extend(await bound_models.introspector.list_foreign_keys(table))
+    assert foreign_keys, "the run flow's tables must carry their foreign keys"
 
     repo = AsyncRepository(
         github_repo_id=4_242,

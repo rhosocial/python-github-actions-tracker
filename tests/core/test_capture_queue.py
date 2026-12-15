@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from conftest import FakeGithub, make_archive, make_webhook_service, subscribe
@@ -186,8 +186,8 @@ async def test_a_stale_done_row_is_reopened_for_a_retry(bound) -> None:
     claimed = await queue.claim(owner, lease_ttl=30, timeout=10)
     assert claimed is not None
     await queue.finish(claimed.id, owner)
-    await AsyncCaptureJob.backend().execute(
-        "UPDATE ghat_capture_jobs SET finished_at = now() - interval '1 hour'"
+    await AsyncCaptureJob.query().where(AsyncCaptureJob.c.id == claimed.id).update_all(
+        {"finished_at": datetime.now(timezone.utc) - timedelta(hours=1)}
     )
 
     reopened = await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
@@ -237,8 +237,8 @@ async def test_an_expired_lease_is_reclaimed_after_a_crash(bound) -> None:
     crashed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
     assert crashed is not None and crashed.attempts == 1
     # The worker never heartbeats again: its lease runs out.
-    await AsyncCaptureJob.backend().execute(
-        "UPDATE ghat_capture_jobs SET lease_expires = now() - interval '1 second'"
+    await AsyncCaptureJob.query().where(AsyncCaptureJob.c.id == crashed.id).update_all(
+        {"lease_expires": datetime.now(timezone.utc) - timedelta(seconds=1)}
     )
 
     taken_over = await queue.claim("worker:b:2", lease_ttl=30, timeout=10)
@@ -285,8 +285,8 @@ async def test_failures_back_off_then_drop(bound) -> None:
     first_delay = (row.not_before - row.heartbeat_at).total_seconds()
 
     for attempt in (2, 3):
-        await AsyncCaptureJob.backend().execute(
-            "UPDATE ghat_capture_jobs SET not_before = now() - interval '1 second'"
+        await AsyncCaptureJob.for_target(KIND_RUN_ARCHIVE, RUN_ID).update_all(
+            {"not_before": datetime.now(timezone.utc) - timedelta(seconds=1)}
         )
         claimed = await queue.claim(owner, lease_ttl=30, timeout=10)
         assert claimed is not None and claimed.attempts == attempt
@@ -307,8 +307,8 @@ async def test_a_lost_lease_writes_nothing(bound) -> None:
     await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
     first = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
     assert first is not None
-    await AsyncCaptureJob.backend().execute(
-        "UPDATE ghat_capture_jobs SET lease_expires = now() - interval '1 second'"
+    await AsyncCaptureJob.query().where(AsyncCaptureJob.c.id == first.id).update_all(
+        {"lease_expires": datetime.now(timezone.utc) - timedelta(seconds=1)}
     )
     second = await queue.claim("worker:b:2", lease_ttl=30, timeout=10)
     assert second is not None
@@ -386,8 +386,11 @@ async def test_the_worker_drops_after_the_attempt_limit(bound) -> None:
     queue = CaptureQueueData(settings=_settings(max_attempts=3))
     await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
     # Two attempts already failed; the third claim is the last one.
-    await AsyncCaptureJob.backend().execute(
-        "UPDATE ghat_capture_jobs SET attempts = 2, not_before = now() - interval '1 second'"
+    await AsyncCaptureJob.for_target(KIND_RUN_ARCHIVE, RUN_ID).update_all(
+        {
+            "attempts": 2,
+            "not_before": datetime.now(timezone.utc) - timedelta(seconds=1),
+        }
     )
 
     assert await _worker(queue, _Executor(CaptureOutcome.retry("boom"))).run_once() is True
@@ -740,9 +743,10 @@ async def test_an_expired_lease_is_counted_as_such(bound) -> None:
     repo = await _repository()
     queue = CaptureQueueData(settings=_settings())
     await queue.enqueue(KIND_RUN_ARCHIVE, RUN_ID, repository_id=repo.id or 0)
-    assert await queue.claim("worker:a:1", lease_ttl=30, timeout=10) is not None
-    await AsyncCaptureJob.backend().execute(
-        "UPDATE ghat_capture_jobs SET lease_expires = now() - interval '1 second'"
+    claimed = await queue.claim("worker:a:1", lease_ttl=30, timeout=10)
+    assert claimed is not None
+    await AsyncCaptureJob.query().where(AsyncCaptureJob.c.id == claimed.id).update_all(
+        {"lease_expires": datetime.now(timezone.utc) - timedelta(seconds=1)}
     )
 
     summary = await queue.summary()
@@ -873,9 +877,8 @@ async def test_retention_deletes_only_finished_rows_past_the_window(bound) -> No
     await queue.finish(old.id, owner)
     await queue.finish(recent.id, owner)
     # One finished row is eight days old, one just now, and one is still pending.
-    await AsyncCaptureJob.backend().execute(
-        "UPDATE ghat_capture_jobs SET finished_at = now() - interval '8 days' WHERE id = %s",
-        (old.id,),
+    await AsyncCaptureJob.query().where(AsyncCaptureJob.c.id == old.id).update_all(
+        {"finished_at": datetime.now(timezone.utc) - timedelta(days=8)}
     )
     pending = await _row_for_run(RUN_ID + 2)
 

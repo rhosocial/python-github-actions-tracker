@@ -45,9 +45,14 @@ from rhosocial.github_actions_tracker.config import DatabaseSettings, Settings
 from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.database import MODELS, Database
 from rhosocial.github_actions_tracker.models import (
+    AsyncJob,
+    AsyncJobLog,
     AsyncRepository,
     AsyncRepositoryBinding,
     AsyncRepoWebhookSecret,
+    AsyncRunAttempt,
+    AsyncStep,
+    AsyncStepLog,
     AsyncWorkflow,
     AsyncWorkflowRun,
 )
@@ -199,50 +204,91 @@ def _seed_database(db: dict[str, Any]) -> _Seed:
 def _cleanup_database(db: dict[str, Any], seed: _Seed) -> None:
     """Remove the seeded rows, so repeated local runs share a database.
 
-    The statements interpolate literals rather than parameters: every value is
-    generated here (a hex tag, the derived integer ids, the ``e2e/`` names), so
-    there is no untrusted input, and the parameter-preparation path of the
-    Postgres dialect is one the ORM's own insert layer never exercises with
-    named placeholders.
+    Through the models like every other row operation: each delete is
+    ``delete_all`` over ids the models read back, children first (a run row
+    blocks its workflow, the workflow its repository). A job hangs off an
+    *attempt*, not off the run, so the hop between the jobs and the run is
+    ``ghat_run_attempts``.
     """
 
     async def scenario() -> None:
-        backend = AsyncPostgresBackend(connection_config=PostgresConnectionConfig(**db))
-        await backend.connect()
-        await backend.introspect_and_adapt()
+        database = await Database.create(Settings(database=DatabaseSettings(**db)))
         try:
-            # Children first: a run row blocks its workflow, the workflow its
-            # repository. A job hangs off an *attempt*, not off the run, so the
-            # hop between the jobs and the run is ghat_run_attempts.
-            jobs_of_run = (
-                f"SELECT id FROM ghat_jobs WHERE attempt_id IN (SELECT id FROM"
-                f" ghat_run_attempts WHERE run_id IN (SELECT id FROM ghat_workflow_runs"
-                f" WHERE github_run_id = {seed.run_github_id}))"
-            )
-            for statement in (
-                "DELETE FROM ghat_step_logs WHERE step_id IN"
-                f" (SELECT id FROM ghat_steps WHERE job_id IN ({jobs_of_run}))",
-                f"DELETE FROM ghat_steps WHERE job_id IN ({jobs_of_run})",
-                f"DELETE FROM ghat_job_logs WHERE job_id IN ({jobs_of_run})",
-                f"DELETE FROM ghat_jobs WHERE attempt_id IN (SELECT id FROM ghat_run_attempts"
-                f" WHERE run_id IN (SELECT id FROM ghat_workflow_runs WHERE"
-                f" github_run_id = {seed.run_github_id}))",
-                f"DELETE FROM ghat_run_attempts WHERE run_id IN (SELECT id FROM"
-                f" ghat_workflow_runs WHERE github_run_id = {seed.run_github_id})",
-                f"DELETE FROM ghat_workflow_runs WHERE github_run_id = {seed.run_github_id}",
-                f"DELETE FROM ghat_workflows WHERE repository_id IN "
-                "(SELECT id FROM ghat_repositories"
-                f" WHERE full_name = '{seed.repo_full_name}')",
-                f"DELETE FROM ghat_repository_bindings WHERE repository_id IN (SELECT id FROM"
-                f" ghat_repositories WHERE full_name = '{seed.repo_full_name}')",
-                f"DELETE FROM ghat_repo_webhook_secrets WHERE repository_id IN (SELECT id FROM"
-                f" ghat_repositories WHERE full_name = '{seed.repo_full_name}')",
-                f"DELETE FROM ghat_repositories WHERE full_name = '{seed.repo_full_name}'",
-                f"DELETE FROM ghat_pat_credentials WHERE name = 'e2e-{seed.tag}'",
-            ):
-                await backend.execute(statement)
+            async with database.connection():
+                run = await AsyncWorkflowRun.find_by_github_id(seed.run_github_id)
+                if run is not None:
+                    run_id = run.id or 0
+                    attempt_ids = [
+                        row.id
+                        for row in await AsyncRunAttempt.query()
+                        .select(AsyncRunAttempt.c.id)
+                        .where(AsyncRunAttempt.c.run_id == run_id)
+                        .all()
+                        if row.id is not None
+                    ]
+                    job_ids = (
+                        [
+                            row.id
+                            for row in await AsyncJob.query()
+                            .select(AsyncJob.c.id)
+                            .where(AsyncJob.c.attempt_id.in_(attempt_ids))
+                            .all()
+                            if row.id is not None
+                        ]
+                        if attempt_ids
+                        else []
+                    )
+                    step_ids = (
+                        [
+                            row.id
+                            for row in await AsyncStep.query()
+                            .select(AsyncStep.c.id)
+                            .where(AsyncStep.c.job_id.in_(job_ids))
+                            .all()
+                            if row.id is not None
+                        ]
+                        if job_ids
+                        else []
+                    )
+                    if step_ids:
+                        await AsyncStepLog.query().where(
+                            AsyncStepLog.c.step_id.in_(step_ids)
+                        ).delete_all()
+                        await AsyncStep.query().where(AsyncStep.c.id.in_(step_ids)).delete_all()
+                    if job_ids:
+                        await AsyncJobLog.query().where(
+                            AsyncJobLog.c.job_id.in_(job_ids)
+                        ).delete_all()
+                        await AsyncJob.query().where(AsyncJob.c.id.in_(job_ids)).delete_all()
+                    if attempt_ids:
+                        await AsyncRunAttempt.query().where(
+                            AsyncRunAttempt.c.id.in_(attempt_ids)
+                        ).delete_all()
+                    await AsyncWorkflowRun.query().where(
+                        AsyncWorkflowRun.c.id == run_id
+                    ).delete_all()
+
+                repository = await AsyncRepository.find_by_full_name(seed.repo_full_name)
+                if repository is not None:
+                    repository_id = repository.id or 0
+                    await AsyncWorkflow.query().where(
+                        AsyncWorkflow.c.repository_id == repository_id
+                    ).delete_all()
+                    await AsyncRepositoryBinding.query().where(
+                        AsyncRepositoryBinding.c.repository_id == repository_id
+                    ).delete_all()
+                    await AsyncRepoWebhookSecret.query().where(
+                        AsyncRepoWebhookSecret.c.repository_id == repository_id
+                    ).delete_all()
+                    await AsyncRepository.query().where(
+                        AsyncRepository.c.id == repository_id
+                    ).delete_all()
+
+                await AsyncPatCredential.query().where(
+                    AsyncPatCredential.c.name == f"e2e-{seed.tag}"
+                ).delete_all()
         finally:
-            await backend.disconnect()
+            await database.close()
 
     run_coroutine(scenario())
 

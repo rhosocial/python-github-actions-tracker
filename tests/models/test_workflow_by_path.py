@@ -50,9 +50,15 @@ async def pre_migration_shape(backend, *, repository_id: int, path: str) -> Asyn
     try:
         yield
     finally:
-        await backend.execute(
-            f"DELETE FROM ghat_workflows WHERE repository_id = {repository_id} "
-            f"AND path = '{path}'"
+        # The row cleanup is an ORM delete; the two ALTERs are DDL around the
+        # test's own rows and have no ActiveRecord equivalent, so they stay on
+        # the backend (the schema/ migration exception in miniature).
+        await (
+            AsyncWorkflow.query()
+            .where(
+                (AsyncWorkflow.c.repository_id == repository_id) & (AsyncWorkflow.c.path == path)
+            )
+            .delete_all()
         )
         await backend.execute(
             f"ALTER TABLE ghat_workflows ADD CONSTRAINT {CONSTRAINT} "
