@@ -34,6 +34,13 @@ from .delegated import DatabaseDelegatedLinkStore
 from .directory import UserDirectoryController
 from .dispatch import DispatchController
 from .logs import RunLogCapture
+from .maintenance import (
+    BackfillReport,
+    CleanupReport,
+    DeliverySummary,
+    MaintenanceController,
+    TableCount,
+)
 from .query import QueryController
 from .repository import RepositoryController, RepositoryData
 from .run import RunController, RunData
@@ -44,14 +51,18 @@ from .webhook import DeliveryLedger, WebhookController
 from .workflow import WorkflowController
 
 __all__ = [
+    "BackfillReport",
     "CaptureExecutor",
     "CaptureOutcome",
     "CaptureQueueData",
     "CaptureWorker",
     "ClaimedCaptureJob",
+    "CleanupReport",
     "DatabaseDelegatedLinkStore",
+    "DeliverySummary",
     "DispatchController",
     "LogCaptureExecutor",
+    "MaintenanceController",
     "QueryController",
     "RepositoryController",
     "RepositoryData",
@@ -59,6 +70,7 @@ __all__ = [
     "RunLogCapture",
     "RunData",
     "StatusController",
+    "TableCount",
     "TokenController",
     "TriggerController",
     "UserDirectoryController",

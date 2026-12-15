@@ -1,47 +1,41 @@
 # src/rhosocial/github_actions_tracker/controllers/capture.py
-"""The persistent capture queue: production, claiming and lifecycle.
+"""The rows behind the capture queue, expressed through the ORM.
 
-The in-process executor this replaces had no table: a restart forgot the work,
-and two processes could not tell each other what they were doing. The queue is
-one row per unit of work in ``ghat_capture_jobs``, and every operation that has
-to be atomic is one SQL statement:
+One method per operation a producer, a consumer or an admin surface needs.
+The queue is shared by processes, so every state transition is written as a
+*conditional* update: the query names the state the caller believes the row is
+in, and the affected-row count says whether it won. That is the project's
+replacement for a lock or a unit of work -- one statement is atomic on its own,
+and losing the race is an ordinary answer (``False`` / ``None``), not an error.
 
-* **enqueue** is ``INSERT ... ON CONFLICT DO NOTHING`` (with the freshness
-  guard in the same statement), so a redelivery cannot create a second row;
-* **claim** is ``UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED)``, one
-  statement so the row lock and the state change cannot be separated -- the
-  connection is in autocommit mode, and a two-statement claim would release the
-  lock between them;
-* **heartbeat** and **finish** are guarded by ``lease_owner``: a worker whose
-  lease was reclaimed writes nothing.
-
-`repository_id` is on the row and a token is not. The worker resolves the
-repository-level service credential when it executes (``credential_unavailable``
-when there is none) -- never a user token, and never a secret stored in a queue
-row that outlives the request that made it.
-
-Raw SQL here is deliberate: the ORM's expression surface has no
-``FOR UPDATE SKIP LOCKED`` claim or ``ON CONFLICT`` with a conditional
-``SELECT``, and splitting these into read-then-write would reintroduce the race
-the single statement removes.
+Claiming is optimistic for the same reason: read the oldest claimable rows,
+then try to update each one under the same "still claimable" predicate. The
+first update that reports one row is ours; the rest are already taken. It is
+the ORM-expressible equivalent of ``FOR UPDATE SKIP LOCKED`` without holding a
+lock across two statements.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-from rhosocial.activerecord.backend.options import ExecutionOptions
-from rhosocial.activerecord.backend.schema.statement_type import StatementType
+from rhosocial.activerecord.backend.errors import IntegrityError
+from rhosocial.activerecord.backend.expression.functions import count as count_
 
 from ..config import CaptureSettings
 from ..models.capture_job import (
+    ACTIVE_STATES,
     KIND_RUN_ARCHIVE,
     REASON_ADMIN_DROPPED,
     STATE_CANCELLED,
     STATE_DONE,
     STATE_DROPPED,
+    STATE_FAILED,
+    STATE_LEASED,
+    STATE_PENDING,
+    TERMINAL_STATES,
     AsyncCaptureJob,
 )
 from ..views import CaptureJobView, CaptureQueuePage, CaptureQueueSummary
@@ -49,184 +43,15 @@ from .mixins import DatabaseConnectionMixin
 
 logger = logging.getLogger(__name__)
 
-#: Every statement below is DML with a ``RETURNING`` clause (or a plain
-#: ``SELECT``), so the result set must be asked for: ``execute`` defaults to
-#: DDL and would run the statement and throw its returned rows away.
-_RETURNING = ExecutionOptions(stmt_type=StatementType.DML, process_result_set=True)
-_SELECT = ExecutionOptions(stmt_type=StatementType.DQL)
+#: How many claimable rows one claim looks at before giving up. Claiming is
+#: optimistic (see the module docstring): a lost race moves to the next
+#: candidate, so this bounds the work of one claim under contention.
+_CLAIM_CANDIDATES = 5
 
-#: Insert one row unless the same target finished recently. The freshness
-#: window lives in the statement, not in a read before it: read-then-insert is
-#: the race the unique key would then have to absorb anyway.
-_INSERT = """
-INSERT INTO ghat_capture_jobs (kind, run_id, job_id, repository_id, state, not_before)
-SELECT %s, %s, %s, %s, 'pending', now()
-WHERE NOT EXISTS (
-    SELECT 1 FROM ghat_capture_jobs
-    WHERE kind = %s AND run_id = %s AND job_id IS NOT DISTINCT FROM %s
-      AND state = 'done'
-      AND finished_at IS NOT NULL
-      AND finished_at > now() - make_interval(secs => %s)
-)
-ON CONFLICT (kind, run_id, job_id) DO NOTHING
-RETURNING id
-"""
 
-#: Give a terminal row a new life. Only a finished target older than the
-#: freshness window is reopened; a pending or leased row stays as it is, which
-#: is what makes a duplicate delivery cheap.
-_REOPEN = """
-UPDATE ghat_capture_jobs
-SET state = 'pending', attempts = 0, not_before = now(),
-    lease_owner = NULL, lease_expires = NULL, heartbeat_at = NULL,
-    deadline = NULL, last_reason = NULL, finished_at = NULL,
-    cancel_requested = FALSE, repository_id = %s
-WHERE kind = %s AND run_id = %s AND job_id IS NOT DISTINCT FROM %s
-  AND state IN ('done', 'dropped', 'cancelled')
-  AND (
-      state <> 'done'
-      OR finished_at IS NULL
-      OR finished_at <= now() - make_interval(secs => %s)
-  )
-RETURNING id
-"""
-
-#: Take the oldest claimable row. A row is claimable when it is due, or when its
-#: lease expired (the worker that held it crashed). ``attempts`` increments
-#: here, so a crash still counts against the retry limit.
-_CLAIM = """
-UPDATE ghat_capture_jobs AS j
-SET state = 'leased',
-    lease_owner = %s,
-    lease_expires = now() + make_interval(secs => %s),
-    heartbeat_at = now(),
-    deadline = now() + make_interval(secs => %s),
-    attempts = j.attempts + 1,
-    last_reason = NULL
-WHERE j.id = (
-    SELECT c.id
-    FROM ghat_capture_jobs AS c
-    WHERE (c.state IN ('pending', 'failed') AND c.not_before <= now())
-       OR (c.state = 'leased' AND c.lease_expires IS NOT NULL AND c.lease_expires < now())
-    ORDER BY c.not_before ASC, c.id ASC
-    FOR UPDATE SKIP LOCKED
-    LIMIT 1
-)
-RETURNING j.id, j.kind, j.run_id, j.job_id, j.repository_id, j.attempts, j.deadline
-"""
-
-_HEARTBEAT = """
-UPDATE ghat_capture_jobs
-SET lease_expires = now() + make_interval(secs => %s), heartbeat_at = now()
-WHERE id = %s AND lease_owner = %s
-RETURNING id
-"""
-
-_CANCEL_REQUESTED = "SELECT cancel_requested FROM ghat_capture_jobs WHERE id = %s"
-
-_REQUEST_CANCEL = """
-UPDATE ghat_capture_jobs
-SET cancel_requested = TRUE
-WHERE id = %s AND state IN ('pending', 'leased', 'failed')
-RETURNING id
-"""
-
-#: Lease-guarded terminal write. ``lease_owner`` in the predicate is what keeps
-#: a worker that lost its lease from overwriting the new holder's row.
-_FINISH = """
-UPDATE ghat_capture_jobs
-SET state = %s, finished_at = now(), last_reason = %s,
-    lease_owner = NULL, lease_expires = NULL
-WHERE id = %s AND lease_owner = %s
-RETURNING id
-"""
-
-#: One failed claim: back off, or drop once the attempts are spent. The
-#: decision reads ``attempts`` from the row in the same statement, so two
-#: writers cannot disagree about which attempt this was.
-_FAIL = """
-UPDATE ghat_capture_jobs
-SET state = CASE WHEN attempts >= %s THEN 'dropped' ELSE 'failed' END,
-    last_reason = %s,
-    not_before = CASE
-        WHEN attempts >= %s THEN not_before
-        ELSE now() + make_interval(secs => %s)
-    END,
-    finished_at = CASE WHEN attempts >= %s THEN now() ELSE NULL END,
-    lease_owner = NULL, lease_expires = NULL
-WHERE id = %s AND lease_owner = %s
-RETURNING state, attempts
-"""
-
-#: One aggregate read for the observability surfaces: the counts a state
-#: machine can be in, the oldest pending wait (measured on the database clock,
-#: so two hosts that disagree about the time agree about the age), and how many
-#: leases have already run out but were not reclaimed yet.
-_SUMMARY = """
-SELECT
-    count(*) AS total,
-    count(*) FILTER (WHERE state = 'pending') AS pending,
-    count(*) FILTER (WHERE state = 'leased') AS leased,
-    count(*) FILTER (WHERE state = 'failed') AS failed,
-    count(*) FILTER (WHERE state = 'done') AS done,
-    count(*) FILTER (WHERE state = 'dropped') AS dropped,
-    count(*) FILTER (WHERE state = 'cancelled') AS cancelled,
-    count(*) FILTER (
-        WHERE state = 'leased' AND lease_expires IS NOT NULL AND lease_expires < now()
-    ) AS expired_leases,
-    min(created_at) FILTER (WHERE state = 'pending') AS oldest_pending_at,
-    EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE state = 'pending')))
-        AS oldest_pending_age_seconds
-FROM ghat_capture_jobs
-"""
-
-#: Terminal reasons still present in the queue, grouped. Bounded by the
-#: retention window rather than by a separate "recent" cutoff: a row that was
-#: cleaned up cannot be counted, which is exactly the "recent" the plan means.
-_SUMMARY_REASONS = """
-SELECT last_reason, count(*) AS n
-FROM ghat_capture_jobs
-WHERE state IN ('done', 'dropped', 'cancelled')
-  AND last_reason IS NOT NULL
-  AND (finished_at IS NULL OR finished_at >= now() - make_interval(days => %s))
-GROUP BY last_reason
-ORDER BY n DESC, last_reason ASC
-"""
-
-#: Re-open one row for a deliberate retry. A leased row is left alone -- it is
-#: the worker's until the lease expires or an admin drops it.
-_REQUEUE = """
-UPDATE ghat_capture_jobs
-SET state = 'pending', attempts = 0, not_before = now(),
-    lease_owner = NULL, lease_expires = NULL, heartbeat_at = NULL,
-    deadline = NULL, last_reason = NULL, finished_at = NULL,
-    cancel_requested = FALSE
-WHERE id = %s AND state IN ('done', 'dropped', 'cancelled', 'failed', 'pending')
-RETURNING id
-"""
-
-#: Give up on one row from the management surface. ``cancel_requested`` is set
-#: too, so a worker that still holds the lease sees the request at its next
-#: heartbeat even before this update's lease clearing reaches it.
-_DROP = """
-UPDATE ghat_capture_jobs
-SET state = 'dropped', finished_at = now(),
-    last_reason = COALESCE(last_reason, %s),
-    cancel_requested = TRUE,
-    lease_owner = NULL, lease_expires = NULL
-WHERE id = %s AND state IN ('pending', 'leased', 'failed')
-RETURNING id
-"""
-
-#: Retention: terminal rows past the window. ``finished_at`` is the only age
-#: that matters -- a row still running is never old enough to delete.
-_DELETE_FINISHED = """
-DELETE FROM ghat_capture_jobs
-WHERE state IN ('done', 'dropped', 'cancelled')
-  AND finished_at IS NOT NULL
-  AND finished_at < now() - make_interval(days => %s)
-RETURNING id
-"""
+def _now() -> datetime:
+    """One clock for every timestamp this module writes or compares."""
+    return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -284,28 +109,73 @@ class CaptureQueueData(DatabaseConnectionMixin):
             if freshness_seconds is None
             else max(0, freshness_seconds)
         )
+        now = _now()
+        cutoff = now - timedelta(seconds=freshness)
         async with self.connection():
-            backend = AsyncCaptureJob.backend()
-            inserted = await backend.execute(
-                _INSERT,
-                (kind, run_id, job_id, repository_id, kind, run_id, job_id, freshness),
-                options=_RETURNING,
-            )
-            if inserted.data:
-                return int(inserted.data[0]["id"])
-            reopened = await backend.execute(
-                _REOPEN, (repository_id, kind, run_id, job_id, freshness), options=_RETURNING
-            )
-            if reopened.data:
-                logger.info(
-                    "Reopened capture job %s for %s run=%s job=%s",
-                    reopened.data[0]["id"],
-                    kind,
-                    run_id,
-                    job_id,
+            row = await AsyncCaptureJob.find_for_target(kind, run_id, job_id)
+            if row is None:
+                job = AsyncCaptureJob(
+                    kind=kind,
+                    run_id=run_id,
+                    job_id=job_id,
+                    repository_id=repository_id,
+                    state=STATE_PENDING,
+                    not_before=now,
                 )
-                return int(reopened.data[0]["id"])
-        return None
+                try:
+                    await job.save()
+                    return job.id
+                except IntegrityError:
+                    # A concurrent delivery inserted the same target first.
+                    # The unique key is the arbiter; the reopen path decides
+                    # whether the row needs anything.
+                    row = await AsyncCaptureJob.find_for_target(kind, run_id, job_id)
+                    if row is None:
+                        return None
+            if row.state in ACTIVE_STATES:
+                return None
+            if row.state == STATE_DONE and row.finished_at is not None:
+                if row.finished_at > cutoff:
+                    return None
+            # Give a terminal row a new life -- but only if it is still the
+            # row this read saw, and only a finished target older than the
+            # freshness window. The conditional update is the guard.
+            affected = (
+                await AsyncCaptureJob.for_target(kind, run_id, job_id)
+                .where(
+                    AsyncCaptureJob.c.state.in_(list(TERMINAL_STATES))
+                    & (
+                        (AsyncCaptureJob.c.state != STATE_DONE)
+                        | AsyncCaptureJob.c.finished_at.is_null()
+                        | (AsyncCaptureJob.c.finished_at <= cutoff)
+                    )
+                )
+                .update_all(
+                    {
+                        "state": STATE_PENDING,
+                        "attempts": 0,
+                        "not_before": now,
+                        "lease_owner": None,
+                        "lease_expires": None,
+                        "heartbeat_at": None,
+                        "deadline": None,
+                        "last_reason": None,
+                        "finished_at": None,
+                        "cancel_requested": False,
+                        "repository_id": repository_id,
+                    }
+                )
+            )
+            if affected != 1:
+                return None
+            logger.info(
+                "Reopened capture job %s for %s run=%s job=%s",
+                row.id,
+                kind,
+                run_id,
+                job_id,
+            )
+            return row.id
 
     # -- consumption ----------------------------------------------------------
 
@@ -323,57 +193,98 @@ class CaptureQueueData(DatabaseConnectionMixin):
             lease_ttl: Seconds the lease lasts without a heartbeat.
             timeout: Seconds until the row's deadline (the download budget).
         """
+        now = _now()
+        lease_expires = now + timedelta(seconds=lease_ttl)
+        deadline = now + timedelta(seconds=timeout)
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _CLAIM, (owner, lease_ttl, timeout), options=_RETURNING
+            candidates = (
+                await AsyncCaptureJob.claimable(now)
+                .order_by(
+                    (AsyncCaptureJob.c.not_before, "ASC"),
+                    (AsyncCaptureJob.c.id, "ASC"),
+                )
+                .limit(_CLAIM_CANDIDATES)
+                .all()
             )
-            if not result.data:
-                return None
-            row = result.data[0]
-        job = ClaimedCaptureJob(
-            id=int(row["id"]),
-            kind=str(row["kind"]),
-            run_id=int(row["run_id"]),
-            job_id=None if row["job_id"] is None else int(row["job_id"]),
-            repository_id=int(row["repository_id"]),
-            attempts=int(row["attempts"]),
-            deadline=row["deadline"],
-        )
-        logger.info(
-            "Claimed capture job %s (%s run=%s job=%s) attempt %s by %s",
-            job.id,
-            job.kind,
-            job.run_id,
-            job.job_id,
-            job.attempts,
-            owner,
-        )
-        return job
+            for candidate in candidates:
+                if candidate.id is None:
+                    continue
+                # ``attempts`` increments on claim, so a worker killed
+                # mid-download still counts against the retry limit. The
+                # predicate repeats "claimable" so a row taken between the
+                # read and this update is skipped, not stolen.
+                affected = (
+                    await AsyncCaptureJob.claimable(now)
+                    .where(AsyncCaptureJob.c.id == candidate.id)
+                    .update_all(
+                        {
+                            "state": STATE_LEASED,
+                            "lease_owner": owner,
+                            "lease_expires": lease_expires,
+                            "heartbeat_at": now,
+                            "deadline": deadline,
+                            "attempts": candidate.attempts + 1,
+                            "last_reason": None,
+                        }
+                    )
+                )
+                if affected != 1:
+                    continue
+                job = ClaimedCaptureJob(
+                    id=candidate.id,
+                    kind=candidate.kind,
+                    run_id=candidate.run_id,
+                    job_id=candidate.job_id,
+                    repository_id=candidate.repository_id,
+                    attempts=candidate.attempts + 1,
+                    deadline=deadline,
+                )
+                logger.info(
+                    "Claimed capture job %s (%s run=%s job=%s) attempt %s by %s",
+                    job.id,
+                    job.kind,
+                    job.run_id,
+                    job.job_id,
+                    job.attempts,
+                    owner,
+                )
+                return job
+        return None
 
     async def heartbeat(self, job_id: int, owner: str, *, lease_ttl: float) -> bool:
         """Renew one lease. ``False`` means the row is gone or owned by someone else."""
+        now = _now()
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _HEARTBEAT, (lease_ttl, job_id, owner), options=_RETURNING
+            affected = (
+                await AsyncCaptureJob.query()
+                .where((AsyncCaptureJob.c.id == job_id) & (AsyncCaptureJob.c.lease_owner == owner))
+                .update_all(
+                    {
+                        "lease_expires": now + timedelta(seconds=lease_ttl),
+                        "heartbeat_at": now,
+                    }
+                )
             )
-            return bool(result.data)
+        return affected == 1
 
     async def cancel_requested(self, job_id: int) -> bool:
         """Whether an admin asked this row to stop."""
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _CANCEL_REQUESTED, (job_id,), options=_SELECT
-            )
-            rows = result.data or []
-            return bool(rows and rows[0]["cancel_requested"])
+            row = await AsyncCaptureJob.find_one(AsyncCaptureJob.c.id == job_id)
+        return bool(row is not None and row.cancel_requested)
 
     async def request_cancel(self, job_id: int) -> bool:
         """Ask a queued or leased row to stop; ``True`` when one matched."""
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _REQUEST_CANCEL, (job_id,), options=_RETURNING
+            affected = (
+                await AsyncCaptureJob.query()
+                .where(
+                    (AsyncCaptureJob.c.id == job_id)
+                    & AsyncCaptureJob.c.state.in_(list(ACTIVE_STATES))
+                )
+                .update_all({"cancel_requested": True})
             )
-            return bool(result.data)
+        return affected == 1
 
     async def finish(
         self,
@@ -385,10 +296,20 @@ class CaptureQueueData(DatabaseConnectionMixin):
     ) -> bool:
         """Write a terminal state, if ``owner`` still holds the lease."""
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _FINISH, (state, reason, job_id, owner), options=_RETURNING
+            affected = (
+                await AsyncCaptureJob.query()
+                .where((AsyncCaptureJob.c.id == job_id) & (AsyncCaptureJob.c.lease_owner == owner))
+                .update_all(
+                    {
+                        "state": state,
+                        "finished_at": _now(),
+                        "last_reason": reason,
+                        "lease_owner": None,
+                        "lease_expires": None,
+                    }
+                )
             )
-            return bool(result.data)
+        return affected == 1
 
     async def fail(
         self,
@@ -404,20 +325,40 @@ class CaptureQueueData(DatabaseConnectionMixin):
         Returns the new state (``failed`` or ``dropped``), or ``None`` when the
         lease was lost and nothing was written.
         """
+        now = _now()
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _FAIL,
-                (max_attempts, reason, max_attempts, max(0.0, delay), max_attempts, job_id, owner),
-                options=_RETURNING,
-            )
-            if not result.data:
+            row = await AsyncCaptureJob.find_one(AsyncCaptureJob.c.id == job_id)
+            if row is None or row.lease_owner != owner:
                 return None
-            row = result.data[0]
-        state = str(row["state"])
+            dropped = row.attempts >= max_attempts
+            values = {
+                "state": STATE_DROPPED if dropped else STATE_FAILED,
+                "last_reason": reason,
+                "lease_owner": None,
+                "lease_expires": None,
+            }
+            if dropped:
+                values["finished_at"] = now
+            else:
+                values["not_before"] = now + timedelta(seconds=max(0.0, delay))
+            # The attempts count in the predicate keeps two writers from
+            # disagreeing about which attempt this was.
+            affected = (
+                await AsyncCaptureJob.query()
+                .where(
+                    (AsyncCaptureJob.c.id == job_id)
+                    & (AsyncCaptureJob.c.lease_owner == owner)
+                    & (AsyncCaptureJob.c.attempts == row.attempts)
+                )
+                .update_all(values)
+            )
+        if affected != 1:
+            return None
+        state = str(values["state"])
         logger.info(
             "Capture job %s attempt %s: %s (%s)",
             job_id,
-            row["attempts"],
+            row.attempts,
             reason,
             "dropped" if state == STATE_DROPPED else "will retry",
         )
@@ -431,33 +372,68 @@ class CaptureQueueData(DatabaseConnectionMixin):
         The surfaces (MCP ``ci_status``/``capture_status``, REST, Web) all show
         this object, so they cannot disagree about what is in the queue. Nothing
         here is log text or a credential: the queue never stores either.
+
+        The oldest wait is measured against the application clock. Both ends of
+        the comparison are UTC timestamps written by this service; a host whose
+        clock is off by minutes reports a wait off by minutes, which is the
+        honest bound of not asking the database for ``now()``.
         """
+        now = _now()
+        cutoff = now - timedelta(days=max(0, self._settings.retention_days))
         async with self.connection():
-            backend = AsyncCaptureJob.backend()
-            result = await backend.execute(_SUMMARY, (), options=_SELECT)
-            rows = result.data or []
-            reasons = await backend.execute(
-                _SUMMARY_REASONS, (max(0, self._settings.retention_days),), options=_SELECT
+            by_state: dict[str, int] = {}
+            for state in (STATE_PENDING, STATE_LEASED, STATE_FAILED, *TERMINAL_STATES):
+                by_state[state] = (
+                    await AsyncCaptureJob.query().where(AsyncCaptureJob.c.state == state).count()
+                )
+            expired = (
+                await AsyncCaptureJob.query()
+                .where(
+                    (AsyncCaptureJob.c.state == STATE_LEASED)
+                    & (AsyncCaptureJob.c.lease_expires < now)
+                )
+                .count()
             )
-        row = rows[0] if rows else {}
+            oldest = (
+                await AsyncCaptureJob.query()
+                .where(AsyncCaptureJob.c.state == STATE_PENDING)
+                .order_by((AsyncCaptureJob.c.created_at, "ASC"))
+                .limit(1)
+                .all()
+            )
+            dialect = AsyncCaptureJob.backend().dialect
+            reasons = (
+                await AsyncCaptureJob.query()
+                .where(
+                    AsyncCaptureJob.c.state.in_(list(TERMINAL_STATES))
+                    & AsyncCaptureJob.c.last_reason.is_not_null()
+                    & (
+                        AsyncCaptureJob.c.finished_at.is_null()
+                        | (AsyncCaptureJob.c.finished_at >= cutoff)
+                    )
+                )
+                .group_by(AsyncCaptureJob.c.last_reason)
+                .select(
+                    AsyncCaptureJob.c.last_reason,
+                    count_(dialect, AsyncCaptureJob.c.id, alias="n"),
+                )
+                .aggregate()
+            )
+        oldest_at = oldest[0].created_at if oldest else None
         return CaptureQueueSummary(
-            total=int(row.get("total") or 0),
-            pending=int(row.get("pending") or 0),
-            leased=int(row.get("leased") or 0),
-            failed=int(row.get("failed") or 0),
-            done=int(row.get("done") or 0),
-            dropped=int(row.get("dropped") or 0),
-            cancelled=int(row.get("cancelled") or 0),
-            expired_leases=int(row.get("expired_leases") or 0),
-            oldest_pending_at=row.get("oldest_pending_at"),
+            total=sum(by_state.values()),
+            pending=by_state[STATE_PENDING],
+            leased=by_state[STATE_LEASED],
+            failed=by_state[STATE_FAILED],
+            done=by_state[STATE_DONE],
+            dropped=by_state[STATE_DROPPED],
+            cancelled=by_state[STATE_CANCELLED],
+            expired_leases=expired,
+            oldest_pending_at=oldest_at,
             oldest_pending_age_seconds=(
-                None
-                if row.get("oldest_pending_age_seconds") is None
-                else float(row["oldest_pending_age_seconds"])
+                None if oldest_at is None else max(0.0, (now - oldest_at).total_seconds())
             ),
-            terminal_reasons={
-                str(item["last_reason"]): int(item["n"]) for item in (reasons.data or [])
-            },
+            terminal_reasons={str(item["last_reason"]): int(item["n"]) for item in (reasons or [])},
         )
 
     async def page(
@@ -507,10 +483,36 @@ class CaptureQueueData(DatabaseConnectionMixin):
         again anyway; an admin who wants it gone now drops it instead.
         """
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _REQUEUE, (job_id,), options=_RETURNING
+            affected = (
+                await AsyncCaptureJob.query()
+                .where(
+                    (AsyncCaptureJob.c.id == job_id)
+                    & AsyncCaptureJob.c.state.in_(
+                        [
+                            STATE_DONE,
+                            STATE_DROPPED,
+                            STATE_CANCELLED,
+                            STATE_FAILED,
+                            STATE_PENDING,
+                        ]
+                    )
+                )
+                .update_all(
+                    {
+                        "state": STATE_PENDING,
+                        "attempts": 0,
+                        "not_before": _now(),
+                        "lease_owner": None,
+                        "lease_expires": None,
+                        "heartbeat_at": None,
+                        "deadline": None,
+                        "last_reason": None,
+                        "finished_at": None,
+                        "cancel_requested": False,
+                    }
+                )
             )
-            return bool(result.data)
+        return affected == 1
 
     async def drop(self, job_id: int) -> bool:
         """Give up on one row from the management surface.
@@ -521,10 +523,28 @@ class CaptureQueueData(DatabaseConnectionMixin):
         ``False``: dropping a finished row changes nothing.
         """
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _DROP, (REASON_ADMIN_DROPPED, job_id), options=_RETURNING
+            row = await AsyncCaptureJob.find_one(AsyncCaptureJob.c.id == job_id)
+            if row is None or row.state not in ACTIVE_STATES:
+                return False
+            affected = (
+                await AsyncCaptureJob.query()
+                .where(
+                    (AsyncCaptureJob.c.id == job_id)
+                    & AsyncCaptureJob.c.state.in_(list(ACTIVE_STATES))
+                )
+                .update_all(
+                    {
+                        "state": STATE_DROPPED,
+                        "finished_at": _now(),
+                        # The reason a row already carries is preserved.
+                        "last_reason": row.last_reason or REASON_ADMIN_DROPPED,
+                        "cancel_requested": True,
+                        "lease_owner": None,
+                        "lease_expires": None,
+                    }
+                )
             )
-            return bool(result.data)
+        return affected == 1
 
     async def purge_finished(self, older_than_days: int) -> int:
         """Delete terminal rows finished before the retention window; return how many.
@@ -533,12 +553,17 @@ class CaptureQueueData(DatabaseConnectionMixin):
         a row that is still being worked on has no finished timestamp and is
         never removed by retention.
         """
-        days = max(0, older_than_days)
+        cutoff = _now() - timedelta(days=max(0, older_than_days))
         async with self.connection():
-            result = await AsyncCaptureJob.backend().execute(
-                _DELETE_FINISHED, (days,), options=_RETURNING
+            return (
+                await AsyncCaptureJob.query()
+                .where(
+                    AsyncCaptureJob.c.state.in_(list(TERMINAL_STATES))
+                    & AsyncCaptureJob.c.finished_at.is_not_null()
+                    & (AsyncCaptureJob.c.finished_at < cutoff)
+                )
+                .delete_all()
             )
-            return len(result.data or [])
 
 
 __all__ = [

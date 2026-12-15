@@ -401,8 +401,9 @@ class Container:
     async def _schema_state(self) -> str:
         """Ask once, at startup, whether every table of the schema exists.
 
-        ``SELECT 1`` proves the database answers; it does not prove the tables
-        are there. This is the one question cheap enough to ask once and wrong
+        A reachable database is not a database with tables: the ping proves the
+        first answer, not the second. This is the one question cheap enough to
+        ask once and wrong
         to ask on every probe (an ``information_schema`` read every ten seconds
         per instance). A missing table is reported in the readiness body and
         logged as an error, but it does not fail the probe: ``init`` owns

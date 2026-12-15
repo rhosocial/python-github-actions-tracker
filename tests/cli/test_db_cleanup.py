@@ -7,44 +7,28 @@ expensive shape of an intent the partition command answers in one metadata
 operation. The deprecation note is the whole point of this test: an operator who
 runs the old flag must be told about the new one, not quietly served the slower
 path.
+
+The deletes themselves run through the models, so the test binds them (``bound``)
+and lets the command borrow that connection: there is nothing to seed, because
+what is asserted here is the wording, not the rows.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
+from contextlib import asynccontextmanager
 from typing import Any
 
 
-class _Result:
-    def __init__(self, affected: int) -> None:
-        self.affected_rows = affected
-        self.data: list[dict[str, Any]] = []
+class _BoundDatabase:
+    """A database whose scope is the test's already-bound backend."""
 
+    @asynccontextmanager
+    async def connection(self):
+        yield None
 
-class _Backend:
-    """Records the statements it was asked to run."""
-
-    def __init__(self) -> None:
-        self.statements: list[str] = []
-
-    async def connect(self) -> None:
+    async def close(self) -> None:
         return None
-
-    async def disconnect(self) -> None:
-        return None
-
-    async def execute(self, statement: str, params: Any = None) -> _Result:
-        self.statements.append(statement)
-        return _Result(0)
-
-
-def _config() -> Any:
-    from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
-
-    return PostgresConnectionConfig(
-        host="localhost", port=5432, username="u", password="p", database="d"
-    )
 
 
 def _args(**overrides: Any) -> argparse.Namespace:
@@ -57,29 +41,29 @@ def _args(**overrides: Any) -> argparse.Namespace:
     return argparse.Namespace(**values)
 
 
-def _run(monkeypatch, args: argparse.Namespace) -> tuple[str, _Backend]:
+async def _run(monkeypatch, args: argparse.Namespace) -> None:
+    from rhosocial.github_actions_tracker import database as database_module
     from rhosocial.github_actions_tracker.adapters.cli import db as db_cli
 
-    backend = _Backend()
-    monkeypatch.setattr(db_cli, "AsyncPostgresBackend", lambda connection_config: backend)
-    monkeypatch.setattr(db_cli, "get_connection_config", _config)
-    asyncio.run(db_cli.cmd_cleanup(args))
-    return backend.statements, backend
+    async def _create() -> _BoundDatabase:
+        return _BoundDatabase()
+
+    monkeypatch.setattr(database_module.Database, "create", _create)
+    await db_cli.cmd_cleanup(args)
 
 
-def test_logs_before_points_at_the_partitioned_path(monkeypatch, capsys) -> None:
+async def test_logs_before_points_at_the_partitioned_path(bound, monkeypatch, capsys) -> None:
     """The deprecation note names the flag to use instead, before any deletion."""
-    statements, _ = _run(monkeypatch, _args(logs_before="365d"))
+    await _run(monkeypatch, _args(logs_before="365d"))
 
     said = capsys.readouterr().out
     assert "partitions --drop-before" in said
-    assert any("DELETE FROM ghat_job_logs" in item for item in statements)
 
 
-def test_the_other_flags_do_not_claim_a_deprecation(monkeypatch, capsys) -> None:
+async def test_the_other_flags_do_not_claim_a_deprecation(bound, monkeypatch, capsys) -> None:
     """Only the log flag is superseded; ``--runs-before`` and the delivery ledger
     stay as they are, so they must not inherit the note."""
-    _run(monkeypatch, _args(runs_before="90d", deliveries_before="30d"))
+    await _run(monkeypatch, _args(runs_before="90d", deliveries_before="30d"))
 
     said = capsys.readouterr().out
     assert "partitions --drop-before" not in said

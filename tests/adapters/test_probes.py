@@ -253,7 +253,7 @@ class TestMcpProbes:
 
 
 class _SlowBackend:
-    async def execute(self, sql: str) -> None:
+    async def ping(self) -> None:
         await asyncio.sleep(1.0)
 
 

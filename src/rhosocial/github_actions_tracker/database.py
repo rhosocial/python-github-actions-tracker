@@ -28,6 +28,11 @@ from dataclasses import replace
 from typing import Any
 
 from rhosocial.activerecord.backend.errors import ConnectionError as BackendConnectionError
+from rhosocial.activerecord.backend.expression.objects.namespace import Database as DatabaseObject
+from rhosocial.activerecord.backend.expression.statements.ddl_database import (
+    CreateDatabaseStatement,
+    DropDatabaseStatement,
+)
 from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBackend
 from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
 from rhosocial.activerecord.connection.pool import AsyncBackendPool, PoolConfig
@@ -241,9 +246,10 @@ class Database:
         the honest answer to a saturated pool -- an instance that cannot get a
         connection within two seconds cannot serve a request either.
 
-        The query is ``SELECT 1`` and nothing else. Whether the *schema* exists
-        is a startup question (``missing_tables``), not one to ask every ten
-        seconds; a reachable database with no tables is reported separately.
+        The check is the backend's own ``ping`` and nothing else. Whether the
+        *schema* exists is a startup question (``missing_tables``), not one to
+        ask every ten seconds; a reachable database with no tables is reported
+        separately.
 
         Raises:
             TimeoutError: No connection and answer within ``timeout`` seconds.
@@ -253,7 +259,7 @@ class Database:
 
         async def check() -> None:
             async with self._pool.connection() as backend:
-                await backend.execute("SELECT 1")
+                await backend.ping()
 
         try:
             await asyncio.wait_for(check(), timeout)
@@ -323,16 +329,20 @@ class PostgresServer:
         async with self._maintenance() as backend:
             if await self._exists_on(backend, name):
                 return False
-            await backend.execute(f'CREATE DATABASE "{name}"')
+            statement = CreateDatabaseStatement(
+                backend.dialect, DatabaseObject(backend.dialect, name)
+            )
+            sql, params = statement.to_sql()
+            await backend.execute(sql, params)
             return True
 
     async def drop(self) -> bool:
         """Drop the configured database, terminating its connections first.
 
         The counterpart to :meth:`ensure`, for a deployment that is being torn
-        down. Connections are terminated because PostgreSQL refuses to drop a
-        database while another session is attached; ``pg_terminate_backend`` is
-        the supported way to detach them.
+        down. ``WITH (FORCE)`` is the engine's own way to detach the remaining
+        sessions -- PostgreSQL refuses to drop a database while another
+        session is attached.
 
         Returns:
             ``True`` when the database was dropped, ``False`` when it did not
@@ -353,11 +363,14 @@ class PostgresServer:
         async with self._maintenance() as backend:
             if not await self._exists_on(backend, name):
                 return False
-            await backend.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                f"WHERE datname = '{name}' AND pid <> pg_backend_pid()"
+            statement = DropDatabaseStatement(
+                backend.dialect,
+                Database(backend.dialect, name),
+                if_exists=True,
+                force=True,
             )
-            await backend.execute(f'DROP DATABASE "{name}"')
+            sql, params = statement.to_sql()
+            await backend.execute(sql, params)
             return True
 
     @asynccontextmanager
@@ -368,13 +381,16 @@ class PostgresServer:
         )
         await backend.connect()
         try:
+            # The introspector's answers are gated on the server version.
+            await backend.introspect_and_adapt()
             yield backend
         finally:
             await backend.disconnect()
 
     async def _exists_on(self, backend: AsyncPostgresBackend, name: str) -> bool:
-        rows = await backend.execute(f"SELECT 1 FROM pg_database WHERE datname = '{name}'")
-        return bool(rows.data)
+        """Whether the server lists ``name``, asked of the engine's introspector."""
+        databases = await backend.introspector.status.list_databases()
+        return any(item.name == name for item in databases)
 
     def _checked_name(self) -> str:
         """Validate the database name before it is interpolated into DDL."""

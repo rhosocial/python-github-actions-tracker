@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Coroutine, Mapping
+from collections.abc import Coroutine
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -30,16 +30,6 @@ def get_connection_config() -> PostgresConnectionConfig:
     from ...database import Database
 
     return Database.connection_config(get_settings())
-
-
-def _first_value(row: Any) -> Any:
-    """Read the first column of a result row.
-
-    Backends return rows either as tuples or as mappings; both are accepted.
-    """
-    if isinstance(row, Mapping):
-        return next(iter(row.values()))
-    return row[0]
 
 
 def _run(coro: Coroutine[Any, Any, None]) -> None:
@@ -155,57 +145,46 @@ async def cmd_drop(args: argparse.Namespace) -> None:
 
 
 async def cmd_cleanup(args: argparse.Namespace) -> None:
-    """Cleanup old data."""
-    backend = AsyncPostgresBackend(connection_config=get_connection_config())
+    """Cleanup old data, through the models that own the rows."""
+    from ...controllers import MaintenanceController
+    from ...database import Database
+
+    if args.logs_before:
+        # Deprecated, and said so before the work starts: with the log tables
+        # partitioned, a row-by-row delete is the expensive shape of the same
+        # intent, and it leaves the space for a vacuum to reclaim later.
+        print(
+            "Note: --logs-before deletes rows; the log tables are now "
+            "partitioned by month, so `partitions --drop-before "
+            "<N>m` drops the same months in one metadata operation and "
+            "needs no vacuum. Prefer it; this flag remains for pre-partition "
+            "data."
+        )
+
+    database = await Database.create()
     try:
-        await backend.connect()
-
-        # The cutoff is computed locally and interpolated as a literal: this
-        # backend's parameter preparation only accepts positional parameters
-        # against the Postgres dialect (a named dict raises TypeError), and the
-        # value comes from a validated day count, never from user text.
-        if args.runs_before:
-            days = int(args.runs_before.rstrip("d"))
-            cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-            result = await backend.execute(
-                f"DELETE FROM ghat_workflow_runs WHERE created_at < '{cutoff.isoformat()}'"
-            )
-            print(f"Deleted {result.affected_rows} old runs.")
-
-        if args.logs_before:
-            days = int(args.logs_before.rstrip("d"))
-            cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-            # Deprecated, and said so before the work starts: with the log tables
-            # partitioned, a row-by-row delete is the expensive shape of the same
-            # intent, and it leaves the space for a vacuum to reclaim later.
-            print(
-                "Note: --logs-before deletes rows; the log tables are now "
-                "partitioned by month, so `partitions --drop-before "
-                "<N>m` drops the same months in one metadata operation and "
-                "needs no vacuum. Prefer it; this flag remains for pre-partition "
-                "data."
-            )
-            # Both log tables: step logs are the preferred copy and job logs the
-            # fallback, and a purge that forgot one would leave rows nobody can
-            # reach through the read path.
-            for table in ("ghat_step_logs", "ghat_job_logs"):
-                result = await backend.execute(
-                    f"DELETE FROM {table} WHERE created_at < '{cutoff.isoformat()}'"
-                )
-                print(f"Deleted {result.affected_rows} old rows from {table}.")
-
-        if getattr(args, "deliveries_before", None):
-            days = int(args.deliveries_before.rstrip("d"))
-            cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-            # Only the ledger rows go: the deliveries themselves are already
-            # applied to the run/job rows, and GitHub keeps its own copy for 30
-            # days if one needs to be inspected again.
-            result = await backend.execute(
-                f"DELETE FROM ghat_webhook_delivery WHERE received_at < '{cutoff.isoformat()}'"
-            )
-            print(f"Deleted {result.affected_rows} old webhook deliveries.")
+        report = await MaintenanceController(database=database).cleanup(
+            runs_before_days=_days(args.runs_before),
+            logs_before_days=_days(args.logs_before),
+            deliveries_before_days=_days(args.deliveries_before),
+        )
     finally:
-        await backend.disconnect()
+        await database.close()
+
+    if args.runs_before:
+        print(f"Deleted {report.runs} old runs.")
+    if args.logs_before:
+        print(f"Deleted {report.step_logs} old rows from ghat_step_logs.")
+        print(f"Deleted {report.job_logs} old rows from ghat_job_logs.")
+    if args.deliveries_before:
+        print(f"Deleted {report.deliveries} old webhook deliveries.")
+
+
+def _days(window: str | None) -> int | None:
+    """``"90d"`` as 90; ``None`` stays ``None`` (the flag was not given)."""
+    if not window:
+        return None
+    return int(window.rstrip("d"))
 
 
 async def cmd_partitions(args: argparse.Namespace) -> None:
@@ -343,91 +322,46 @@ async def cmd_backfill_log_times(args: argparse.Namespace) -> None:
     **trigger time of the execution it belongs to**
     (``ghat_run_attempts.github_created_at``), not a month derived from when the
     job happened to finish. That value is a copy of a column that never changes,
-    so this backfill is a plain join -- nothing is guessed, and a row whose
-    attempt has no GitHub creation time stays ``NULL`` rather than inventing one.
+    so this backfill copies it -- nothing is guessed, and a row whose attempt
+    has no GitHub creation time stays ``NULL`` rather than inventing one.
 
     Idempotent by construction: running it twice recomputes the same values, so
     it is safe to interrupt. ``--dry-run`` reports what it would touch without
     touching it.
     """
+    from ...controllers import MaintenanceController
+    from ...database import Database
 
-    backend = AsyncPostgresBackend(connection_config=get_connection_config())
+    dry_run = bool(args.dry_run)
+    if dry_run:
+        print("Dry run: the rows each pass would change.")
+    database = await Database.create()
     try:
-        await backend.connect()
-
-        # One statement per log table, each joining straight to the attempt: the
-        # job and the step are only the hop that gets there, and routing through
-        # them would mean filling intermediate columns that no longer exist.
-        statements = [
-            (
-                "ghat_job_logs",
-                "UPDATE ghat_job_logs l SET attempt_created_at = a.github_created_at "
-                "FROM ghat_jobs j JOIN ghat_run_attempts a ON a.id = j.attempt_id "
-                "WHERE l.job_id = j.id AND a.github_created_at IS NOT NULL "
-                "AND l.attempt_created_at IS NULL",
-                "SELECT COUNT(*) AS n FROM ghat_job_logs l "
-                "JOIN ghat_jobs j ON j.id = l.job_id "
-                "JOIN ghat_run_attempts a ON a.id = j.attempt_id "
-                "WHERE a.github_created_at IS NOT NULL AND l.attempt_created_at IS NULL",
-            ),
-            (
-                "ghat_step_logs",
-                "UPDATE ghat_step_logs l SET attempt_created_at = a.github_created_at "
-                "FROM ghat_steps s JOIN ghat_jobs j ON j.id = s.job_id "
-                "JOIN ghat_run_attempts a ON a.id = j.attempt_id "
-                "WHERE l.step_id = s.id AND a.github_created_at IS NOT NULL "
-                "AND l.attempt_created_at IS NULL",
-                "SELECT COUNT(*) AS n FROM ghat_step_logs l "
-                "JOIN ghat_steps s ON s.id = l.step_id "
-                "JOIN ghat_jobs j ON j.id = s.job_id "
-                "JOIN ghat_run_attempts a ON a.id = j.attempt_id "
-                "WHERE a.github_created_at IS NOT NULL AND l.attempt_created_at IS NULL",
-            ),
-        ]
-
-        if getattr(args, "dry_run", False):
-            print("Dry run: the rows each statement would change.")
-            for table, _update, count_sql in statements:
-                rows = (await _run_statement(backend, count_sql, table)).data or []
-                count = rows[0].get("n", 0) if rows else 0
-                print(f"  {table}: {count} rows")
-            return
-
-        for table, update_sql, _count in statements:
-            result = await _run_statement(backend, update_sql, table)
-            print(f"  {table}: {result.affected_rows} rows")
-        print("attempt_created_at backfilled.")
+        report = await MaintenanceController(database=database).backfill_log_times(dry_run=dry_run)
     finally:
-        await backend.disconnect()
-
-
-async def _run_statement(backend: AsyncPostgresBackend, statement: str, table: str) -> Any:
-    """Execute one maintenance statement, reporting which one failed.
-
-    The path runs four statements in sequence, and a failure without the
-    statement's target leaves an operator guessing which update stopped.
-    """
-    try:
-        return await backend.execute(statement)
-    except Exception as exc:  # noqa: BLE001 - name the table, then re-raise
-        raise RuntimeError(f"{table}: {exc}") from exc
+        await database.close()
+    verb = "would fill" if dry_run else "filled"
+    print(f"  ghat_job_logs: {report.job_logs} rows {verb}")
+    print(f"  ghat_step_logs: {report.step_logs} rows {verb}")
+    if not dry_run:
+        print("attempt_created_at backfilled.")
 
 
 async def cmd_stats(args: argparse.Namespace) -> None:
-    """Show database statistics."""
-    backend = AsyncPostgresBackend(connection_config=get_connection_config())
-    try:
-        await backend.connect()
+    """Show database statistics, counted through the models."""
+    from ...controllers import MaintenanceController
+    from ...database import Database
 
-        print("Database Statistics:")
-        print("-" * 40)
-        for table in TABLES:
-            result = await backend.execute(f"SELECT COUNT(*) AS row_count FROM {table}")
-            rows = result.data or []
-            count = _first_value(rows[0]) if rows else 0
-            print(f"  {table}: {count} rows")
+    database = await Database.create()
+    try:
+        counts = await MaintenanceController(database=database).table_counts(TABLES)
     finally:
-        await backend.disconnect()
+        await database.close()
+    print("Database Statistics:")
+    print("-" * 40)
+    for item in counts:
+        rows = "?" if item.rows is None else f"{item.rows} rows"
+        print(f"  {item.table}: {rows}")
 
 
 def _bytes(value: int | None) -> str:
@@ -501,79 +435,60 @@ async def cmd_deliveries(args: argparse.Namespace) -> None:
     looked up on GitHub (``delivery_id``) and traced to the run/job it
     described without storing the body.
     """
-    conditions = []
-    if getattr(args, "unhandled", False):
-        conditions.append("handled = FALSE")
-    if getattr(args, "stream", None):
-        conditions.append(f"event_type = '{args.stream}'")
-    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    limit = max(1, int(getattr(args, "limit", 20) or 20))
+    from ...controllers import MaintenanceController
+    from ...database import Database
 
-    backend = AsyncPostgresBackend(connection_config=get_connection_config())
+    limit = max(1, int(args.limit or 20))
+    database = await Database.create()
     try:
-        await backend.connect()
-        result = await backend.execute(
-            "SELECT row_to_json(t) AS row FROM ghat_webhook_delivery t "
-            f"{where} ORDER BY received_at DESC LIMIT {limit}"
+        rows = await MaintenanceController(database=database).recent_deliveries(
+            unhandled=args.unhandled, stream=args.stream, limit=limit
         )
-        rows = result.data or []
-        data = [
-            (
-                _first_value(row)
-                if isinstance(_first_value(row), dict)
-                else json.loads(_first_value(row))
-            )
-            for row in rows
-        ]
-        if not data:
-            print("No matching deliveries.")
-            return
-        for row in data:
-            print(
-                f"{row.get('received_at')}  {row.get('event_type')}  "
-                f"{row.get('repository_full_name') or '-'}  "
-                f"run={row.get('github_run_id') or '-'}  job={row.get('github_job_id') or '-'}  "
-                f"handled={row.get('handled')}  reason={row.get('reason') or '-'}"
-            )
-            print(f"  delivery={row.get('delivery_id') or '-'}")
     finally:
-        await backend.disconnect()
+        await database.close()
+
+    if not rows:
+        print("No matching deliveries.")
+        return
+    for row in rows:
+        print(
+            f"{row.received_at}  {row.event_type}  "
+            f"{row.repository_full_name or '-'}  "
+            f"run={row.github_run_id or '-'}  job={row.github_job_id or '-'}  "
+            f"handled={row.handled}  reason={row.reason or '-'}"
+        )
+        print(f"  delivery={row.delivery_id or '-'}")
 
 
 async def cmd_export(args: argparse.Namespace) -> None:
-    """Export table data as JSON.
+    """Export table data as JSON, read through the table's model.
 
-    ``row_to_json`` is used so column names come back from PostgreSQL itself
-    instead of being reconstructed from a cursor description.
+    The model is the projection of the table this project knows: a column no
+    model maps is not exported. The alternative -- asking the driver for
+    ``row_to_json`` -- would be the SQL this project does not write.
     """
+    from ...controllers import MaintenanceController
+    from ...database import Database
+
     if args.table == "ghat_pat_credentials":
         print(
             "warning: this table stores credentials in plaintext; "
             "treat the output file as a secret.",
             file=sys.stderr,
         )
-    backend = AsyncPostgresBackend(connection_config=get_connection_config())
+    database = await Database.create()
     try:
-        await backend.connect()
-        result = await backend.execute(f"SELECT row_to_json(t) AS row FROM {args.table} t")
-        rows = result.data or []
-        # psycopg returns the JSON column already parsed as a dict; a plain
-        # driver would hand back the text, so both shapes are accepted.
-        data = [
-            (
-                _first_value(row)
-                if isinstance(_first_value(row), dict)
-                else json.loads(_first_value(row))
-            )
-            for row in rows
-        ]
-
-        with open(args.output, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, default=str)
-
-        print(f"Exported {len(data)} rows to {args.output}")
+        data = await MaintenanceController(database=database).export_table(args.table)
     finally:
-        await backend.disconnect()
+        await database.close()
+    if data is None:
+        print(f"Unknown table: {args.table}", file=sys.stderr)
+        raise SystemExit(1)
+
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, default=str)
+
+    print(f"Exported {len(data)} rows to {args.output}")
 
 
 def main(argv: list[str] | None = None) -> None:

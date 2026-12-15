@@ -419,6 +419,10 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 5. **行结束符**: 使用 LF（Unix 风格）
 6. **面向对象**: 领域逻辑放在对象上，不写成模块级自由函数。模块级函数只允许是协议适配层的
    路由/tool/命令处理器，或纯粹的格式化助手
+7. **绝不手写 SQL，也绝不直接操纵后端**：数据存取一律先定义 ActiveRecord 模型，再通过模型
+   与查询构造器（`where` / `update_all` / `delete_all` / `aggregate` / …）封装操作，由
+   controller 组织流程、adapter 只调 controller。连接、驱动、语句文本都不是应用代码的事。
+   **唯一例外是 schema/迁移**：DDL 由 `schema/` 用库的表达式系统渲染（这是暂时的）。
 
 ## 测试规范
 

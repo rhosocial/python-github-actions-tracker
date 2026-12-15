@@ -30,9 +30,10 @@ retried forever.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, ClassVar
 
+from pydantic import Field
 from rhosocial.activerecord.base import IdentityAttribute, UseColumnAttributes
 from rhosocial.activerecord.base.field_proxy import FieldProxy
 from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
@@ -100,14 +101,18 @@ class CaptureJob(ActiveRecord):
     repository_id: int = 0
     state: str = STATE_PENDING
     attempts: int = 0
-    not_before: datetime | None = None
+    #: Mirrors the column default: a row is claimable as soon as it exists.
+    not_before: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     lease_owner: str | None = None
     lease_expires: datetime | None = None
     heartbeat_at: datetime | None = None
     cancel_requested: bool = False
     deadline: datetime | None = None
     last_reason: str | None = None
-    created_at: datetime | None = None
+    #: Set by the application on insert (the column keeps its database
+    #: default for rows written outside the model): the summary measures the
+    #: oldest pending wait from it.
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: datetime | None = None
 
     # ---- query domain -------------------------------------------------------
@@ -126,6 +131,26 @@ class CaptureJob(ActiveRecord):
     def active(cls) -> ActiveQuery:
         """Query builder over the rows a consumer could still claim."""
         return cls.query().where(cls.c.state.in_(list(ACTIVE_STATES)))
+
+    @classmethod
+    def claimable(cls, now: datetime) -> ActiveQuery:
+        """Query builder over the rows a consumer may claim right now.
+
+        A row is claimable when it is due, or when its lease expired: the
+        worker that held it crashed and the row is nobody's again.
+        """
+        return cls.query().where(
+            ((cls.c.state.in_([STATE_PENDING, STATE_FAILED])) & (cls.c.not_before <= now))
+            | ((cls.c.state == STATE_LEASED) & (cls.c.lease_expires < now))
+        )
+
+    @classmethod
+    def find_for_target(
+        cls, kind: str, run_id: int, job_id: int | None = None
+    ) -> CaptureJob | None:
+        """The one row a target owns, if it was ever queued."""
+        rows = cls.for_target(kind, run_id, job_id).limit(1).all()
+        return rows[0] if rows else None
 
     # ---- behavior -----------------------------------------------------------
 
@@ -171,14 +196,15 @@ class AsyncCaptureJob(AsyncActiveRecord):
     repository_id: int = 0
     state: str = STATE_PENDING
     attempts: int = 0
-    not_before: datetime | None = None
+    #: Mirrors the column default: a row is claimable as soon as it exists.
+    not_before: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     lease_owner: str | None = None
     lease_expires: datetime | None = None
     heartbeat_at: datetime | None = None
     cancel_requested: bool = False
     deadline: datetime | None = None
     last_reason: str | None = None
-    created_at: datetime | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: datetime | None = None
 
     # ---- query domain -------------------------------------------------------
@@ -193,6 +219,26 @@ class AsyncCaptureJob(AsyncActiveRecord):
     def active(cls) -> AsyncActiveQuery:
         """Query builder over the rows a consumer could still claim."""
         return cls.query().where(cls.c.state.in_(list(ACTIVE_STATES)))
+
+    @classmethod
+    def claimable(cls, now: datetime) -> AsyncActiveQuery:
+        """Query builder over the rows a consumer may claim right now.
+
+        A row is claimable when it is due, or when its lease expired: the
+        worker that held it crashed and the row is nobody's again.
+        """
+        return cls.query().where(
+            ((cls.c.state.in_([STATE_PENDING, STATE_FAILED])) & (cls.c.not_before <= now))
+            | ((cls.c.state == STATE_LEASED) & (cls.c.lease_expires < now))
+        )
+
+    @classmethod
+    async def find_for_target(
+        cls, kind: str, run_id: int, job_id: int | None = None
+    ) -> AsyncCaptureJob | None:
+        """The one row a target owns, if it was ever queued."""
+        rows = await cls.for_target(kind, run_id, job_id).limit(1).all()
+        return rows[0] if rows else None
 
     # ---- behavior -----------------------------------------------------------
 
