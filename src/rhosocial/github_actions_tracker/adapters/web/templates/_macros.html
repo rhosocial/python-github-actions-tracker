@@ -4,7 +4,8 @@
 
 {% macro state_badge(state) -%}
 {%- set value = (state or '')|string|lower -%}
-<span class="badge{% if value == 'done' %} badge--ok{% elif value in ('failed', 'dropped', 'cancelled') %} badge--danger{% elif value in ('pending', 'leased') %} badge--warn{% else %} badge--muted{% endif %}">{{ state or '—' }}</span>
+{%- set label = gettext(value) if value in ('pending', 'leased', 'done', 'failed', 'dropped', 'cancelled') else (state or '—') -%}
+<span class="badge{% if value == 'done' %} badge--ok{% elif value in ('failed', 'dropped', 'cancelled') %} badge--danger{% elif value in ('pending', 'leased') %} badge--warn{% else %} badge--muted{% endif %}">{{ label }}</span>
 {%- endmacro %}
 
 {% macro repo_list(items) -%}

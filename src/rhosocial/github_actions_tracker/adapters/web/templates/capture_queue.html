@@ -1,29 +1,29 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf_input, state_badge %}
 
-{% block title %}Capture queue · rhosocial tracker{% endblock %}
-{% block heading %}Capture queue{% endblock %}
+{% block title %}{{ gettext("Capture queue") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Capture queue") }}{% endblock %}
 
 {% block subtitle %}
 <p class="page-subtitle">
-  Background log capture. A row is ids and state only — never log text and never a token.
+  {{ gettext("Background log capture. A row is ids and state only — never log text and never a token.") }}
 </p>
 {% endblock %}
 
 {% block content %}
-<section class="stats" aria-label="Queue summary">
-  <div class="stat"><span class="stat__label">total</span><strong class="stat__value">{{ summary.total }}</strong></div>
-  <div class="stat"><span class="stat__label">pending</span><strong class="stat__value">{{ summary.pending }}</strong></div>
+<section class="stats" aria-label="{{ gettext('Queue summary') }}">
+  <div class="stat"><span class="stat__label">{{ gettext("total") }}</span><strong class="stat__value">{{ summary.total }}</strong></div>
+  <div class="stat"><span class="stat__label">{{ gettext("pending") }}</span><strong class="stat__value">{{ summary.pending }}</strong></div>
   <div class="stat">
-    <span class="stat__label">leased</span><strong class="stat__value">{{ summary.leased }}</strong>
-    {% if summary.expired_leases %}<span class="stat__note">{{ summary.expired_leases }} expired</span>{% endif %}
+    <span class="stat__label">{{ gettext("leased") }}</span><strong class="stat__value">{{ summary.leased }}</strong>
+    {% if summary.expired_leases %}<span class="stat__note">{{ summary.expired_leases }} {{ gettext("expired") }}</span>{% endif %}
   </div>
-  <div class="stat"><span class="stat__label">failed</span><strong class="stat__value">{{ summary.failed }}</strong></div>
-  <div class="stat"><span class="stat__label">done</span><strong class="stat__value">{{ summary.done }}</strong></div>
-  <div class="stat"><span class="stat__label">dropped</span><strong class="stat__value">{{ summary.dropped }}</strong></div>
-  <div class="stat"><span class="stat__label">cancelled</span><strong class="stat__value">{{ summary.cancelled }}</strong></div>
+  <div class="stat"><span class="stat__label">{{ gettext("failed") }}</span><strong class="stat__value">{{ summary.failed }}</strong></div>
+  <div class="stat"><span class="stat__label">{{ gettext("done") }}</span><strong class="stat__value">{{ summary.done }}</strong></div>
+  <div class="stat"><span class="stat__label">{{ gettext("dropped") }}</span><strong class="stat__value">{{ summary.dropped }}</strong></div>
+  <div class="stat"><span class="stat__label">{{ gettext("cancelled") }}</span><strong class="stat__value">{{ summary.cancelled }}</strong></div>
   <div class="stat">
-    <span class="stat__label">oldest pending</span>
+    <span class="stat__label">{{ gettext("oldest pending") }}</span>
     <strong class="stat__value">
       {% if summary.oldest_pending_age_seconds is not none %}{{ "%.0f"|format(summary.oldest_pending_age_seconds) }}s{% else %}—{% endif %}
     </strong>
@@ -33,18 +33,18 @@
 
 {% if summary.terminal_reasons %}
 <p class="muted">
-  <strong>Terminal reasons:</strong>
+  <strong>{{ gettext("Terminal reasons:") }}</strong>
   {% for reason, count in summary.terminal_reasons.items() %}
   <span class="badge badge--muted">{{ reason }}={{ count }}</span>
   {% endfor %}
 </p>
 {% endif %}
 
-<nav class="toolbar filters" aria-label="Filter by state">
-  <span class="muted">state:</span>
-  <a class="{% if not selected %}is-active{% endif %}" href="{{ prefix }}/capture">all</a>
+<nav class="toolbar filters" aria-label="{{ gettext('Filter by state') }}">
+  <span class="muted">{{ gettext("state:") }}</span>
+  <a class="{% if not selected %}is-active{% endif %}" href="{{ prefix }}/capture">{{ gettext("all") }}</a>
   {% for name in states %}
-  <a class="{% if selected == name %}is-active{% endif %}" href="{{ prefix }}/capture?state={{ name }}">{{ name }}</a>
+  <a class="{% if selected == name %}is-active{% endif %}" href="{{ prefix }}/capture?state={{ name }}">{{ gettext(name) }}</a>
   {% endfor %}
 </nav>
 
@@ -52,8 +52,10 @@
   <table class="table table--compact table--sticky-actions">
     <thead>
       <tr>
-        <th>id</th><th>kind</th><th>target</th><th>repo</th><th>state</th>
-        <th>attempts</th><th>lease</th><th>reason</th><th>times</th><th>actions</th>
+        <th>{{ gettext("id") }}</th><th>{{ gettext("kind") }}</th><th>{{ gettext("target") }}</th>
+        <th>{{ gettext("repo") }}</th><th>{{ gettext("state") }}</th><th>{{ gettext("attempts") }}</th>
+        <th>{{ gettext("lease") }}</th><th>{{ gettext("reason") }}</th><th>{{ gettext("times") }}</th>
+        <th>{{ gettext("actions") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -61,9 +63,9 @@
       <tr>
         <td class="mono">{{ job.id }}</td>
         <td>{{ job.kind }}</td>
-        <td>run {{ job.run_id }}{% if job.job_id is not none %} / job {{ job.job_id }}{% endif %}</td>
+        <td>{{ gettext("run") }} {{ job.run_id }}{% if job.job_id is not none %} / {{ gettext("job") }} {{ job.job_id }}{% endif %}</td>
         <td>{{ job.repository_id }}</td>
-        <td>{{ state_badge(job.state) }}{% if job.cancel_requested %} <span class="muted">(cancel requested)</span>{% endif %}</td>
+        <td>{{ state_badge(job.state) }}{% if job.cancel_requested %} <span class="muted">({{ gettext("cancel requested") }})</span>{% endif %}</td>
         <td>{{ job.attempts }}</td>
         <td class="mono">{{ job.lease_owner or '—' }}{% if job.lease_expires %}<br><span class="muted">{{ job.lease_expires }}</span>{% endif %}</td>
         <td>{{ job.last_reason or '—' }}</td>
@@ -71,23 +73,23 @@
         <td class="actions">
           <form method="post" action="{{ prefix }}/capture/{{ job.id }}/requeue" class="inline-form">
             {{ csrf_input(csrf_field, csrf_token) }}
-            <button class="button button--ghost button--small" type="submit">requeue</button>
+            <button class="button button--ghost button--small" type="submit">{{ gettext("requeue") }}</button>
           </form>
           <form method="post" action="{{ prefix }}/capture/{{ job.id }}/drop" class="inline-form">
             {{ csrf_input(csrf_field, csrf_token) }}
-            <button class="button button--danger button--small" type="submit">drop</button>
+            <button class="button button--danger button--small" type="submit">{{ gettext("drop") }}</button>
           </form>
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="10" class="empty">No capture job matches this filter.</td></tr>
+      <tr><td colspan="10" class="empty">{{ gettext("No capture job matches this filter.") }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 
 <p class="muted">
-  Page {{ page.offset }}..{{ page.offset + page.items|length }} of {{ page.total }}
-  {% if selected %} (state={{ selected }}){% endif %}
+  {{ gettext("Page %(start)s..%(end)s of %(total)s", start=page.offset, end=page.offset + page.items|length, total=page.total) }}
+  {% if selected %} ({{ gettext("state") }}={{ selected }}){% endif %}
 </p>
 {% endblock %}

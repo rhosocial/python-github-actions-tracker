@@ -310,3 +310,32 @@ def test_web_page_escapes_a_hostile_reason() -> None:
     assert page.status_code == 200
     assert "&lt;script&gt;" in page.text
     assert hostile not in page.text
+
+
+def test_web_page_renders_chinese_from_the_cookie() -> None:
+    app = build_capture_web_app(
+        SimpleNamespace(capture_queue=_Queue(_summary(), _job())), authorize=lambda _: True
+    )
+
+    with TestClient(app) as client:
+        page = client.get("/capture", cookies={"RHOSOCIAL_LOCALE": "zh_CN"})
+
+    assert page.status_code == 200
+    assert "捕获队列" in page.text
+    assert 'lang="zh-CN"' in page.text
+
+
+def test_web_page_accepts_language_and_switches_it() -> None:
+    app = build_capture_web_app(
+        SimpleNamespace(capture_queue=_Queue(_summary(), _job())), authorize=lambda _: True
+    )
+
+    with TestClient(app) as client:
+        page = client.get("/capture", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
+        switched = client.get("/locale/zh_CN?next=/capture", follow_redirects=False)
+        unsafe = client.get("/locale/en?next=//evil.example", follow_redirects=False)
+
+    assert "捕获队列" in page.text
+    assert switched.status_code == 303
+    assert switched.headers["location"] == "/capture"
+    assert unsafe.headers["location"] == "/"

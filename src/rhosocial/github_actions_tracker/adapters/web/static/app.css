@@ -508,3 +508,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 }
 .repo-item:last-child { border-bottom: 0; }
 .repo-item__actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0; }
+
+.footer__lang { display: flex; gap: 0.75rem; }
+.footer__lang a { color: var(--muted); }
+.footer__lang a:hover { color: var(--text); }

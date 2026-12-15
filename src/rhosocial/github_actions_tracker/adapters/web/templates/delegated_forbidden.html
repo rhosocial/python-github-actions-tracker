@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Request rejected · rhosocial tracker{% endblock %}
-{% block heading %}Request rejected{% endblock %}
+{% block title %}{{ gettext("Request rejected") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Request rejected") }}{% endblock %}
 
 {% block content %}
 <section class="card card--narrow">
-  <p>{{ message }}</p>
+  <p>{{ gettext(message) }}</p>
 </section>
 {% endblock %}

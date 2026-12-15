@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
 from rhosocial.agentplane import (
@@ -2925,7 +2925,15 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
     def __init__(self, *args: Any, container: Any = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._env = _web_environment()
+        self._environments: dict[str, Any] = {"en": self._env}
         self._container = container
+
+    def _env_for(self, locale: str) -> Any:
+        environment = self._environments.get(locale)
+        if environment is None:
+            environment = _web_environment(locale)
+            self._environments[locale] = environment
+        return environment
 
     async def view(
         self,
@@ -2934,10 +2942,20 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         csrf_cookie: str | None = None,
         subject: str | None = None,
         identity: Any = None,
+        locale: str = "en",
+        next_path: str = "/",
     ) -> Page:
+        environment = self._env_for(locale)
         delegation = await self.store.check(token, subject=subject)
         if delegation is None:
-            return self._invalid()
+            return render_page(
+                environment,
+                "delegated_invalid.html",
+                status=410,
+                message="This link is invalid, expired or already used.",
+                locale=locale,
+                next_path=next_path,
+            )
         csrf_token = csrf_cookie or self.csrf.issue()
         headers = {} if csrf_cookie else {"Set-Cookie": cookie_header(self.csrf, csrf_token)}
         expires = delegation.expires_at
@@ -2948,18 +2966,20 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
             "form_path": f"{self.url_prefix}/{token}",
             "csrf_field": self.csrf.form_field,
             "csrf_token": csrf_token,
+            "locale": locale,
+            "next_path": next_path,
         }
         if delegation.purpose == MANAGE_REPOS_PURPOSE:
             fields = dict(delegation.fields)
             return render_page(
-                self._env,
+                environment,
                 "manage_repos.html",
                 registered=await self._registered_for(identity),
                 repository_prefill=str(fields.get("repository") or ""),
                 **common,
             )
         return render_page(
-            self._env,
+            environment,
             "delegated_view.html",
             fields=dict(delegation.fields),
             **common,
@@ -2983,14 +3003,19 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         return [repo.full_name for repo in await repository.list_repositories_for_user(user.id)]
 
 
-def _web_environment() -> Any:
+def _web_environment(locale: str = "en") -> Any:
     """Jinja environment: the tracker's templates first, the framework's next."""
     from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-    return Environment(
+    from .adapters.web.i18n import translations
+
+    environment = Environment(
         loader=FileSystemLoader([str(WEB_TEMPLATES_DIR), str(TEMPLATES_DIR)]),
         autoescape=select_autoescape(["html"]),
     )
+    environment.add_extension("jinja2.ext.i18n")
+    environment.install_gettext_translations(translations(locale), newstyle=True)
+    return environment
 
 
 def build_delegated_web_app(
@@ -3026,8 +3051,22 @@ def build_delegated_web_app(
         container=container,
     )
     resolve = identity_resolver or _no_identity
+    from .adapters.web.i18n import (
+        DEFAULT_LOCALE,
+        LOCALE_COOKIE,
+        normalize_locale,
+        resolve_locale,
+    )
+
     web = FastAPI(title="GitHub Actions Tracker Web")
     web.mount("/static", StaticFiles(directory=str(WEB_STATIC_DIR)), name="static")
+
+    @web.middleware("http")
+    async def attach_locale(request: Request, call_next):
+        request.state.locale = resolve_locale(
+            request.cookies.get(LOCALE_COOKIE), request.headers.get("accept-language")
+        )
+        return await call_next(request)
 
     #: Probes are unauthenticated and must not resolve a session: an orchestrator
     #: holds no cookie, and a liveness check must not depend on a JWKS lookup.
@@ -3071,6 +3110,33 @@ def build_delegated_web_app(
             },
         )
 
+    @web.get("/locale/{lang}", include_in_schema=False)
+    async def switch_locale(request: Request, lang: str, next: str = "/") -> Response:
+        locale = normalize_locale(lang)
+        if locale is None:
+            page = render_page(
+                _web_environment("en"),
+                "web_error.html",
+                status=400,
+                title="Unsupported language",
+                message="unsupported language",
+                locale="en",
+                next_path="/",
+            )
+            return _page_response(page)
+        target = next if next.startswith("/") and not next.startswith("//") else "/"
+        response = RedirectResponse(target, status_code=303)
+        response.set_cookie(
+            LOCALE_COOKIE,
+            locale,
+            max_age=365 * 24 * 3600,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="lax",
+            path="/",
+        )
+        return response
+
     @web.get(f"{DELEGATED_PREFIX}/{{token}}", include_in_schema=False)
     async def delegated_view(token: str, request: Request) -> Response:
         identity = request.state.principal
@@ -3080,6 +3146,8 @@ def build_delegated_web_app(
             csrf_cookie=cookie,
             subject=identity.subject if identity is not None else None,
             identity=identity,
+            locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+            next_path=request.url.path,
         )
         return _page_response(page)
 

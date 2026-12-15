@@ -16,7 +16,8 @@ The visual shell follows the shared interaction contract
 (``python-user/UI_CONTRACT.md``). This adapter is its second implementation and
 keeps a local copy of the templates and stylesheet; there is no account menu
 here because the web surface has no local login -- the Keycloak cookie is the
-identity.
+identity. The pages share the ``RHOSOCIAL_LOCALE`` cookie with the user app and
+load their ``.po`` catalogs from ``adapters/web/locales``.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ locale|default('en')|replace('_', '-') }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{{ static_prefix|default('') }}/static/app.css">
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">{{ gettext("Skip to content") }}</a>
   <header class="topbar">
     <div class="topbar__inner">
       <a class="brand" href="{{ home_url|default('/') }}" aria-label="rhosocial tracker">
@@ -15,9 +15,9 @@
         <span class="brand__name">rhosocial <span>tracker</span></span>
       </a>
       {% if nav %}
-      <nav class="nav" aria-label="Main">
+      <nav class="nav" aria-label="{{ gettext('Main') }}">
         {% for item in nav %}
-        <a class="nav__link{% if item.active %} is-active{% endif %}" href="{{ item.href }}">{{ item.label }}</a>
+        <a class="nav__link{% if item.active %} is-active{% endif %}" href="{{ item.href }}">{{ gettext(item.label) }}</a>
         {% endfor %}
       </nav>
       {% endif %}
@@ -38,8 +38,12 @@
   </main>
   <footer class="footer">
     <div class="footer__inner">
-      <p><strong>rhosocial tracker</strong> <span class="muted">GitHub Actions run tracking</span></p>
-      <p class="muted">Delegated links are one-time · roles are checked on every request</p>
+      <p><strong>rhosocial tracker</strong> <span class="muted">{{ gettext("GitHub Actions run tracking") }}</span></p>
+      <p class="muted">{{ gettext("Delegated links are one-time · roles are checked on every request") }}</p>
+      <p class="footer__lang">
+        <a href="{{ locale_prefix|default('') }}/locale/en?next={{ next_path|default('/') }}">English</a>
+        <a href="{{ locale_prefix|default('') }}/locale/zh_CN?next={{ next_path|default('/') }}">简体中文</a>
+      </p>
     </div>
   </footer>
 </body>

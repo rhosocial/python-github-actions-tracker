@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf_input %}
 
-{% block title %}Manage repository access · rhosocial tracker{% endblock %}
-{% block heading %}Manage repository access{% endblock %}
+{% block title %}{{ gettext("Manage repository access") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Manage repository access") }}{% endblock %}
 
 {% block content %}
 <div class="stack">
   <section class="card">
-    <p class="notice">This one-time link expires at {{ expires_at }}.</p>
-    <h2>Your repositories</h2>
+    <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
+    <h2>{{ gettext("Your repositories") }}</h2>
     {% if registered %}
     <ul class="plain-list repo-list">
       {% for name in registered %}
@@ -20,28 +20,28 @@
           <input type="hidden" name="repository" value="{{ name }}">
           <label class="muted">
             <input type="checkbox" name="confirm" value="yes" required>
-            unregister
+            {{ gettext("unregister") }}
           </label>
-          <button class="button button--danger button--small" type="submit">Remove access</button>
+          <button class="button button--danger button--small" type="submit">{{ gettext("Remove access") }}</button>
         </form>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="empty">You have not registered any repository yet.</p>
+    <p class="empty">{{ gettext("You have not registered any repository yet.") }}</p>
     {% endif %}
   </section>
 
   <section class="card">
-    <h2>Register a repository</h2>
+    <h2>{{ gettext("Register a repository") }}</h2>
     <form method="post" action="{{ form_path }}" class="toolbar">
       {{ csrf_input(csrf_field, csrf_token) }}
       <input type="hidden" name="operation" value="register">
       <label class="field grow">
-        <span>Repository</span>
+        <span>{{ gettext("Repository") }}</span>
         <input name="repository" value="{{ repository_prefill }}" placeholder="owner/repo" required>
       </label>
-      <button class="button" type="submit">Register</button>
+      <button class="button" type="submit">{{ gettext("Register") }}</button>
     </form>
   </section>
 </div>

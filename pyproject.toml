@@ -42,6 +42,7 @@ dependencies = [
     # the framework imports Jinja lazily so it never forces the web extra on a
     # service that does not serve pages.
     "jinja2>=3.1",
+    "babel>=2.12",
     # The webhook listener's certificate is checked before a boot binds it:
     # expiry, hostname, key pairing, chain and revocation. ``cryptography`` is
     # already in the image (mcp brings it in), and declaring it beats relying on
@@ -81,7 +82,7 @@ namespaces = true
 [tool.setuptools.package-data]
 # The delegated page overrides the framework's view template; the rest of the
 # templates stay in rhosocial-agentplane.
-"rhosocial.github_actions_tracker.adapters.web" = ["templates/*.html", "static/*"]
+"rhosocial.github_actions_tracker.adapters.web" = ["templates/*.html", "static/*", "locales/*/LC_MESSAGES/*.po"]
 
 [tool.ruff]
 line-length = 100

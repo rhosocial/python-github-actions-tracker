@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf_input %}
 
-{% block title %}Confirm {{ purpose }} · rhosocial tracker{% endblock %}
-{% block heading %}Confirm: {{ purpose }}{% endblock %}
+{% block title %}{{ gettext("Confirm") }} {{ purpose }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Confirm:") }} {{ purpose }}{% endblock %}
 
 {% block content %}
 <section class="card card--narrow">
-  <p class="notice">This one-time link expires at {{ expires_at }}.</p>
+  <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
 
   {% if fields %}
   <dl class="detail-list">
     {% for name, value in fields.items() %}
-    <dt>{{ name }}</dt><dd class="mono">{{ value }}</dd>
+    <dt>{{ gettext(name) }}</dt><dd class="mono">{{ value }}</dd>
     {% endfor %}
   </dl>
   {% endif %}
@@ -19,11 +19,11 @@
   <form method="post" action="{{ form_path }}">
     {{ csrf_input(csrf_field, csrf_token) }}
     <label class="field">
-      <span>New token</span>
+      <span>{{ gettext("New token") }}</span>
       <input type="password" name="token" autocomplete="off" required>
     </label>
     <div class="form-actions">
-      <button class="button" type="submit">Confirm</button>
+      <button class="button" type="submit">{{ gettext("Confirm") }}</button>
     </div>
   </form>
 </section>

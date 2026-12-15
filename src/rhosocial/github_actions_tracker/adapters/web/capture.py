@@ -39,6 +39,13 @@ from rhosocial.agentplane.security.csrf.base import (
 
 from ...controllers.capture import CaptureQueueData
 from ...views import CAPTURE_STATE_NAMES
+from .i18n import (
+    DEFAULT_LOCALE,
+    LOCALE_COOKIE,
+    normalize_locale,
+    resolve_locale,
+    translations,
+)
 
 #: Where this adapter's templates live; the same directory the delegated pages use.
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -57,12 +64,24 @@ def _deny(request: Request) -> bool:
     return False
 
 
-def _environment() -> Environment:
-    """Jinja environment over this adapter's templates."""
-    return Environment(
-        loader=FileSystemLoader(str(TEMPLATES_DIR)),
-        autoescape=select_autoescape(["html"]),
-    )
+#: One environment per locale: the i18n extension keeps the translation
+#: functions on the environment, so a shared environment would race between
+#: concurrent requests in different languages.
+_ENVIRONMENTS: dict[str, Environment] = {}
+
+
+def _environment(locale: str) -> Environment:
+    """Jinja environment over this adapter's templates for one locale."""
+    environment = _ENVIRONMENTS.get(locale)
+    if environment is None:
+        environment = Environment(
+            loader=FileSystemLoader(str(TEMPLATES_DIR)),
+            autoescape=select_autoescape(["html"]),
+        )
+        environment.add_extension("jinja2.ext.i18n")
+        environment.install_gettext_translations(translations(locale), newstyle=True)
+        _ENVIRONMENTS[locale] = environment
+    return environment
 
 
 def _queue_of(container: Any) -> CaptureQueueData | None:
@@ -107,46 +126,81 @@ def build_capture_web_app(
     prefix = link_prefix.rstrip("/")
     allowed: AdminCheck = authorize or _deny
     csrf_config = csrf or CsrfConfig()
-    env = _environment()
     app = FastAPI(title="GitHub Actions Tracker capture queue", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    @app.middleware("http")
+    async def locale_middleware(request: Request, call_next):
+        request.state.locale = resolve_locale(
+            request.cookies.get(LOCALE_COOKIE), request.headers.get("accept-language")
+        )
+        return await call_next(request)
+
     shell = {
         "static_prefix": prefix,
+        "locale_prefix": prefix,
         "home_url": f"{prefix}/capture",
         "nav": [{"label": "Capture", "href": f"{prefix}/capture", "active": True}],
     }
 
-    def _error(title: str, message: str, status: int, *, back_url: str | None = None) -> Response:
+    def _error(
+        request: Request,
+        title: str,
+        message: str,
+        status: int,
+        *,
+        back_url: str | None = None,
+    ) -> Response:
+        locale = getattr(request.state, "locale", DEFAULT_LOCALE)
         return HTMLResponse(
-            env.get_template("web_error.html").render(
+            _environment(locale).get_template("web_error.html").render(
                 title=title,
                 message=message,
                 status=status,
                 back_url=back_url,
                 back_label="Back to capture queue",
+                locale=locale,
                 **shell,
             ),
             status_code=status,
         )
 
-    def _refused() -> Response:
-        return _error("Forbidden", "The capture queue is admin-only.", 403)
+    def _refused(request: Request) -> Response:
+        return _error(request, "Forbidden", "The capture queue is admin-only.", 403)
+
+    @app.get("/locale/{lang}")
+    async def switch_locale(request: Request, lang: str, next: str = "/") -> Response:
+        locale = normalize_locale(lang)
+        if locale is None:
+            return _error(request, "Unsupported language", "unsupported language", 400)
+        target = next if next.startswith("/") and not next.startswith("//") else "/"
+        response = RedirectResponse(target, status_code=303)
+        response.set_cookie(
+            LOCALE_COOKIE,
+            locale,
+            max_age=365 * 24 * 3600,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="lax",
+            path="/",
+        )
+        return response
 
     @app.get("/capture", response_class=HTMLResponse)
     async def capture_queue(request: Request, state: str | None = None) -> Response:
         """One page of the queue, with summary cards and a state filter."""
         if not allowed(request):
-            return _refused()
+            return _refused(request)
         queue = _queue_of(container)
         if queue is None:
-            return _error("Unavailable", "The capture queue is not configured.", 503)
+            return _error(request, "Unavailable", "The capture queue is not configured.", 503)
         selected = state if state in CAPTURE_STATE_NAMES else None
         summary = await queue.summary()
         page = await queue.page(state=selected, limit=50)
         token, headers = _csrf_token(request, csrf_config)
+        locale = getattr(request.state, "locale", DEFAULT_LOCALE)
         return HTMLResponse(
-            env.get_template("capture_queue.html").render(
+            _environment(locale).get_template("capture_queue.html").render(
                 summary=summary,
                 page=page,
                 states=CAPTURE_STATE_NAMES,
@@ -154,6 +208,7 @@ def build_capture_web_app(
                 csrf_field=csrf_config.form_field,
                 csrf_token=token,
                 prefix=prefix,
+                locale=locale,
                 **shell,
             ),
             headers=headers,
@@ -162,10 +217,10 @@ def build_capture_web_app(
     async def _act(request: Request, job_id: int, action: str) -> Response:
         """Shared POST half: admin, CSRF, then the one queue operation."""
         if not allowed(request):
-            return _refused()
+            return _refused(request)
         queue = _queue_of(container)
         if queue is None:
-            return _error("Unavailable", "The capture queue is not configured.", 503)
+            return _error(request, "Unavailable", "The capture queue is not configured.", 503)
         form = {key: str(value) for key, value in (await request.form()).items()}
         if not check(
             csrf_config,
@@ -174,10 +229,11 @@ def build_capture_web_app(
             header=request.headers.get(csrf_config.header_name),
             form=form,
         ):
-            return _error("Request rejected", "CSRF check failed: reload the page.", 403)
+            return _error(request, "Request rejected", "CSRF check failed: reload the page.", 403)
         changed = await queue.requeue(job_id) if action == "requeue" else await queue.drop(job_id)
         if not changed:
             return _error(
+                request,
                 "Not found",
                 f"Capture job {job_id} is not in a state to {action}.",
                 404,
