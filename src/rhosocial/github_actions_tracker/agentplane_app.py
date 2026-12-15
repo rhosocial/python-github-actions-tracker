@@ -203,6 +203,14 @@ class CiStatusInput:
         }
 
 
+async def _resolve_active_user(directory: Any, issuer: str, subject: str) -> Any:
+    """Resolve an identity and refuse a locally disabled row."""
+    user = await directory.resolve(issuer, subject)
+    if getattr(user, "is_disabled", False):
+        raise Unauthenticated("this identity is disabled")
+    return user
+
+
 class CiStatus(AsyncAction):
     """The ``ci_status`` use case as a standalone Action."""
 
@@ -222,7 +230,7 @@ class CiStatus(AsyncAction):
         directory = getattr(self._container, "directory", None) if identity else None
         user_id: int | None = None
         if identity is not None and directory is not None:
-            user = await directory.resolve(identity.issuer, identity.subject)
+            user = await _resolve_active_user(directory, identity.issuer, identity.subject)
             user_id = user.id
         # A resolved user scopes the listings to their rows; no identity keeps
         # the operator path, which also sees the unowned legacy rows.
@@ -441,7 +449,7 @@ class ListRepos(AsyncAction):
         directory = getattr(self._container, "directory", None) if identity else None
         user_id: int | None = None
         if identity is not None and directory is not None:
-            user = await directory.resolve(identity.issuer, identity.subject)
+            user = await _resolve_active_user(directory, identity.issuer, identity.subject)
             user_id = user.id
         return await self._reporter.report(
             repository=data.repository,
@@ -2753,7 +2761,7 @@ class UpdatePat(AsyncAction):
         directory = getattr(self._container, "directory", None)
         if directory is None:
             raise ServiceUnavailable("the user directory is not configured")
-        user = await directory.resolve(key.issuer, key.subject)
+        user = await _resolve_active_user(directory, key.issuer, key.subject)
         if user.id is None or data.user != key.subject:
             raise PermissionDenied("the delegated link does not belong to the caller")
         try:
@@ -2823,7 +2831,7 @@ class ManageRepositories(AsyncAction):
         directory = getattr(self._container, "directory", None)
         if directory is None:
             raise ServiceUnavailable("the user directory is not configured")
-        user = await directory.resolve(key.issuer, key.subject)
+        user = await _resolve_active_user(directory, key.issuer, key.subject)
         if user.id is None or data.user != key.subject:
             raise PermissionDenied("the delegated link does not belong to the caller")
         try:
@@ -3091,7 +3099,7 @@ def build_delegated_web_app(
                 directory = getattr(container, "directory", None)
                 if key is not None and directory is not None:
                     try:
-                        user = await directory.resolve(key.issuer, key.subject)
+                        user = await _resolve_active_user(directory, key.issuer, key.subject)
                         if user.is_disabled:
                             principal = None
                     except Exception:  # noqa: BLE001 - fail closed on a status lookup
