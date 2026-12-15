@@ -39,6 +39,21 @@ def _dual_stack_socket(host: str, port: int) -> socket.socket:
     return sock
 
 
+#: The listeners this service can run, in the order a mixed start lists them.
+#: They are separate *applications* -- REST is bearer JSON, Web is session
+#: HTML, MCP is the agent channel, webhook is GitHub's callback -- and a
+#: process may host any subset of them.
+SERVICES: tuple[str, ...] = ("rest", "web", "mcp", "webhook")
+
+
+def _selected(services: list[str]) -> tuple[str, ...]:
+    """Expand ``all`` and keep the declaration order, once each."""
+    if "all" in services:
+        return SERVICES
+    chosen = set(services)
+    return tuple(name for name in SERVICES if name in chosen)
+
+
 def run(args: argparse.Namespace, api_key: str) -> None:
     """Execute the serve command.
 
@@ -55,21 +70,29 @@ def run(args: argparse.Namespace, api_key: str) -> None:
     # operator who set INFO to see queries got the same silence as WARNING.
     apply_logging_policy(resolved.service.log_level)
     settings = resolved.service
-    _resolve_bind_defaults(args, settings)
+    services = _selected(args.service)
+    if len(services) == 1:
+        _resolve_bind_defaults(services[0], args, settings)
+    else:
+        # --host/--port name one listener; several listeners each have their
+        # configured address, so the flags would be ambiguous.
+        args.host, args.port = None, None
 
     # A listener cannot start without its database. Prove the connection before
     # uvicorn owns startup: a failure in a lifespan is printed by uvicorn as a
     # stack trace, while here it becomes one actionable line and a clean exit.
     _preflight_database(resolved)
 
-    if args.service == "rest":
+    if len(services) > 1:
+        _serve_many(services, settings)
+    elif services[0] == "rest":
         _serve_rest(args, settings)
-    elif args.service == "mcp":
+    elif services[0] == "web":
+        _serve_many(services, settings, override=(args.host, args.port))
+    elif services[0] == "mcp":
         _serve_mcp(args, settings)
-    elif args.service == "webhook":
+    elif services[0] == "webhook":
         _serve_webhook(args, settings)
-    elif args.service == "all":
-        _serve_all(args, settings)
 
 
 def _preflight_database(settings: Any) -> None:
@@ -113,15 +136,15 @@ def _preflight_database(settings: Any) -> None:
         raise SystemExit(1) from None
 
 
-def _resolve_bind_defaults(args: argparse.Namespace, settings: Any) -> None:
+def _resolve_bind_defaults(service: str, args: argparse.Namespace, settings: Any) -> None:
     """Fill unspecified --host/--port from the configured values."""
     defaults = {
         "rest": (settings.rest_host, settings.rest_port),
+        "web": (settings.web_host, settings.web_port),
         "mcp": (settings.mcp_host, settings.mcp_port),
         "webhook": (settings.webhook_host, settings.webhook_port),
-        "all": (settings.rest_host, settings.rest_port),
     }
-    host, port = defaults.get(args.service, (settings.rest_host, settings.rest_port))
+    host, port = defaults.get(service, (settings.rest_host, settings.rest_port))
     if args.host is None:
         args.host = host
     if args.port is None:
@@ -240,65 +263,151 @@ def _serve_webhook(args: argparse.Namespace, settings: Any) -> None:
     )
 
 
-def _serve_all(args: argparse.Namespace, settings: Any) -> None:
-    """Start the REST API and webhook receiver on separate ports.
+def _serve_many(
+    services: tuple[str, ...],
+    settings: Any,
+    *,
+    override: tuple[str | None, int | None] | None = None,
+) -> None:
+    """Run several listeners in one process over one pool and one container.
 
-    REST stays plain HTTP on purpose -- it is a local-only surface. The webhook
-    receiver carries the TLS material GitHub demands for its callback URL.
+    The listeners are separate applications -- REST is bearer JSON, Web is
+    session HTML, MCP is the agent channel, webhook is GitHub's callback -- but
+    they share the process's database and controllers. uvicorn runs the lifespan
+    once per server, so handing every server the same container is what keeps
+    one pool and one set of controllers; a second startup would otherwise build
+    its own while the first server is serving.
+
+    ``override`` is the single-listener case's ``--host/--port``: it names the
+    one server being started, and is ignored when several run together (their
+    addresses come from the configuration).
     """
     import uvicorn
 
+    from ...mcp.server import create_mcp_app
     from ...rest.app import create_app
 
-    _warn_if_unauthenticated(settings)
+    if "rest" in services or "webhook" in services:
+        _warn_if_unauthenticated(settings)
 
-    async def serve_both() -> None:
+    def _address(name: str, host: str, port: int) -> tuple[str, int]:
+        if override is not None and len(services) == 1:
+            return override[0] or host, override[1] or port
+        return host, port
+
+    async def serve_all() -> None:
+        from ....agentplane_app import build_delegated_store
         from ....container import Container
         from ....database import Database
+        from ...web.app import create_web_app
 
-        # One database, one container, two servers. uvicorn runs the lifespan
-        # once per server, so handing both the same container is what keeps one
-        # pool and one set of controllers: a second startup would otherwise build
-        # its own while the first server is serving.
         database = await Database.create()
         try:
             # A cold start cannot serve without its database; report an
             # unreachable one as one actionable line, not a backend traceback.
             async with database.startup_connection():
                 container = await Container.start(database)
-            rest_config = uvicorn.Config(
-                create_app(container),
-                host=settings.rest_host,
-                port=settings.rest_port,
-                log_level="info",
-            )
-            webhook_config = uvicorn.Config(
-                create_app(container, surface="webhook"),
-                host=settings.webhook_host,
-                port=settings.webhook_port,
-                log_level="info",
-                ssl_certfile=settings.webhook_ssl_certfile or None,
-                ssl_keyfile=settings.webhook_ssl_keyfile or None,
-            )
-            # Both listeners take the dual-stack treatment for the same reason
-            # ``_serve`` does: ``::`` is meant to mean "every address", and a
-            # kernel that defaults IPV6_V6ONLY to 1 would otherwise leave the
-            # IPv4 half closed.
-            rest_sockets = (
-                [_dual_stack_socket(settings.rest_host, settings.rest_port)]
-                if ":" in settings.rest_host
-                else None
-            )
-            webhook_sockets = (
-                [_dual_stack_socket(settings.webhook_host, settings.webhook_port)]
-                if ":" in settings.webhook_host
-                else None
-            )
+            listeners: list[tuple[uvicorn.Config, list[socket.socket] | None]] = []
+            for name in services:
+                if name == "rest":
+                    host, port = _address(name, settings.rest_host, settings.rest_port)
+                    listeners.append(
+                        (
+                            uvicorn.Config(
+                                create_app(container), host=host, port=port, log_level="info"
+                            ),
+                            _listen_sockets(host, port),
+                        )
+                    )
+                elif name == "webhook":
+                    host, port = _address(name, settings.webhook_host, settings.webhook_port)
+                    listeners.append(
+                        (
+                            uvicorn.Config(
+                                create_app(container, surface="webhook"),
+                                host=host,
+                                port=port,
+                                log_level="info",
+                                ssl_certfile=settings.webhook_ssl_certfile or None,
+                                ssl_keyfile=settings.webhook_ssl_keyfile or None,
+                            ),
+                            _listen_sockets(host, port),
+                        )
+                    )
+                elif name == "web":
+                    host, port = _address(name, settings.web_host, settings.web_port)
+                    listeners.append(
+                        (
+                            uvicorn.Config(
+                                create_web_app(
+                                    container,
+                                    store=build_delegated_store(
+                                        database=database,
+                                        base_url=_delegated_base(settings, port),
+                                    ),
+                                    identity_resolver=_web_identity(),
+                                ),
+                                host=host,
+                                port=port,
+                                log_level="info",
+                            ),
+                            _listen_sockets(host, port),
+                        )
+                    )
+                elif name == "mcp":
+                    host, port = _address(name, settings.mcp_host, settings.mcp_port)
+                    listeners.append(
+                        (
+                            uvicorn.Config(
+                                create_mcp_app(container=container),
+                                host=host,
+                                port=port,
+                                log_level="info",
+                                ssl_certfile=settings.mcp_ssl_certfile or None,
+                                ssl_keyfile=settings.mcp_ssl_keyfile or None,
+                            ),
+                            _listen_sockets(host, port),
+                        )
+                    )
             await asyncio.gather(
-                uvicorn.Server(rest_config).serve(sockets=rest_sockets),
-                uvicorn.Server(webhook_config).serve(sockets=webhook_sockets),
+                *(uvicorn.Server(config).serve(sockets=sockets) for config, sockets in listeners)
             )
         finally:
             await database.close()
 
-    run_coroutine(serve_both())
+    run_coroutine(serve_all())
+
+
+def _listen_sockets(host: str, port: int) -> list[socket.socket] | None:
+    """The dual-stack socket for ``::``, or ``None`` to let uvicorn bind."""
+    return [_dual_stack_socket(host, port)] if ":" in host else None
+
+
+def _delegated_base(settings: Any, web_port: int) -> str:
+    """The address links point at: the configured one, or this host's web port."""
+    if settings.delegated_web_url:
+        return settings.delegated_web_url
+    return f"http://127.0.0.1:{web_port}"
+
+
+def _web_identity() -> Any:
+    """The browser session resolver, when Keycloak is configured.
+
+    The login itself happens in the user-facing app: this service only reads
+    the session cookie and verifies the JWT locally (cached JWKS, no call to
+    the issuer on the request path). Without an issuer and audience there is no
+    session to read, and the pages treat every visitor as anonymous.
+    """
+    import os
+
+    issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
+    audience = os.getenv("GHAT_OAUTH_AUDIENCE", "") or os.getenv("GHAT_RESOURCE_URL", "")
+    if not issuer or not audience:
+        return None
+    from rhosocial.agentplane.security.keycloak import AsyncKeycloakResolver, KeycloakConfig
+
+    from ...web.session import WebSessionIdentity
+
+    return WebSessionIdentity(
+        AsyncKeycloakResolver(KeycloakConfig(issuer=issuer, audience=audience))
+    )

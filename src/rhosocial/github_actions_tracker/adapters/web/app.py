@@ -1,0 +1,63 @@
+# src/rhosocial/github_actions_tracker/adapters/web/app.py
+"""The browser-facing application: confirmation pages and the queue console.
+
+One listener for the two page groups because both are the browser's: the
+delegated-link confirmation page (a one-time, purpose-bound form) and the
+capture-queue console (an admin view of background work). Neither is JSON, and
+neither accepts the REST bearer -- the session cookie resolved by
+:class:`~.session.WebSessionIdentity` is their identity, and CSRF is their
+write protection.
+
+The console is mounted under ``/admin``; the confirmation page keeps the
+framework's ``/auth/delegated`` prefix, so a reverse proxy can route the two
+independently if a deployment wants the console on an internal network only.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI
+
+from ...agentplane_app import build_delegated_web_app
+from .capture import AdminCheck, build_capture_web_app
+
+#: Where the queue console lives inside this app.
+ADMIN_PREFIX = "/admin"
+
+
+def create_web_app(
+    container: Any,
+    *,
+    store: Any,
+    identity_resolver: Any = None,
+    authorize: AdminCheck | None = None,
+) -> FastAPI:
+    """Assemble the browser-facing app.
+
+    Args:
+        container: The composition root the pages act through.
+        store: The delegated-link store. Required: an in-memory store would
+            make links issued by another process invisible, and the two ends
+            of a link are meant to be separate processes.
+        identity_resolver: Async ``request -> Principal | None``; defaults to
+            nobody, which is the honest answer without a web login.
+        authorize: Who may use the queue console; defaults to refusing
+            everyone.
+
+    Returns:
+        A FastAPI app serving the delegated pages and ``/admin/capture``.
+    """
+    app = build_delegated_web_app(
+        container,
+        store=store,
+        identity_resolver=identity_resolver,
+    )
+    app.mount(
+        ADMIN_PREFIX,
+        build_capture_web_app(container, authorize=authorize, link_prefix=ADMIN_PREFIX),
+    )
+    return app
+
+
+__all__ = ["ADMIN_PREFIX", "create_web_app"]

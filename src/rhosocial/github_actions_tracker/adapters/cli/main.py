@@ -450,8 +450,9 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser = subparsers.add_parser("serve", help="Start services")
     serve_parser.add_argument(
         "service",
-        choices=["rest", "mcp", "webhook", "all"],
-        help="Service to start",
+        nargs="+",
+        choices=["rest", "web", "mcp", "webhook", "all"],
+        help="Service(s) to start: any of rest web mcp webhook, or all",
     )
     serve_parser.add_argument("--host", default=None, help="Bind host (default from config)")
     serve_parser.add_argument(

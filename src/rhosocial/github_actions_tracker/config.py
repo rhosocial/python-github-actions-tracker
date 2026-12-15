@@ -263,6 +263,15 @@ class ServiceSettings:
     mcp_port: int = 8001
     webhook_host: str = "0.0.0.0"
     webhook_port: int = 18080
+    #: The browser-facing surface: delegated confirmation pages and the
+    #: capture-queue console. Its own listener because its credential is a
+    #: session cookie, not the REST bearer.
+    web_host: str = "0.0.0.0"
+    web_port: int = 8002
+    #: Where that surface is reachable, so an MCP process can build a link to it.
+    #: Empty means the delegated tools are not offered: a link nobody can open
+    #: is worse than no link.
+    delegated_web_url: str = ""
     api_key: str = ""
     webhook_url: str = ""
     #: TLS material for the webhook listener. GitHub requires an https callback
@@ -331,6 +340,9 @@ class ServiceSettings:
             mcp_port=_int_env("GHAT_MCP_PORT", 8001),
             webhook_host=os.getenv("GHAT_WEBHOOK_HOST", "0.0.0.0"),
             webhook_port=_int_env("GHAT_WEBHOOK_PORT", 18080),
+            web_host=os.getenv("GHAT_WEB_HOST", "0.0.0.0"),
+            web_port=_int_env("GHAT_WEB_PORT", 8002),
+            delegated_web_url=os.getenv("GHAT_DELEGATED_WEB_URL", ""),
             api_key=os.getenv("GHAT_API_KEY", ""),
             webhook_url=os.getenv("GHAT_WEBHOOK_URL", ""),
             webhook_ssl_certfile=os.getenv("GHAT_WEBHOOK_SSL_CERTFILE", ""),

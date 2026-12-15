@@ -84,6 +84,7 @@ def build_capture_web_app(
     *,
     authorize: AdminCheck | None = None,
     csrf: CsrfConfig | None = None,
+    link_prefix: str = "",
 ) -> FastAPI:
     """Assemble the admin page that lists, re-queues and drops capture rows.
 
@@ -92,10 +93,14 @@ def build_capture_web_app(
             the page reports as "not configured" rather than as an empty queue.
         authorize: Who may use the page. Defaults to refusing everyone.
         csrf: Cookie/field names; the framework default travels.
+        link_prefix: Path the app is mounted under (``/admin``), used in the
+            links and redirects the page renders. The routes themselves stay
+            relative to the mount.
 
     Returns:
         A FastAPI app serving ``GET /capture`` and the two POST forms.
     """
+    prefix = link_prefix.rstrip("/")
     allowed: AdminCheck = authorize or _deny
     csrf_config = csrf or CsrfConfig()
     env = _environment()
@@ -124,6 +129,7 @@ def build_capture_web_app(
                 selected=selected,
                 csrf_field=csrf_config.form_field,
                 csrf_token=token,
+                prefix=prefix,
             ),
             headers=headers,
         )
@@ -147,7 +153,7 @@ def build_capture_web_app(
         changed = await queue.requeue(job_id) if action == "requeue" else await queue.drop(job_id)
         if not changed:
             return HTMLResponse(f"Capture job {job_id} is not in a state to {action}", 404)
-        return RedirectResponse("/capture", status_code=303)
+        return RedirectResponse(f"{prefix}/capture", status_code=303)
 
     @app.post("/capture/{job_id}/requeue")
     async def requeue_capture(job_id: int, request: Request) -> Response:

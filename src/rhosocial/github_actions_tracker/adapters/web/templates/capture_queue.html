@@ -50,9 +50,9 @@
 
     <nav class="filters">
       <span>state:</span>
-      <a href="/capture">all</a>
+      <a href="{{ prefix }}/capture">all</a>
       {% for name in states %}
-      <a href="/capture?state={{ name }}">{{ name }}</a>
+      <a href="{{ prefix }}/capture?state={{ name }}">{{ name }}</a>
       {% endfor %}
     </nav>
 
@@ -79,11 +79,11 @@
           <td>{{ job.created_at or "-" }}</td>
           <td>{{ job.finished_at or "-" }}</td>
           <td>
-            <form method="post" action="/capture/{{ job.id }}/requeue">
+            <form method="post" action="{{ prefix }}/capture/{{ job.id }}/requeue">
               <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
               <button type="submit">requeue</button>
             </form>
-            <form method="post" action="/capture/{{ job.id }}/drop">
+            <form method="post" action="{{ prefix }}/capture/{{ job.id }}/drop">
               <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
               <button type="submit">drop</button>
             </form>
