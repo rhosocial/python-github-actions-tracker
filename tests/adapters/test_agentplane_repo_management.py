@@ -77,7 +77,7 @@ def _principal(subject: str) -> Principal:
 class _HeaderIdentity:
     """Test browser login: ``X-Test-Subject`` names the person."""
 
-    def __call__(self, request: Any) -> Principal | None:
+    async def __call__(self, request: Any) -> Principal | None:
         subject = request.headers.get("x-test-subject")
         return _principal(subject) if subject else None
 

@@ -2991,7 +2991,7 @@ def build_delegated_web_app(
     *,
     store: AsyncDelegatedLinkStore,
     step_up: Callable[[ActionContext], Awaitable[None]] | None = no_step_up,
-    identity_resolver: Callable[[Any], Principal | None] | None = None,
+    identity_resolver: Callable[[Any], Awaitable[Principal | None]] | None = None,
 ) -> FastAPI:
     """Assemble the FastAPI confirmation page and the application behind it.
 
@@ -3023,7 +3023,7 @@ def build_delegated_web_app(
 
     @web.get(f"{DELEGATED_PREFIX}/{{token}}", include_in_schema=False)
     async def delegated_view(token: str, request: Request) -> Response:
-        identity = resolve(request)
+        identity = await resolve(request)
         cookie = request.cookies.get(pages.csrf.cookie_name)
         page = await pages.view(
             token,
@@ -3037,7 +3037,7 @@ def build_delegated_web_app(
     async def delegated_submit(token: str, request: Request) -> Response:
         cookie = request.cookies.get(pages.csrf.cookie_name)
         form = {key: str(value) for key, value in (await request.form()).items()}
-        ctx = ActionContext(identity=resolve(request))
+        ctx = ActionContext(identity=await resolve(request))
         # The framework forwards only mapped fields; the forwarder reads the
         # browser's input from here, so it never becomes part of the link.
         ctx.transport["web_form"] = form
@@ -3050,7 +3050,7 @@ def build_delegated_web_app(
     return web
 
 
-def _no_identity(request: Any) -> Principal | None:
+async def _no_identity(request: Any) -> Principal | None:
     """Default web identity: nobody. Deployments plug their own resolver."""
     return None
 
