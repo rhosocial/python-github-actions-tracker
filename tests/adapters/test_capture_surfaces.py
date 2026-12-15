@@ -281,3 +281,32 @@ def test_web_probes_answer_without_a_session() -> None:
     assert live.json()["status"] == "alive"
     assert ready.status_code == 200
     assert ready.json()["checks"]["database"] == "ok"
+
+
+def _csrf(html: str) -> str:
+    return html.split('name="csrf_token" value="')[1].split('"')[0]
+
+
+def test_web_page_reuses_the_csrf_cookie_across_tabs() -> None:
+    app = build_capture_web_app(
+        SimpleNamespace(capture_queue=_Queue(_summary(), _job())), authorize=lambda _: True
+    )
+
+    with TestClient(app) as client:
+        first = _csrf(client.get("/capture").text)
+        second = _csrf(client.get("/capture").text)
+
+    assert first == second
+
+
+def test_web_page_escapes_a_hostile_reason() -> None:
+    hostile = "<script>alert('x')</script>"
+    queue = _Queue(_summary(terminal_reasons={hostile: 1}), _job(last_reason=hostile))
+    app = build_capture_web_app(SimpleNamespace(capture_queue=queue), authorize=lambda _: True)
+
+    with TestClient(app) as client:
+        page = client.get("/capture")
+
+    assert page.status_code == 200
+    assert "&lt;script&gt;" in page.text
+    assert hostile not in page.text
