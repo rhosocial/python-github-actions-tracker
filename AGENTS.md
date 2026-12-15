@@ -13,6 +13,22 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 4. **被动式双通道**：webhook 推送只降低延迟、补历史，不是权威来源。无后台轮询、无定时任务、无队列
 5. **探针分开**：`/livez` 只证明进程活着（**零 I/O**，失败才该重启）；`/readyz` 证明这个实例现在能接请求（**一次数据库往返**，失败只摘流）。`/health`、`/healthz` 是 `/readyz` 的别名。数据库只进 readiness；GitHub 两个都不进（第三方抖动不该摘掉全部实例，探针还会烧配额，GitHub 可达性归 `ci_status`）
 
+### 部署身份模式：静态令牌 或 Keycloak OAuth
+
+本项目**始终基于 python-agentplane**，但对 **python-user 与 Keycloak 是可选依赖**：
+同一份代码支持两种身份模式，由部署装配时选择，业务核心不变。
+
+| 模式 | 适用 | 身份来源 | 用户管理 |
+|---|---|---|---|
+| **A. 静态令牌**（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY` / 固定 bearer | CLI 手动管理（operator） |
+| **B. OAuth** | 小型组织 | Keycloak 签发 JWT，agentplane 本地验签 | python-user 身份库 + 登记关系 |
+
+- 模式 A 不要求安装或运行 python-user、Keycloak；没有用户目录、没有登记、没有墓碑流程，operator 是唯一主体。
+- 模式 B 是显式配置：它替换适配层与装配（PrincipalResolver、身份/登记/委托页面），不改变 models / controllers / services 的流程。
+- 业务代码不得 import `rhosocial.user`；确有需要时通过注入的服务或可选适配层，并且延迟 import，缺包时给出明确错误而不是 import 崩溃。
+- Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
+- 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）。
+
 ### 探针
 
 | 路径 | 问什么 | 检查 | 失败后果 |
