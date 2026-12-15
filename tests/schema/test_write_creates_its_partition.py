@@ -47,12 +47,22 @@ async def freshly_initialized(bound):
 
     Re-running ``create_all`` proves the function itself is what produces a
     writable schema, rather than the suite's own scaffolding.
+
+    Dropping the partitioned tables also drops every month the session scaffold
+    prepared, so the teardown puts the same span back (the span is conftest's):
+    without it, a later test in this session that writes a log row fails on a
+    missing partition it never asked about.
     """
     backend = await _backend()
     for table in ("ghat_step_logs", "ghat_job_logs"):
         await backend.execute(f'DROP TABLE IF EXISTS "{table}" CASCADE')
     await create_all(backend)
-    return backend
+    yield backend
+    from datetime import date
+
+    from rhosocial.github_actions_tracker.schema.partitions import ensure_spanning
+
+    await ensure_spanning(backend, date(2026, 1, 1), date(2027, 12, 1))
 
 
 async def _execution(triggered_at: datetime):
