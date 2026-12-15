@@ -2928,7 +2928,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         self._environments: dict[str, Any] = {"en": self._env}
         self._container = container
 
-    def _env_for(self, locale: str) -> Any:
+    def _environment_for(self, locale: str) -> Any:
         environment = self._environments.get(locale)
         if environment is None:
             environment = _web_environment(locale)
@@ -2945,7 +2945,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         locale: str = "en",
         next_path: str = "/",
     ) -> Page:
-        environment = self._env_for(locale)
+        environment = self._environment_for(locale)
         delegation = await self.store.check(token, subject=subject)
         if delegation is None:
             return render_page(
@@ -3161,7 +3161,13 @@ def build_delegated_web_app(
         # browser's input from here, so it never becomes part of the link.
         ctx.transport["web_form"] = form
         try:
-            page = await pages.submit(token, form=form, csrf_cookie=cookie, ctx=ctx)
+            page = await pages.submit(
+                token,
+                form=form,
+                csrf_cookie=cookie,
+                ctx=ctx,
+                locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+            )
         except AgentplaneError as exc:
             page = error_page(exc, status=status_for(exc))
         return _page_response(page)
