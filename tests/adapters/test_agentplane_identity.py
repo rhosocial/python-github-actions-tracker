@@ -259,3 +259,13 @@ async def test_ci_status_leaves_the_payload_alone_without_an_identity(bound) -> 
     assert spy.calls == []
     assert container.token.calls == [None, None]
     assert container.repository.scoped == []
+
+async def test_an_operator_can_disable_and_enable_a_local_user(bound) -> None:
+    directory = UserDirectoryController()
+
+    disabled = await directory.set_disabled(ISSUER, "operator-target", disabled=True)
+    assert disabled.is_disabled is True
+    assert await directory.resolve(ISSUER, "operator-target") is not None
+
+    enabled = await directory.set_disabled(ISSUER, "operator-target", disabled=False)
+    assert enabled.is_disabled is False

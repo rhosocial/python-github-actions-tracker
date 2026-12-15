@@ -51,6 +51,7 @@ def _runners() -> dict[str, Runner]:
         runs,
         status,
         trigger,
+        user,
         webhook,
     )
 
@@ -69,6 +70,7 @@ def _runners() -> dict[str, Runner]:
         "credential": credential.run,
         "repo": repo.run,
         "webhook": webhook.run,
+        "user": user.run,
     }
 
 
@@ -445,6 +447,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Push the new secret to GitHub; otherwise paste it yourself",
     )
+
+    # user: local identity lifecycle (browser/OAuth deployments)
+    user_parser = subparsers.add_parser(
+        "user", help="Local identity directory"
+    )
+    user_sub = user_parser.add_subparsers(dest="user_command")
+    for verb, help_text in (
+        ("disable", "Refuse this identity until enabled again"),
+        ("enable", "Allow this identity again"),
+    ):
+        user_cmd = user_sub.add_parser(verb, help=help_text)
+        user_cmd.add_argument("--issuer", required=True)
+        user_cmd.add_argument("--subject", required=True)
+        if verb == "disable":
+            user_cmd.add_argument("--reason", default=None)
 
     # serve
     serve_parser = subparsers.add_parser("serve", help="Start services")

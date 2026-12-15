@@ -114,6 +114,42 @@ class UserDirectoryController(DatabaseConnectionMixin):
             user, _created = await AsyncGhatUser.find_one_or_create(issuer=issuer, subject=subject)
         return user
 
+    async def set_disabled(
+        self,
+        issuer: str,
+        subject: str,
+        *,
+        disabled: bool = True,
+        reason: str | None = None,
+    ) -> AsyncGhatUser:
+        """Enable or disable a local identity without deleting it.
+
+        The row is created on first use so an operator can pre-emptively disable
+        an identity that has not signed in yet. A tombstoned identity is refused;
+        a disabled row stays resolvable and is what the web gate checks.
+        """
+        from datetime import datetime, timezone
+
+        async with self.connection():
+            tombstone = await AsyncGhatUserTombstone.find_by_identity(issuer, subject)
+            if tombstone is not None:
+                raise IdentityTombstonedError(
+                    f"identity '{issuer}/{subject}' was deleted; refusing to change it"
+                )
+            user, _created = await AsyncGhatUser.find_one_or_create(
+                issuer=issuer, subject=subject
+            )
+            user.disabled_at = datetime.now(timezone.utc) if disabled else None
+            await user.save()
+        logger.info(
+            "identity %s/%s %s%s",
+            issuer,
+            subject,
+            "disabled" if disabled else "enabled",
+            f": {reason}" if reason else "",
+        )
+        return user
+
     async def delete(
         self,
         issuer: str,

@@ -65,6 +65,18 @@ the step number for `logs --step N` comes from MCP's `get_job` or REST's `GET /j
 `--format json` applies to commands that return data; `serve` returns no ordinary result, and
 `cert`'s exit-code semantics are below.
 
+## Local identity commands
+
+| Command | Required | Optional | Output |
+|---|---|---|---|
+| `user disable` | `--issuer`, `--subject` | `--reason` | disables the local directory row; the web gate refuses it |
+| `user enable` | `--issuer`, `--subject` | none | clears the disabled timestamp |
+
+These commands change `ghat_users.disabled_at`; they do not call Keycloak. A global account
+disable belongs in Keycloak, and the browser token remains valid until it expires unless that
+session is revoked. Use `user disable` when the tracker must reject the person immediately or
+for a tracker-specific suspension.
+
 ## Credential commands
 
 | Command | Required | Optional | Output |
