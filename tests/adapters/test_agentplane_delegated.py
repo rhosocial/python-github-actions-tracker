@@ -447,3 +447,36 @@ async def test_the_purpose_catalogue_lists_this_service_vocabulary(bound) -> Non
     labels = {code["code"]: code["label"] for code in by_purpose["update_pat"]["reasons"]}
     assert labels["pat_compromised"] == "令牌可能已泄露"
     assert by_purpose["manage_repos"]["reason_cardinality"] == "one_or_more"
+
+
+def test_every_reason_carries_all_six_interface_languages() -> None:
+    """A missing label would silently show English on that language's page."""
+    for usage in DELEGATED_PURPOSES.values():
+        assert usage.reasons is not None
+        for reason in usage.reasons.codes.values():
+            assert set(reason.labels) == {"en", "zh_CN", "ar", "fr", "ru", "es"}
+            assert all(reason.labels.values())
+
+
+async def test_the_catalogue_resolves_labels_per_language(bound) -> None:
+    slice_ = _slice()
+    expected = {
+        "fr": "Le jeton a peut-être fuité",
+        "es": "Es posible que el token se haya filtrado",
+        "ru": "Возможна утечка токена",
+        "ar": "قد يكون الرمز قد تسرَّب",
+    }
+    for locale, label in expected.items():
+        result = await slice_.mcp.dispatch(
+            "delegated.purposes",
+            ActionContext(
+                identity=_principal("alice"),
+                input=DelegatedPurposesInput(locale=locale),
+            ),
+        )
+        by_purpose = {entry["purpose"]: entry for entry in result["purposes"]}
+        labels = {
+            code["code"]: code["label"]
+            for code in by_purpose["update_pat"]["reasons"]
+        }
+        assert labels["pat_compromised"] == label

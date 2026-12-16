@@ -2543,9 +2543,20 @@ MANAGE_REPOS_TARGET = "repo.manage"
 #: Where the confirmation page lives (and the store's URL endpoint).
 DELEGATED_PREFIX = "/auth/delegated"
 
-def _reason(code: str, english: str, chinese: str, risk: str = "info") -> ReasonCode:
-    """One reason the deployment owns; the model can only name its code."""
-    return ReasonCode(code=code, labels={"en": english, "zh_CN": chinese}, risk=risk)
+def _reason(
+    code: str,
+    labels: dict[str, str],
+    risk: str = "info",
+) -> ReasonCode:
+    """One reason the deployment owns; the model can only name its code.
+
+    ``labels`` must cover the six interface languages; a missing one would
+    silently fall back to English on that page.
+    """
+    missing = {"en", "zh_CN", "ar", "fr", "ru", "es"} - set(labels)
+    if missing:
+        raise ValueError(f"reason {code!r} is missing labels: {sorted(missing)}")
+    return ReasonCode(code=code, labels=dict(labels), risk=risk)
 
 
 #: Why a stored PAT needs replacing. Version 1; rotating the catalogue means a
@@ -2554,19 +2565,37 @@ UPDATE_PAT_REASONS = ReasonPolicy(
     codes={
         "pat_expired": _reason(
             "pat_expired",
-            "The stored token expired",
-            "存储的令牌已过期",
+            {
+                "en": "The stored token expired",
+                "zh_CN": "存储的令牌已过期",
+                "ar": "انتهت صلاحية الرمز المخزَّن",
+                "fr": "Le jeton enregistré a expiré",
+                "ru": "Срок действия сохранённого токена истёк",
+                "es": "El token almacenado ha caducado",
+            },
         ),
         "pat_compromised": _reason(
             "pat_compromised",
-            "The token may have leaked",
-            "令牌可能已泄露",
+            {
+                "en": "The token may have leaked",
+                "zh_CN": "令牌可能已泄露",
+                "ar": "قد يكون الرمز قد تسرَّب",
+                "fr": "Le jeton a peut-être fuité",
+                "ru": "Возможна утечка токена",
+                "es": "Es posible que el token se haya filtrado",
+            },
             risk="sensitive",
         ),
         "scope_changed": _reason(
             "scope_changed",
-            "The token needs different permissions",
-            "令牌权限需要调整",
+            {
+                "en": "The token needs different permissions",
+                "zh_CN": "令牌权限需要调整",
+                "ar": "يحتاج الرمز إلى أذونات مختلفة",
+                "fr": "Le jeton nécessite des autorisations différentes",
+                "ru": "Токену нужны другие разрешения",
+                "es": "El token necesita permisos distintos",
+            },
             risk="consent",
         ),
     },
@@ -2581,19 +2610,37 @@ MANAGE_REPOS_REASONS = ReasonPolicy(
     codes={
         "repository_not_registered": _reason(
             "repository_not_registered",
-            "This repository is not registered yet",
-            "该仓库尚未登记",
+            {
+                "en": "This repository is not registered yet",
+                "zh_CN": "该仓库尚未登记",
+                "ar": "لم يتم تسجيل هذا المستودع بعد",
+                "fr": "Ce dépôt n'est pas encore enregistré",
+                "ru": "Этот репозиторий ещё не зарегистрирован",
+                "es": "Este repositorio aún no está registrado",
+            },
         ),
         "access_change": _reason(
             "access_change",
-            "Repository access needs to change",
-            "仓库访问权限需要调整",
+            {
+                "en": "Repository access needs to change",
+                "zh_CN": "仓库访问权限需要调整",
+                "ar": "يلزم تغيير الوصول إلى المستودع",
+                "fr": "L'accès au dépôt doit être modifié",
+                "ru": "Нужно изменить доступ к репозиторию",
+                "es": "Es necesario cambiar el acceso al repositorio",
+            },
             risk="consent",
         ),
         "repository_retired": _reason(
             "repository_retired",
-            "The repository is no longer used",
-            "仓库不再使用",
+            {
+                "en": "The repository is no longer used",
+                "zh_CN": "仓库不再使用",
+                "ar": "لم يعد المستودع مستخدَمًا",
+                "fr": "Le dépôt n'est plus utilisé",
+                "ru": "Репозиторий больше не используется",
+                "es": "El repositorio ya no se utiliza",
+            },
         ),
     },
     cardinality=ONE_OR_MORE,
