@@ -244,7 +244,7 @@ get_run_failed_logs(run_id)→ run 内失败 job 的失败 step，按逐字节�
 administrator command`），`/readyz` 的 2 秒预算在连接仍在建立时取消了 `acquire`，而库里的
 `acquire` 只 `except Exception`——`CancelledError` 是 `BaseException`，于是**每取消一次就漏掉一个
 许可**。十来个探测之后池子报 `available=0, in_use=0`，此后每个请求都等满 30 秒再 500，直到重启容器。
-修复在 `python-activerecord` 的 `a55ebbd9`（本镜像从 `release/v1.0.0.dev30` 安装该库）；
+修复在 `python-activerecord` 的 `a55ebbd9`（本镜像从 `feature/backend-suggestions` 安装该库）；
 在此之前若再遇到同样的日志，重启 web/mcp 容器即可恢复。
 
 ### 触发：默认照办，去重要显式要
