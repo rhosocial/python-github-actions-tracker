@@ -25,6 +25,8 @@ from rhosocial.agentplane import (
     DelegatedIssueInput,
     DelegatedPurposesInput,
     DelegatedStateInput,
+    DelegatedWaitInput,
+    ElicitationUnavailable,
     PermissionDenied,
     Principal,
 )
@@ -136,6 +138,18 @@ async def _issue(
         transport=dict(transport or {}),
     )
     return await mcp.dispatch("delegated.request", ctx)
+
+
+async def _wait(slice_: Any, token: str, elicitation: Any) -> dict[str, Any]:
+    """Run ``delegated_wait`` as ``alice`` in the conversation behind *elicitation*."""
+    return await slice_.mcp.dispatch(
+        "delegated.wait",
+        ActionContext(
+            identity=_principal("alice"),
+            input=DelegatedWaitInput(token, 5),
+            transport={"elicitation": elicitation},
+        ),
+    )
 
 
 def _client(web: Any, cookies: dict[str, str] | None = None) -> httpx.AsyncClient:
@@ -499,15 +513,28 @@ async def test_the_catalogue_resolves_labels_per_language(bound) -> None:
 
 
 class _FakeElicitation:
-    supports_url = True
+    """The host's URL-elicitation capability, as the MCP shell supplies it."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        action: Any = "accept",
+        session: str = "conversation-1",
+        supports: bool = True,
+        failure: BaseException | None = None,
+    ) -> None:
+        self.supports_url = supports
+        self.action = action
+        self.session = session
+        self.failure = failure
         self.calls: list[tuple[str, str, str]] = []
         self.completed: list[str] = []
 
-    async def url(self, message: str, url: str, elicitation_id: str) -> str:
+    async def url(self, message: str, url: str, elicitation_id: str) -> Any:
         self.calls.append((message, url, elicitation_id))
-        return "accept"
+        if self.failure is not None:
+            raise self.failure
+        return self.action
 
     async def complete(self, elicitation_id: str) -> None:
         self.completed.append(elicitation_id)
@@ -537,6 +564,143 @@ async def test_a_client_without_url_elicitation_just_gets_the_link(bound) -> Non
 
     assert "elicitation" not in link
     assert link["url"].startswith("http")
+
+
+@pytest.mark.parametrize("action", ["accept", "decline", "cancel"])
+async def test_no_action_approves_or_executes_anything(action: str) -> None:
+    """accept/decline/cancel only say whether the person agreed to open the URL."""
+    slice_ = _slice()
+    elicitation = _FakeElicitation(action=action)
+
+    link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+
+    assert link["elicitation"] == {"action": action}
+    status = await slice_.store.status(link["uuid"])
+    assert status is not None
+    assert status.state == "pending"
+    assert status.decision is None
+    assert status.executions == 0
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_a_declared_capability_without_a_back_channel_falls_back() -> None:
+    """A stateless request advertises URL support and still cannot deliver it."""
+    slice_ = _slice()
+    elicitation = _FakeElicitation(supports=False)
+
+    link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+
+    assert "elicitation" not in link
+    assert elicitation.calls == []
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_a_missing_action_is_not_treated_as_consent(caplog) -> None:
+    slice_ = _slice()
+    elicitation = _FakeElicitation(action=None)
+
+    with caplog.at_level(logging.WARNING):
+        link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+
+    assert "elicitation" not in link
+    assert link["url"].startswith("http")
+    assert any(
+        record.levelno == logging.WARNING and "elicitation" in record.message.lower()
+        for record in caplog.records
+    )
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_expected_unavailability_is_a_silent_fallback(caplog) -> None:
+    slice_ = _slice()
+    elicitation = _FakeElicitation(
+        failure=ElicitationUnavailable("this transport has no back channel")
+    )
+
+    with caplog.at_level(logging.WARNING):
+        link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+
+    assert "elicitation" not in link
+    assert not [
+        record
+        for record in caplog.records
+        if record.levelno >= logging.WARNING and "elicitation" in record.message.lower()
+    ]
+
+
+async def test_an_unexpected_failure_warns_and_still_returns_the_link(caplog) -> None:
+    slice_ = _slice()
+    elicitation = _FakeElicitation(failure=RuntimeError("transport died"))
+
+    with caplog.at_level(logging.WARNING):
+        link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+
+    assert "elicitation" not in link
+    assert link["url"].startswith("http")
+    assert any("URL elicitation failed" in record.message for record in caplog.records)
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_the_wait_tells_only_the_conversation_that_saw_the_link() -> None:
+    """The notification follows the conversation that was asked, once."""
+    slice_ = _slice()
+    asked = _FakeElicitation(session="conversation-1")
+    link = await _issue(slice_.mcp, transport={"elicitation": asked})
+    await slice_.store.decide(link["uuid"], decision="approve", subject="alice")
+
+    other = _FakeElicitation(session="conversation-2")
+    first = await _wait(slice_, link["uuid"], other)
+
+    assert first["status"] == "completed"
+    assert first["data"] == {"uuid": link["uuid"]}
+    assert other.completed == []
+
+    second = await _wait(slice_, link["uuid"], asked)
+
+    assert second == first
+    assert asked.completed == [link["uuid"]]
+
+    again = await _wait(slice_, link["uuid"], asked)
+
+    assert again == first
+    assert asked.completed == [link["uuid"]]
+
+
+async def test_a_conversation_that_was_never_asked_is_not_told() -> None:
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+    await slice_.store.decide(link["uuid"], decision="deny", subject="alice")
+    elicitation = _FakeElicitation()
+
+    result = await _wait(slice_, link["uuid"], elicitation)
+
+    assert result == {"status": "declined", "data": None}
+    assert elicitation.completed == []
+
+
+async def test_a_failed_link_keeps_its_reason_and_is_told_once() -> None:
+    """The terminal vocabulary and the failure fields are unchanged."""
+    slice_ = _slice()
+    elicitation = _FakeElicitation(session="conversation-1")
+    link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+    await slice_.store.decide(link["uuid"], decision="approve", subject="alice")
+    await slice_.store.execute(link["uuid"], subject="alice")
+    await slice_.store.finish(
+        link["uuid"],
+        ok=False,
+        error_code="forbidden",
+        error_message="GitHub rejected the new token",
+    )
+
+    result = await _wait(slice_, link["uuid"], elicitation)
+
+    assert result == {
+        "status": "failed",
+        "data": None,
+        "error_code": "forbidden",
+        "error_message": "GitHub rejected the new token",
+    }
+    assert elicitation.completed == [link["uuid"]]
 
 
 async def test_the_status_tool_follows_the_link_without_waiting(bound) -> None:

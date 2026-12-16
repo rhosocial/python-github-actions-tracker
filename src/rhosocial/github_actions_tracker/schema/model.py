@@ -865,6 +865,12 @@ CORE_SCHEMA = Schema(
                 Column("result_expires_at", ColumnType.TIMESTAMPTZ),
                 Column("result_viewed_at", ColumnType.TIMESTAMPTZ),
                 Column("cancelled_at", ColumnType.TIMESTAMPTZ),
+                # The MCP conversation a URL elicitation for this link was
+                # actually delivered on. Written after the host answered, never
+                # rewritten: only that conversation is owed a completion
+                # notification, and only once (the next column is its claim).
+                Column("elicitation_session", ColumnType.VARCHAR, length=64),
+                Column("elicitation_notified_at", ColumnType.TIMESTAMPTZ),
                 _TIMESTAMP_CREATED,
             ),
             indexes=(

@@ -34,3 +34,34 @@ def test_webhook_tls_reads_cert_and_key_from_env(monkeypatch: pytest.MonkeyPatch
 
     assert settings.webhook_ssl_certfile == "/etc/certs/fullchain.pem"
     assert settings.webhook_ssl_keyfile == "/etc/certs/privkey.pem"
+
+
+def test_the_mcp_backchannel_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default deployment keeps the stateless transport and its shape."""
+    monkeypatch.delenv("GHAT_MCP_BACKCHANNEL", raising=False)
+
+    settings = ServiceSettings.from_env()
+
+    assert settings.mcp_backchannel is False
+    assert settings.mcp_session_idle_timeout == 1800.0
+
+
+def test_the_mcp_backchannel_reads_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GHAT_MCP_BACKCHANNEL", "on")
+    monkeypatch.setenv("GHAT_MCP_SESSION_IDLE_TIMEOUT", "900")
+
+    settings = ServiceSettings.from_env()
+
+    assert settings.mcp_backchannel is True
+    assert settings.mcp_session_idle_timeout == 900.0
+
+
+def test_a_meaningless_backchannel_value_keeps_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typo must not silently turn a deployment inside out."""
+    monkeypatch.setenv("GHAT_MCP_BACKCHANNEL", "sure")
+
+    assert ServiceSettings.from_env().mcp_backchannel is False

@@ -114,15 +114,34 @@ the answer carries `display_origin` (scheme and host) and `purpose_label`, and t
 host is asked to open the URL with the link's uuid as the elicitation id. The
 `accept` / `decline` / `cancel` result says only whether the person agreed to
 open it; the decision itself still happens on the page, and `delegated_wait`
-reports `completed`, `declined`, `cancelled` or `expired`, notifying the client
-when the out-of-band interaction ends. Clients without URL elicitation receive
-the URL and show it themselves. URL elicitation also needs a transport that can carry
-a server-initiated request: the stateless Streamable HTTP endpoint this service exposes
-is one-way, so the call falls back to returning the URL even when the client advertises
-the capability. Show the origin, never open the link
-automatically, and never replace the decision with an elicitation form: the
-approval window, execution count, parameter digest and audit trail live on the
-server side and do not travel back through the client.
+reports `completed`, `declined`, `cancelled` or `expired`, notifying the
+conversation that was actually shown the link when the out-of-band interaction
+ends. Clients without URL elicitation receive the URL and show it themselves.
+
+Presenting a link needs a transport that can carry a server-initiated request,
+and the default MCP endpoint does not have one: it is stateless Streamable HTTP
+(protocol revision 2026-07-28), a single exchange with no session and no way
+back. So **by default the tool returns the URL**, even when the client
+advertises the capability. A deployment that wants the host to present the link
+sets `GHAT_MCP_BACKCHANNEL=1`, which serves the stateful 2025-era transport
+(`initialize` → `2025-11-25`, `Mcp-Session-Id`, a GET stream) instead. That mode
+changes the deployment shape:
+
+- sessions live in the process, so run one worker or route a client to the
+  worker that holds its session (another worker answers `404`);
+- a proxy must not buffer either SSE stream, and its read timeout must cover the
+  longest wait;
+- `GHAT_MCP_SESSION_IDLE_TIMEOUT` (default 1800 s) must outlast
+  `delegated_wait` (`GHAT_WAIT_MAX_SECONDS`, default 300 s), or the session —
+  and with it the back channel — is discarded mid-call; startup warns when it
+  is too short;
+- the delegated tools still need `GHAT_DELEGATED_WEB_URL`, or the switch has
+  nothing to carry (startup warns).
+
+Either way, show the origin, never open the link automatically, and never
+replace the decision with an elicitation form: the approval window, execution
+count, parameter digest and audit trail live on the server side and do not
+travel back through the client. `accept` is not an approval.
 
 The confirmation page itself confirms in place. Opening the link and
 submitting the form happen on one page: the form is posted with `fetch`, the

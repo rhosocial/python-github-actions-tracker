@@ -328,3 +328,39 @@ async def test_the_trail_records_each_winning_transition(bound) -> None:
         "executed",
         "completed",
     ]
+
+
+async def test_the_elicitation_delivery_and_its_notification_are_one_per_link(bound) -> None:
+    """Which conversation saw the link is stored, and the notification is claimed once.
+
+    Both sides are separate store instances, because the process that shows the
+    link and the process that waits for the outcome need not be the same one.
+    """
+    issuer = _store(*_usages())
+    claimer = _store(*_usages())
+    link = await issuer.issue(purpose=PURPOSE, subject="alice")
+
+    # Never delivered: nobody is owed a notification.
+    assert await claimer.claim_elicitation_completion(link.uuid, session="conversation-1") is False
+
+    await issuer.record_elicitation(link.uuid, session="conversation-1")
+    # A second delivery cannot redirect the notification somewhere else.
+    await issuer.record_elicitation(link.uuid, session="conversation-2")
+
+    assert await claimer.claim_elicitation_completion(link.uuid, session="conversation-2") is False
+    assert await claimer.claim_elicitation_completion(link.uuid, session="conversation-1") is True
+    # Claimed means sent: another read finds nothing left to send.
+    assert await claimer.claim_elicitation_completion(link.uuid, session="conversation-1") is False
+
+    record = await _record(link.uuid)
+    assert record is not None
+    assert record.elicitation_session == "conversation-1"
+    assert record.elicitation_notified_at is not None
+
+
+async def test_an_unknown_token_records_and_claims_nothing(bound) -> None:
+    store = _store(*_usages())
+
+    await store.record_elicitation("nope", session="conversation-1")
+
+    assert await store.claim_elicitation_completion("nope", session="conversation-1") is False

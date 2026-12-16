@@ -71,7 +71,10 @@ from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.extras.pydantic import PydanticInput
 from rhosocial.agentplane.security.csrf.base import cookie_header
-from rhosocial.agentplane.security.delegated.actions.async_ import async_delegated_mcp_specs
+from rhosocial.agentplane.security.delegated.actions.async_ import (
+    async_delegated_mcp_specs,
+    request_elicitation,
+)
 from rhosocial.agentplane.security.delegated.base import (
     EXACTLY_ONE,
     ONE_OR_MORE,
@@ -2836,7 +2839,7 @@ class RequestDelegatedLink(AsyncAction):
             **fields,
         )
         body = _link_projection(link, await self._store.get_usage(data.purpose))
-        elicitation = await _elicit_link(ctx, link, body["purpose_label"])
+        elicitation = await _elicit_link(self._store, ctx, link, body["purpose_label"])
         if elicitation is not None:
             body["elicitation"] = elicitation
         return body
@@ -2890,7 +2893,7 @@ class RequestRepoManagement(AsyncAction):
             **fields,
         )
         body = _link_projection(link, await self._store.get_usage(MANAGE_REPOS_PURPOSE))
-        elicitation = await _elicit_link(ctx, link, body["purpose_label"])
+        elicitation = await _elicit_link(self._store, ctx, link, body["purpose_label"])
         if elicitation is not None:
             body["elicitation"] = elicitation
         return body
@@ -2939,31 +2942,32 @@ def _link_projection(link: Any, usage: UsageEntry | None) -> dict[str, Any]:
     }
 
 
-async def _elicit_link(ctx: ActionContext, link: Any, label: str) -> dict[str, Any] | None:
+async def _elicit_link(
+    store: AsyncDelegatedLinkStore,
+    ctx: ActionContext,
+    link: Any,
+    label: str,
+) -> dict[str, Any] | None:
     """Ask a URL-elicitation client to present the link, when it can.
 
-    A client that does not advertise URL elicitation gets the link in the tool
-    answer instead; nothing about the decision or its audit changes either way.
+    The framework owns the exchange (and records which conversation was
+    actually asked, so only that one is told when the interaction ends); this
+    function owns the wording and the fallback boundary. A client that cannot
+    present a URL gets the link in the tool answer instead, and nothing about
+    the decision or its audit changes either way.
     """
-    elicitation = ctx.transport.get("elicitation")
-    if elicitation is None:
-        log.info("this MCP client offers no elicitation capability")
-        return None
-    if not getattr(elicitation, "supports_url", False):
-        log.info("this MCP client does not support URL elicitation")
-        return None
     origin = _link_projection(link, None)["display_origin"]
-    try:
-        action = await elicitation.url(
-            message=(
-                f"Approve {label} at {origin}. Open only that address; the token "
-                "is typed there, never in chat."
-            ),
-            url=link.url,
-            elicitation_id=link.uuid,
-        )
-    except Exception as exc:  # noqa: BLE001 - fall back to showing the URL
-        log.warning("URL elicitation failed: %s", exc, exc_info=True)
+    action = await request_elicitation(
+        store,
+        ctx,
+        message=(
+            f"Approve {label} at {origin}. Open only that address; the token "
+            "is typed there, never in chat."
+        ),
+        url=link.url,
+        elicitation_id=link.uuid,
+    )
+    if action is None:
         return None
     return {"action": action}
 

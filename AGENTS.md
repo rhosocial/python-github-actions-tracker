@@ -469,10 +469,22 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
   解释由服务端在失败时快照落库，后续轮询返回同一内容。
 - 不支持 URL elicitation 的客户端行为不变：返回 URL 由调用方展示。
 - **有回程通道才谈得上 elicitation**：MCP 的「能力」只是客户端声明，能不能把请求送回去
-  取决于传输。stateless Streamable HTTP 与 2026-07-28 单次交换都是单向的，
-  `elicit_url` 会抛 `NoBackChannelError`；此时按上一条回落为返回 URL，这是正常路径。
-  OpenCode 2.5.1 默认广告 `elicitation: {form, url}`，但本服务当前以 stateless HTTP
-  暴露 MCP，所以实际看到的是 URL 而非宿主内提示。
+  取决于传输。默认 MCP 端点是 stateless Streamable HTTP（2026-07-28 单次交换），没有会话、
+  没有回程，`elicit_url` 只能回落为返回 URL——这是正常路径，不是错误，日志里不应出现
+  `NoBackChannelError` 堆栈。
+- `GHAT_MCP_BACKCHANNEL=1` 显式改用 2025-era 有状态会话（`initialize` → `2025-11-25`、
+  `Mcp-Session-Id`、GET 流），宿主才真正收到 `elicitation/create`。开启后的约束：会话在
+  进程内（单 worker 或粘性路由，另一进程回 404）、代理不得缓冲 SSE 且读超时覆盖最长等待、
+  `GHAT_MCP_SESSION_IDLE_TIMEOUT`（默认 1800）必须长于 `delegated_wait`
+  （`GHAT_WAIT_MAX_SECONDS`，默认 300），否则会话在等待中被丢弃；没有
+  `GHAT_DELEGATED_WEB_URL` 时开关没有可承载的工具。启动时对后两种错配各打一条 warning。
+- `accept` / `decline` / `cancel` 只回答「是否同意打开」，都不是批准：链接仍为 `pending`，
+  不触发执行，决定与执行仍只发生在 `decide` / `execute`。
+- **完成通知按会话归属**：链接行记录「哪个 MCP 会话真正收到过 elicitation」
+  （`elicitation_session`）与「是否已通知」（`elicitation_notified_at`，条件更新抢占）。
+  只有该会话、且只发一次；未下发（回落）、换会话、重复读终态都不发。通知失败不重试，
+  也不影响业务状态。这两列随本次 schema 变更新增；本项目无迁移，重建 schema 生效
+  （存量链接 TTL 很短，重建不影响在办的业务数据）。
 
 **不要**把委托链接改写成表单型 elicitation 的输入 schema：那会丢掉状态机、授权窗口与
 审计，也无法保证机密不经 MCP 通道回到模型。
