@@ -31,6 +31,7 @@ from rhosocial.agentplane.errors import StateConflict, ValidationError
 from rhosocial.agentplane.security.delegated.base import (
     DECISION_APPROVE,
     DECISIONS,
+    ERROR_MESSAGE_LIMIT,
     EVENT_CANCELLED,
     EVENT_COMPLETED,
     EVENT_CREATED,
@@ -326,11 +327,13 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         ok: bool,
         result: Any = None,
         error_code: str | None = None,
+        error_message: str | None = None,
     ) -> LinkStatus | None:
         """Close an execution as completed or failed.
 
         A payload result is stored only when the purpose declares that mode;
-        the event row never carries it.
+        the event row never carries it. The failure explanation is stored with
+        the link so a later ``status`` poll answers without re-deriving it.
         """
         now = _now()
         async with self.connection():
@@ -345,10 +348,12 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                     "only an executed link can be finished",
                     details={"state": record.effective_state(now)},
                 )
+            message = error_message[:ERROR_MESSAGE_LIMIT] if error_message else None
             values: dict[str, Any] = {
                 "state": STATE_COMPLETED if ok else STATE_FAILED,
                 "finished_at": now,
                 "error_code": error_code if not ok else None,
+                "error_message": message if not ok else None,
             }
             if ok and record.result_mode == RESULT_PAYLOAD and entry is not None:
                 values["result_payload"] = result
@@ -371,7 +376,11 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         await self._event(
             token,
             EVENT_COMPLETED if ok else EVENT_FAILED,
-            detail={"error_code": error_code} if error_code else None,
+            detail=(
+                {"error_code": error_code, "error_message": message}
+                if error_code
+                else None
+            ),
         )
         return await self.status(token, requester=record.requester)
 
@@ -406,6 +415,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             requester=record.requester,
             decision=record.decision,
             error_code=record.error_code,
+            error_message=record.error_message,
             link_expires_at=record.expires_at,
             grant_expires_at=record.grant_expires_at,
             executions=record.executions,
@@ -683,9 +693,14 @@ class LateBoundDelegatedLinkStore:
         ok: bool,
         result: Any = None,
         error_code: str | None = None,
+        error_message: str | None = None,
     ) -> LinkStatus | None:
         return await self._store().finish(
-            token, ok=ok, result=result, error_code=error_code
+            token,
+            ok=ok,
+            result=result,
+            error_code=error_code,
+            error_message=error_message,
         )
 
     async def status(self, token: str, *, requester: str | None = None) -> LinkStatus | None:

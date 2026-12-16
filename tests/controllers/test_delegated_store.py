@@ -303,13 +303,20 @@ async def test_a_failed_execution_is_terminal(bound) -> None:
     await store.decide(link.uuid, decision="approve", subject="alice")
     await store.execute(link.uuid, subject="alice")
 
-    finished = await store.finish(link.uuid, ok=False, error_code="github_timeout")
+    finished = await store.finish(
+        link.uuid,
+        ok=False,
+        error_code="github_timeout",
+        error_message="GitHub did not answer in time",
+    )
 
     assert finished is not None
     assert finished.state == "failed"
     assert finished.error_code == "github_timeout"
+    assert finished.error_message == "GitHub did not answer in time"
     record = await _record(link.uuid)
     assert record is not None and record.error_code == "github_timeout"
+    assert record.error_message == "GitHub did not answer in time"
 
 
 async def test_the_trail_records_each_winning_transition(bound) -> None:

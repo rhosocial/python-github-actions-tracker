@@ -851,6 +851,8 @@ CORE_SCHEMA = Schema(
                 Column("finished_at", ColumnType.TIMESTAMPTZ),
                 # A stable failure code -- never free text.
                 Column("error_code", ColumnType.VARCHAR, length=64),
+                # The server's bounded, secret-free explanation of the code.
+                Column("error_message", ColumnType.VARCHAR, length=512),
                 # none | inline | link: how the result is exposed.
                 Column(
                     "result_mode",

@@ -142,6 +142,9 @@ class DelegatedLinkRecord(ActiveRecord):
     finished_at: datetime | None = None
     #: The stable failure code of a failed execution -- never free text.
     error_code: str | None = None
+    #: The server's explanation for ``error_code``. It is a snapshot, bounded,
+    #: and never contains a token, a secret or an exception trace.
+    error_message: str | None = None
     #: How the result is exposed: ``none``, ``inline`` or ``link``.
     result_mode: str = "none"
     #: The result itself, when the mode carries one.
@@ -232,6 +235,7 @@ class AsyncDelegatedLinkRecord(AsyncActiveRecord):
     executed_at: datetime | None = None
     finished_at: datetime | None = None
     error_code: str | None = None
+    error_message: str | None = None
     result_mode: str = "none"
     result_payload: dict[str, Any] | None = None
     result_expires_at: datetime | None = None
