@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% set labels = {
+  "completed": "Action completed",
+  "approved": "Approved",
+  "denied": "Denied",
+  "failed": "Request rejected",
+  "expired": "Link expired",
+  "invalid": "Link unavailable",
+} %}
+{% set explanations = {
+  "approved": "The action was approved and is being executed now.",
+  "denied": "Nothing was executed.",
+  "completed": "The action was carried out.",
+  "expired": "This link has expired. Ask for a fresh one.",
+  "invalid": "This link is invalid, expired or already used.",
+} %}
+
+{% block title %}{{ gettext(labels.get(state, "Link unavailable")) }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext(labels.get(state, "Link unavailable")) }}{% endblock %}
+
+{% block content %}
+<section class="card card--narrow">
+  <div class="stack">
+    <p class="notice">{{ gettext("This one-time link is no longer open.") }}</p>
+    {% if state == "failed" %}
+    {# The server's own explanation, shown verbatim: the page does not invent
+       a cause for a failure it only knows the code of. #}
+    <p>{{ error_message or gettext("The request could not be completed.") }}</p>
+    {% else %}
+    <p>{{ gettext(explanations.get(state, "This one-time link is no longer open.")) }}</p>
+    {% endif %}
+    {% if note %}<p class="muted">{{ gettext(note) }}</p>{% endif %}
+    {% if error_code %}<p class="muted mono">{{ error_code }}</p>{% endif %}
+    {% if result %}<pre class="result">{{ result }}</pre>{% endif %}
+  </div>
+</section>
+{% endblock %}

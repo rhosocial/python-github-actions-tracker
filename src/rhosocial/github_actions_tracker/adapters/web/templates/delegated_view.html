@@ -28,7 +28,13 @@
     </dl>
     {% endif %}
 
-    <form method="post" action="{{ form_path }}" class="stack">
+    {# The confirmation happens on this page. Without JavaScript the form below
+       still submits and navigates to the answer, exactly as before. #}
+    <noscript>
+      <p class="notice">{{ gettext("JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works.") }}</p>
+    </noscript>
+
+    <form method="post" action="{{ form_path }}" class="stack" data-delegated-form>
       {{ csrf_input(csrf_field, csrf_token) }}
       <label class="field">
         <span>{{ gettext("New token") }}</span>
@@ -44,7 +50,14 @@
           {{ gettext("Deny") }}
         </button>
       </div>
+      <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
+      <pre class="result" data-delegated-result hidden></pre>
     </form>
   </div>
 </section>
+{% include "_delegated_messages.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ static_prefix|default('') }}/static/delegated.js"></script>
 {% endblock %}

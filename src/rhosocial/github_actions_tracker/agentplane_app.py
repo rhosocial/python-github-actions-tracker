@@ -84,7 +84,17 @@ from rhosocial.agentplane.security.delegated.store.async_ import (
     AsyncInMemoryDelegatedLinkStore,
 )
 from rhosocial.agentplane.shell.rest.errors import status_for
-from rhosocial.agentplane.shell.web.base import TEMPLATES_DIR, error_page, render_page
+from rhosocial.agentplane.shell.web.base import (
+    TEMPLATES_DIR,
+    error_page,
+    json_page,
+    render_page,
+)
+from rhosocial.agentplane.shell.web.delegated_json import (
+    refused_payload,
+    step_up_payload,
+    wants_json,
+)
 from rhosocial.agentplane.shell.web.pages.async_ import AsyncDelegatedPages
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
@@ -2551,6 +2561,7 @@ MANAGE_REPOS_TARGET = "repo.manage"
 #: Where the confirmation page lives (and the store's URL endpoint).
 DELEGATED_PREFIX = "/auth/delegated"
 
+
 def _reason(
     code: str,
     labels: dict[str, str],
@@ -2850,9 +2861,7 @@ def _link_projection(link: Any, usage: UsageEntry | None) -> dict[str, Any]:
     }
 
 
-async def _elicit_link(
-    ctx: ActionContext, link: Any, label: str
-) -> dict[str, Any] | None:
+async def _elicit_link(ctx: ActionContext, link: Any, label: str) -> dict[str, Any] | None:
     """Ask a URL-elicitation client to present the link, when it can.
 
     A client that does not advertise URL elicitation gets the link in the tool
@@ -3111,13 +3120,11 @@ def require_step_up(
         if max_age_seconds is not None
         else int(os.getenv("GHAT_DELEGATED_STEP_UP_MAX_AGE", "300"))
     )
-    acr = (
-        required_acr
-        if required_acr is not None
-        else os.getenv("GHAT_DELEGATED_STEP_UP_ACR", "")
-    )
-    target = step_up_url or os.getenv("GHAT_STEP_UP_URL", "") or (
-        login_url.replace("/auth/continue", "/auth/step-up") if login_url else ""
+    acr = required_acr if required_acr is not None else os.getenv("GHAT_DELEGATED_STEP_UP_ACR", "")
+    target = (
+        step_up_url
+        or os.getenv("GHAT_STEP_UP_URL", "")
+        or (login_url.replace("/auth/continue", "/auth/step-up") if login_url else "")
     )
 
     async def check(ctx: ActionContext) -> None:
@@ -3276,6 +3283,37 @@ def _step_up_redirect(exc: Any, request: Any) -> Any:
     )
 
 
+def _step_up_answer(exc: Any, request: Any, *, json_mode: bool) -> Response | None:
+    """The step-up destination, as a redirect (no JS) or as a URL to assign.
+
+    An in-place submission must not follow a 303: ``fetch`` would land the
+    browser on the very one-time URL the page is trying to stay on. The answer
+    therefore carries the destination, and the page navigates explicitly.
+    """
+    if not json_mode:
+        return _step_up_redirect(exc, request)
+    payload = step_up_payload(exc, next_url=str(request.url))
+    if not payload.get("redirect"):
+        return None
+    return _page_response(json_page(payload, status=status_for(exc)))
+
+
+def _refusal(exc: AgentplaneError, *, json_mode: bool) -> Response:
+    """A semantic error, in the media type the submission asked for."""
+    if json_mode:
+        return _page_response(
+            json_page(
+                refused_payload(
+                    state="failed",
+                    error_code=str(exc.code),
+                    error_message=str(exc),
+                ),
+                status=status_for(exc),
+            )
+        )
+    return _page_response(error_page(exc, status=status_for(exc)))
+
+
 def build_delegated_web_app(
     container: Any,
     *,
@@ -3425,9 +3463,7 @@ def build_delegated_web_app(
             return JSONResponse(status_code=400, content={"error": "invalid payload"})
         directory = getattr(container, "directory", None)
         if directory is None:
-            return JSONResponse(
-                status_code=503, content={"error": "directory is not configured"}
-            )
+            return JSONResponse(status_code=503, content={"error": "directory is not configured"})
         user = await directory.set_disabled(
             issuer,
             subject,
@@ -3488,6 +3524,7 @@ def build_delegated_web_app(
     async def delegated_submit(token: str, request: Request) -> Response:
         cookie = request.cookies.get(pages.csrf.cookie_name)
         form = {key: str(value) for key, value in (await request.form()).items()}
+        json_mode = wants_json(request.headers)
         try:
             page = await pages.decide(
                 token,
@@ -3495,20 +3532,22 @@ def build_delegated_web_app(
                 csrf_cookie=cookie,
                 ctx=_deciding_context(request, form),
                 locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+                json_mode=json_mode,
             )
         except ReauthenticationRequired as exc:
-            redirect = _step_up_redirect(exc, request)
-            if redirect is not None:
-                return redirect
+            answer = _step_up_answer(exc, request, json_mode=json_mode)
+            if answer is not None:
+                return answer
             page = error_page(exc, status=status_for(exc))
         except AgentplaneError as exc:
-            page = error_page(exc, status=status_for(exc))
+            return _refusal(exc, json_mode=json_mode)
         return _page_response(page)
 
     @web.post(f"{DELEGATED_PREFIX}/{{token}}/execute", include_in_schema=False)
     async def delegated_execute(token: str, request: Request) -> Response:
         cookie = request.cookies.get(pages.csrf.cookie_name)
         form = {key: str(value) for key, value in (await request.form()).items()}
+        json_mode = wants_json(request.headers)
         try:
             page = await pages.execute(
                 token,
@@ -3516,14 +3555,15 @@ def build_delegated_web_app(
                 csrf_cookie=cookie,
                 ctx=_deciding_context(request, form),
                 locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+                json_mode=json_mode,
             )
         except ReauthenticationRequired as exc:
-            redirect = _step_up_redirect(exc, request)
-            if redirect is not None:
-                return redirect
+            answer = _step_up_answer(exc, request, json_mode=json_mode)
+            if answer is not None:
+                return answer
             page = error_page(exc, status=status_for(exc))
         except AgentplaneError as exc:
-            page = error_page(exc, status=status_for(exc))
+            return _refusal(exc, json_mode=json_mode)
         return _page_response(page)
 
     @web.get(f"{DELEGATED_PREFIX}/{{token}}/result", include_in_schema=False)
@@ -3532,6 +3572,7 @@ def build_delegated_web_app(
             token,
             ctx=ActionContext(identity=request.state.principal),
             locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+            json_mode=wants_json(request.headers),
         )
         return _page_response(page)
 

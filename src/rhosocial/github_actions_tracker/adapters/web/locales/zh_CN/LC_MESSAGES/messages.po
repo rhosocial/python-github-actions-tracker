@@ -362,3 +362,49 @@ msgstr "发生内部错误。参考编号：%(request_id)s。"
 msgid "Unsupported language."
 msgstr "不支持的语言。"
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html
+msgid "JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works."
+msgstr "JavaScript 已禁用。启用 JavaScript 后，结果会留在此页面；下面的表单仍可使用。"
+
+msgid "Sending…"
+msgstr "正在提交…"
+
+msgid "Approved. The action can still be executed within its grant window."
+msgstr "已同意。该操作仍可在授权窗口内执行。"
+
+msgid "Denied. Nothing was executed."
+msgstr "已拒绝。未执行任何操作。"
+
+msgid "Done. The action was carried out."
+msgstr "完成。操作已执行。"
+
+msgid "The request could not be completed."
+msgstr "请求未能完成。"
+
+msgid "This link has expired. Ask for a fresh one."
+msgstr "此链接已过期。请重新获取一个。"
+
+msgid "This link is invalid or was already used."
+msgstr "此链接无效或已被使用。"
+
+msgid "The request could not reach the server. Check your connection and try again."
+msgstr "请求无法到达服务器。请检查网络连接后重试。"
+
+msgid "Link expired"
+msgstr "链接已过期"
+
+msgid "The action was carried out."
+msgstr "操作已执行。"
+
+msgid "This purpose does not return a result."
+msgstr "此用途不返回结果。"
+
+msgid "This purpose reports its decision only."
+msgstr "此用途只报告决定。"
+
+msgid "This result could be read once; it is not available now."
+msgstr "此结果只能读取一次，现已不可用。"
+
+msgid "CSRF token missing or mismatched."
+msgstr "CSRF 令牌缺失或不匹配。"
+

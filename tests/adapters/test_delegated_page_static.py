@@ -19,17 +19,21 @@ from rhosocial.github_actions_tracker.agentplane_app import (
 
 
 def _render() -> str:
-    return _web_environment("zh_CN").get_template("delegated_view.html").render(
-        purpose="update_pat",
-        expires_at="2026-12-16 12:48 UTC",
-        fields={"credential_name": "alice-pat"},
-        reason_labels=[("pat_compromised", "令牌可能已泄露")],
-        form_path="/auth/delegated/abc",
-        csrf_field="csrf_token",
-        csrf_token="token",
-        locale="zh_CN",
-        next_path="/",
-        static_prefix="",
+    return (
+        _web_environment("zh_CN")
+        .get_template("delegated_view.html")
+        .render(
+            purpose="update_pat",
+            expires_at="2026-12-16 12:48 UTC",
+            fields={"credential_name": "alice-pat"},
+            reason_labels=[("pat_compromised", "令牌可能已泄露")],
+            form_path="/auth/delegated/abc",
+            csrf_field="csrf_token",
+            csrf_token="token",
+            locale="zh_CN",
+            next_path="/",
+            static_prefix="",
+        )
     )
 
 
@@ -68,3 +72,120 @@ def test_the_expiry_is_written_in_utc_not_as_a_raw_iso_string() -> None:
 
     assert _expiry_label(shanghai) == "2026-12-16 04:48 UTC"
     assert _expiry_label(None) == ""
+
+
+# --- in-place confirmation ----------------------------------------------------
+
+
+def _render_manage() -> str:
+    return (
+        _web_environment("en")
+        .get_template("manage_repos.html")
+        .render(
+            purpose="manage_repos",
+            expires_at="2026-12-16 12:48 UTC",
+            reason_labels=[],
+            form_path="/auth/delegated/abc",
+            csrf_field="csrf_token",
+            csrf_token="token",
+            locale="en",
+            next_path="/",
+            static_prefix="",
+            registered=["alice/one"],
+            repository_prefill="",
+        )
+    )
+
+
+def test_the_confirmation_page_answers_without_leaving_the_page() -> None:
+    html = _render()
+
+    # The form keeps its action for the no-JS fallback and is claimed by the
+    # script; the answer appears in the slot under it.
+    assert 'method="post" action="/auth/delegated/abc"' in html
+    assert "data-delegated-form" in html
+    assert "data-delegated-status" in html
+    assert "data-delegated-result" in html
+    assert 'name="csrf_token" value="token"' in html
+    assert 'src="/static/delegated.js"' in html
+    # A reader without JavaScript is told what changes, and can still submit.
+    assert "<noscript>" in html
+    assert "启用 JavaScript" in html  # the zh catalogue served this render
+    # Navigation after a submit lives in the script, not in the markup.
+    assert "location.assign" in html  # only the language switcher in the top bar
+    assert "data.redirect" not in html
+
+
+def test_the_repository_page_answers_each_form_in_place() -> None:
+    html = _render_manage()
+
+    assert html.count("data-delegated-form") == 2
+    assert html.count("data-delegated-status") == 2
+    assert "<noscript>" in html
+    # Every form still carries the CSRF field it posts.
+    assert html.count('name="csrf_token" value="token"') == 2
+
+
+def test_the_script_submits_with_fetch_and_never_reloads() -> None:
+    script = (WEB_STATIC_DIR / "delegated.js").read_text(encoding="utf-8")
+
+    assert 'method: "POST"' in script
+    assert '"Accept": "application/json"' in script
+    assert '"X-Requested-With": "XMLHttpRequest"' in script
+    assert "new FormData(form)" in script
+    assert "event.preventDefault()" in script
+    assert "event.submitter" in script  # the decision button's name/value
+    # The only navigation the page performs is the server's step-up redirect.
+    assert script.count("location.assign") == 1
+    assert "window.location.assign(data.redirect)" in script
+    assert "location.reload" not in script
+    assert "location.href" not in script
+    # A failed execution is terminal too: its form must not be resubmitted.
+    terminal = script.split("var TERMINAL =", 1)[1].split(";", 1)[0]
+    assert '"failed"' in terminal
+
+
+def test_the_stylesheet_styles_the_inline_status() -> None:
+    css = (WEB_STATIC_DIR / "app.css").read_text(encoding="utf-8")
+
+    for selector in (".form-status {", '.form-status[data-kind="ok"]', "button[disabled]"):
+        assert selector in css
+
+
+def _render_in(locale: str) -> str:
+    return (
+        _web_environment(locale)
+        .get_template("delegated_view.html")
+        .render(
+            purpose="update_pat",
+            expires_at="2026-12-16 12:48 UTC",
+            fields={"credential_name": "alice-pat"},
+            reason_labels=[],
+            form_path="/auth/delegated/abc",
+            csrf_field="csrf_token",
+            csrf_token="token",
+            locale=locale,
+            next_path="/",
+            static_prefix="",
+        )
+    )
+
+
+def test_the_new_copy_ships_in_all_six_interface_languages() -> None:
+    expected = {
+        "en": "JavaScript is disabled.",
+        "zh_CN": "JavaScript 已禁用",
+        "ar": "JavaScript معطّل",
+        "fr": "JavaScript est désactivé",
+        "ru": "JavaScript отключён",
+        "es": "JavaScript está desactivado",
+    }
+    for locale, text in expected.items():
+        assert text in _render_in(locale), locale
+
+
+def test_the_arabic_confirmation_page_is_right_to_left() -> None:
+    html = _render_in("ar")
+
+    assert 'dir="rtl"' in html
+    assert 'dir="ltr"' not in html

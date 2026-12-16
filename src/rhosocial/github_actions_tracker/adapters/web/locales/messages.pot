@@ -289,3 +289,49 @@ msgstr ""
 msgid "Register"
 msgstr ""
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html
+msgid "JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works."
+msgstr ""
+
+msgid "Sending…"
+msgstr ""
+
+msgid "Approved. The action can still be executed within its grant window."
+msgstr ""
+
+msgid "Denied. Nothing was executed."
+msgstr ""
+
+msgid "Done. The action was carried out."
+msgstr ""
+
+msgid "The request could not be completed."
+msgstr ""
+
+msgid "This link has expired. Ask for a fresh one."
+msgstr ""
+
+msgid "This link is invalid or was already used."
+msgstr ""
+
+msgid "The request could not reach the server. Check your connection and try again."
+msgstr ""
+
+msgid "Link expired"
+msgstr ""
+
+msgid "The action was carried out."
+msgstr ""
+
+msgid "This purpose does not return a result."
+msgstr ""
+
+msgid "This purpose reports its decision only."
+msgstr ""
+
+msgid "This result could be read once; it is not available now."
+msgstr ""
+
+msgid "CSRF token missing or mismatched."
+msgstr ""
+

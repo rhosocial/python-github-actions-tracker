@@ -10,6 +10,7 @@ back from their own storage rather than from the action's answer.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from types import SimpleNamespace
@@ -231,13 +232,18 @@ async def test_a_redeems_the_link_and_the_credential_changes(bound) -> None:
         assert await _stored_token("alice-pat") == NEW_TOKEN
         assert await slice_.store.state(link["uuid"]) == "completed"
 
-        # One-time: the same link (and the same CSRF) answers 410 afterwards.
+        # One-time: the same link answers with the state it reached, and the
+        # credential is not touched again -- the page is not sent back to a
+        # consumed URL to read "this link has expired".
         second = await client.post(
             f"{DELEGATED_PREFIX}/{link['uuid']}",
             data={"csrf_token": csrf, "token": "ghp_again"},
             headers={"x-test-subject": "alice"},
         )
-        assert second.status_code == 410
+        assert second.status_code == 200, second.text
+        assert "Action completed" in second.text
+        assert await _stored_token("alice-pat") == NEW_TOKEN
+        assert await slice_.store.state(link["uuid"]) == "completed"
 
 
 async def test_the_link_is_bound_to_the_caller_not_to_model_fields(bound) -> None:
@@ -399,9 +405,7 @@ async def test_an_anonymous_browser_is_sent_to_the_login_page(bound) -> None:
         response = await client.get(f"{DELEGATED_PREFIX}/anything")
 
     assert response.status_code == 303
-    assert response.headers["location"].startswith(
-        "http://user-app.test/auth/continue?next="
-    )
+    assert response.headers["location"].startswith("http://user-app.test/auth/continue?next=")
     assert "%2Fauth%2Fdelegated%2Fanything" in response.headers["location"]
 
 
@@ -478,10 +482,7 @@ async def test_the_catalogue_resolves_labels_per_language(bound) -> None:
             ),
         )
         by_purpose = {entry["purpose"]: entry for entry in result["purposes"]}
-        labels = {
-            code["code"]: code["label"]
-            for code in by_purpose["update_pat"]["reasons"]
-        }
+        labels = {code["code"]: code["label"] for code in by_purpose["update_pat"]["reasons"]}
         assert labels["pat_compromised"] == label
 
 
@@ -581,3 +582,181 @@ async def test_a_step_up_requirement_redirects_the_browser(bound) -> None:
     assert location.startswith("https://app.example/auth/step-up?next=")
     assert quote(f"{DELEGATED_PREFIX}/{link['uuid']}", safe="") in location
     assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+# --- the in-place answer (the page script's JSON) -----------------------------
+
+#: What the confirmation page's fetch reads; every key is always present.
+JSON_KEYS = {
+    "state",
+    "decision",
+    "error_code",
+    "error_message",
+    "purpose",
+    "redirect",
+    "csrf_token",
+    "note",
+}
+JSON_HEADERS = {"Accept": "application/json"}
+
+
+async def test_the_page_is_answered_json_and_a_resubmit_reads_the_state(bound) -> None:
+    """Submitting twice is one decision, one execution and two reads."""
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        csrf = _csrf(view.text)
+        submit = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": csrf, "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+        assert submit.status_code == 200, submit.text
+        assert submit.headers["content-type"].startswith("application/json")
+        answer = json.loads(submit.text)
+        assert JSON_KEYS <= set(answer)
+        assert answer["state"] == "completed"
+        assert answer["decision"] == "approve"
+        assert answer["purpose"] == UPDATE_PAT_PURPOSE
+        assert answer["error_code"] is None
+        assert answer["redirect"] is None
+        # The new token went browser -> action -> row, never back out.
+        assert NEW_TOKEN not in submit.text
+
+        again = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": csrf, "token": "ghp_again"},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert again.status_code == 200, again.text
+    assert json.loads(again.text)["state"] == "completed"
+    assert await _stored_token("alice-pat") == NEW_TOKEN
+    assert await slice_.store.state(link["uuid"]) == "completed"
+
+
+async def test_the_json_csrf_refusal_redeems_nothing(bound) -> None:
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 403
+    answer = json.loads(response.text)
+    assert answer["state"] == "failed"
+    assert answer["error_code"] == "forbidden"
+    assert answer["error_message"]
+    assert await slice_.store.state(link["uuid"]) == "pending"
+    assert await _stored_token("alice-pat") == OLD_TOKEN
+
+
+async def test_the_json_answer_to_another_subject_is_a_410(bound) -> None:
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text), "token": "ghp_bob_attempt"},
+            headers={"x-test-subject": "bob", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 410
+    assert json.loads(response.text)["state"] == "invalid"
+    assert await _stored_token("alice-pat") == OLD_TOKEN
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_a_json_step_up_carries_the_redirect_instead_of_a_303(bound) -> None:
+    """``fetch`` must not follow a 303: the page assigns the URL itself."""
+    from urllib.parse import quote
+
+    from rhosocial.agentplane import ReauthenticationRequired
+
+    async def step_up(ctx: ActionContext) -> None:
+        raise ReauthenticationRequired(
+            "fresh sign-in required",
+            redirect_url="https://app.example/auth/step-up",
+        )
+
+    await _seed()
+    slice_ = _slice(step_up=step_up)
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text), "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 403
+    answer = json.loads(response.text)
+    assert answer["state"] == "failed"
+    assert answer["error_code"] == "reauthentication_required"
+    assert answer["redirect"].startswith("https://app.example/auth/step-up?next=")
+    assert quote(f"{DELEGATED_PREFIX}/{link['uuid']}", safe="") in answer["redirect"]
+    assert await slice_.store.state(link["uuid"]) == "pending"
+    assert await _stored_token("alice-pat") == OLD_TOKEN
+
+
+async def test_the_result_read_is_json_and_repeatable(bound) -> None:
+    """No payload in this purpose: the read reports state, never a 410."""
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        submit = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text), "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+        assert submit.status_code == 200, submit.text
+
+        first = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}/result",
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+        second = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}/result",
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert first.status_code == 200
+    first_answer = json.loads(first.text)
+    assert first_answer["state"] == "completed"
+    assert first_answer["note"] == "This purpose does not return a result."
+    assert "result" not in first_answer
+    assert second.status_code == 200
+    assert json.loads(second.text)["state"] == "completed"

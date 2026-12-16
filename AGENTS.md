@@ -416,6 +416,28 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 `USER_STEP_UP_ACR`），完成后回到受信 `next`。决定与审计仍在资源服务器这一侧，客户端与
 MCP 通道都不参与。
 
+### 委托确认页：页面内 AJAX，终态幂等
+
+确认页（`delegated_view.html` / `manage_repos.html`）的提交走 `fetch`，答案显示在表单
+内的状态区域，**不跳转、不刷新**。原因不是风格：链接在 POST 时已经被兑换，跳到 POST
+的结果页会让刷新、后退或重新打开落到一个已消费的 URL 上，把已经成功的操作显示成
+"链接已过期"。
+
+- 页面脚本（`static/delegated.js`）发送 `Accept: application/json` 与
+  `X-Requested-With: XMLHttpRequest`；`build_delegated_web_app` 的路由按内容协商回答
+  JSON（框架的 `shell/web/delegated_json.py` 契约）：`state` / `decision` /
+  `error_code` / `error_message` / `purpose` / `redirect` / `csrf_token` / `note`，
+  执行有返回值时再加 `result`。
+- 请求期间按钮与输入禁用；终态（completed / approved / denied / expired / invalid）
+  之后整页的表单都不再提交。失败直接显示服务端的 `error_message`，页面不自行编造原因；
+  成功与拒绝的文案来自 `_delegated_messages.html`，六种语言齐全。
+- 已消费的链接再次 POST 返回当前终态（幂等读取），不重新决定、不重复执行；`/result`
+  的 payload 仍由 store 只发放一次，第二次读取回答状态与解释而不是 410。
+- **step-up 是唯一允许的跳转**：JSON 回答带 `redirect` 时脚本才
+  `window.location.assign`；HTML 回退仍是 303。
+- 语言切换器与 CSRF 隐藏字段不变；`<noscript>` 说明无 JS 时答案会留在页面上、下方
+  表单仍按原方式提交（HTML 回退）。阿拉伯语页面仍输出 `dir="rtl"`。
+
 ## 国际化（Web 界面）
 
 界面语言固定为联合国六种工作语言：`en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，源语言 `en`。

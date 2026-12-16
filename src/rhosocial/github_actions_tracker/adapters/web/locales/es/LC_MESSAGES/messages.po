@@ -298,3 +298,49 @@ msgstr "Se produjo un error interno. Referencia: %(request_id)s."
 
 msgid "Unsupported language."
 msgstr "Idioma no admitido."
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html
+msgid "JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works."
+msgstr "JavaScript está desactivado. La respuesta permanece en esta página cuando JavaScript está activado; el formulario de abajo sigue funcionando."
+
+msgid "Sending…"
+msgstr "Enviando…"
+
+msgid "Approved. The action can still be executed within its grant window."
+msgstr "Aprobado. La acción aún puede ejecutarse dentro de su ventana de autorización."
+
+msgid "Denied. Nothing was executed."
+msgstr "Rechazado. No se ejecutó nada."
+
+msgid "Done. The action was carried out."
+msgstr "Hecho. La acción se llevó a cabo."
+
+msgid "The request could not be completed."
+msgstr "No se pudo completar la solicitud."
+
+msgid "This link has expired. Ask for a fresh one."
+msgstr "Este enlace ha caducado. Solicita uno nuevo."
+
+msgid "This link is invalid or was already used."
+msgstr "Este enlace no es válido o ya se utilizó."
+
+msgid "The request could not reach the server. Check your connection and try again."
+msgstr "La solicitud no pudo llegar al servidor. Comprueba tu conexión e inténtalo de nuevo."
+
+msgid "Link expired"
+msgstr "Enlace caducado"
+
+msgid "The action was carried out."
+msgstr "La acción se llevó a cabo."
+
+msgid "This purpose does not return a result."
+msgstr "Este propósito no devuelve un resultado."
+
+msgid "This purpose reports its decision only."
+msgstr "Este propósito solo informa la decisión."
+
+msgid "This result could be read once; it is not available now."
+msgstr "Este resultado solo podía leerse una vez; ahora ya no está disponible."
+
+msgid "CSRF token missing or mismatched."
+msgstr "Falta el token CSRF o no coincide."

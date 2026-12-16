@@ -125,6 +125,16 @@ automatically, and never replace the decision with an elicitation form: the
 approval window, execution count, parameter digest and audit trail live on the
 server side and do not travel back through the client.
 
+The confirmation page itself confirms in place. Opening the link and
+submitting the form happen on one page: the form is posted with `fetch`, the
+controls are disabled while it is in flight, and the outcome appears under the
+form. Nothing navigates afterwards — the link was redeemed by that POST, so a
+redirect or reload would reopen a consumed URL and report "this link has
+expired" for an operation that already succeeded. The only navigation the page
+performs is a step-up redirect the server asks for. A second submission reads
+the state the link reached (it does not decide or execute again), and a result
+payload is still handed out exactly once.
+
 ## Where the details live
 
 Read it online (no checkout needed): <https://rhosocial.github.io/python-github-actions-tracker/> · [简体中文](https://rhosocial.github.io/python-github-actions-tracker/zh_CN/)

@@ -298,3 +298,49 @@ msgstr "حدث خطأ داخلي. المرجع: %(request_id)s."
 
 msgid "Unsupported language."
 msgstr "لغة غير مدعومة."
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html
+msgid "JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works."
+msgstr "JavaScript معطّل. يبقى الرد في هذه الصفحة عند تمكين JavaScript؛ ولا يزال النموذج أدناه صالحًا للاستخدام."
+
+msgid "Sending…"
+msgstr "جارٍ الإرسال…"
+
+msgid "Approved. The action can still be executed within its grant window."
+msgstr "تمت الموافقة. لا يزال من الممكن تنفيذ الإجراء خلال نافذة التفويض."
+
+msgid "Denied. Nothing was executed."
+msgstr "تم الرفض. لم يُنفَّذ أي إجراء."
+
+msgid "Done. The action was carried out."
+msgstr "تم. نُفِّذ الإجراء."
+
+msgid "The request could not be completed."
+msgstr "تعذّر إكمال الطلب."
+
+msgid "This link has expired. Ask for a fresh one."
+msgstr "انتهت صلاحية هذا الرابط. اطلب رابطًا جديدًا."
+
+msgid "This link is invalid or was already used."
+msgstr "هذا الرابط غير صالح أو استُخدم من قبل."
+
+msgid "The request could not reach the server. Check your connection and try again."
+msgstr "تعذّر وصول الطلب إلى الخادم. تحقّق من اتصالك وحاول مرة أخرى."
+
+msgid "Link expired"
+msgstr "انتهت صلاحية الرابط"
+
+msgid "The action was carried out."
+msgstr "نُفِّذ الإجراء."
+
+msgid "This purpose does not return a result."
+msgstr "هذا الغرض لا يُرجع نتيجة."
+
+msgid "This purpose reports its decision only."
+msgstr "هذا الغرض يبلّغ عن القرار فقط."
+
+msgid "This result could be read once; it is not available now."
+msgstr "كانت هذه النتيجة قابلة للقراءة مرة واحدة؛ وهي غير متاحة الآن."
+
+msgid "CSRF token missing or mismatched."
+msgstr "رمز CSRF مفقود أو غير مطابق."

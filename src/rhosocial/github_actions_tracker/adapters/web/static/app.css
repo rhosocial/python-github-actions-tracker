@@ -546,6 +546,38 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .repo-item:last-child { border-bottom: 0; }
 .repo-item__actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0; }
 
+/* In-place submission: the delegated page shows the answer under the form it
+ * answered, in the server's own wording. Nothing here changes layout direction,
+ * so a right-to-left page only needs the logical properties above. */
+.form-status {
+  margin: 0.35rem 0 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.form-status[data-kind="ok"] {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  border-color: transparent;
+}
+.form-status[data-kind="danger"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border-color: transparent;
+}
+.form-status[data-kind="muted"] { color: var(--muted); }
+.repo-item__actions .form-status,
+.toolbar .form-status { flex-basis: 100%; }
+
+button[disabled], .button[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 
 @media (max-width: 640px) {
   .table--responsive { min-width: 0; }

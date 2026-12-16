@@ -22,7 +22,8 @@
       {% for name in registered %}
       <li class="repo-item">
         <span class="mono">{{ name }}</span>
-        <form method="post" action="{{ form_path }}" class="repo-item__actions">
+        <form method="post" action="{{ form_path }}" class="repo-item__actions"
+              data-delegated-form>
           {{ csrf_input(csrf_field, csrf_token) }}
           <input type="hidden" name="operation" value="unregister">
           <input type="hidden" name="repository" value="{{ name }}">
@@ -31,6 +32,7 @@
             {{ gettext("unregister") }}
           </label>
           <button class="button button--danger button--small" type="submit">{{ gettext("Remove access") }}</button>
+          <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
         </form>
       </li>
       {% endfor %}
@@ -42,7 +44,10 @@
 
   <section class="card">
     <h2>{{ gettext("Register a repository") }}</h2>
-    <form method="post" action="{{ form_path }}" class="toolbar">
+    <noscript>
+      <p class="notice">{{ gettext("JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works.") }}</p>
+    </noscript>
+    <form method="post" action="{{ form_path }}" class="toolbar" data-delegated-form>
       {{ csrf_input(csrf_field, csrf_token) }}
       <input type="hidden" name="operation" value="register">
       <label class="field grow">
@@ -50,7 +55,13 @@
         <input name="repository" value="{{ repository_prefill }}" placeholder="owner/repo" required>
       </label>
       <button class="button" type="submit">{{ gettext("Register") }}</button>
+      <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
     </form>
   </section>
 </div>
+{% include "_delegated_messages.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ static_prefix|default('') }}/static/delegated.js"></script>
 {% endblock %}
