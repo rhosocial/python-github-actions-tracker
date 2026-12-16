@@ -442,6 +442,8 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
   授权窗口、执行次数与 `delegation_events` 都不经过客户端。
 - `delegated_wait` 的终态词汇与 elicitation 对齐：`completed` / `declined` /
   `cancelled` / `expired`（内部状态仍是 `denied`，对外报 `declined`）。
+- 失败是终态，但原因不能丢：`delegated_status` 的返回与 `delegated_wait` 的失败结果都带
+  `error_code`（例如 `forbidden`、`validation_error`），调用方不必回到页面才知道该修什么。
 - 不支持 URL elicitation 的客户端行为不变：返回 URL 由调用方展示。
 - **有回程通道才谈得上 elicitation**：MCP 的「能力」只是客户端声明，能不能把请求送回去
   取决于传输。stateless Streamable HTTP 与 2026-07-28 单次交换都是单向的，

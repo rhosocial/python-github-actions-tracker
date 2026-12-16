@@ -405,6 +405,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             subject=record.subject,
             requester=record.requester,
             decision=record.decision,
+            error_code=record.error_code,
             link_expires_at=record.expires_at,
             grant_expires_at=record.grant_expires_at,
             executions=record.executions,

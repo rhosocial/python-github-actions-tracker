@@ -307,6 +307,7 @@ async def test_a_failed_execution_is_terminal(bound) -> None:
 
     assert finished is not None
     assert finished.state == "failed"
+    assert finished.error_code == "github_timeout"
     record = await _record(link.uuid)
     assert record is not None and record.error_code == "github_timeout"
 
