@@ -154,7 +154,6 @@ class DelegatedLinkRecord(ActiveRecord):
     result_viewed_at: datetime | None = None
     cancelled_at: datetime | None = None
 
-
     # ---- behavior -----------------------------------------------------------
 
     @property
@@ -241,7 +240,6 @@ class AsyncDelegatedLinkRecord(AsyncActiveRecord):
     result_expires_at: datetime | None = None
     result_viewed_at: datetime | None = None
     cancelled_at: datetime | None = None
-
 
     # ---- behavior -----------------------------------------------------------
 

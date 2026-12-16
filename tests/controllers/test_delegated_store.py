@@ -184,18 +184,14 @@ async def test_the_reason_snapshot_crosses_processes(bound) -> None:
     issuer = _store(usage)
     redeemer = _store(usage)
 
-    link = await issuer.issue(
-        purpose=REASONED_PURPOSE, reason_codes=["repository_not_registered"]
-    )
+    link = await issuer.issue(purpose=REASONED_PURPOSE, reason_codes=["repository_not_registered"])
     delegation = await redeemer.check(link.uuid)
 
     assert delegation is not None
     assert delegation.reasons is not None
     assert delegation.reasons.codes == ("repository_not_registered",)
     assert delegation.reasons.version == 7
-    assert delegation.reasons.label("en") == (
-        ("repository_not_registered", "Not registered yet"),
-    )
+    assert delegation.reasons.label("en") == (("repository_not_registered", "Not registered yet"),)
     assert delegation.reasons.label("zh_CN") == (("repository_not_registered", "????"),)
 
 

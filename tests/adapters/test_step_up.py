@@ -13,9 +13,7 @@ from rhosocial.github_actions_tracker.agentplane_app import require_step_up
 
 def _ctx(claims: dict) -> ActionContext:
     return ActionContext(
-        identity=Principal(
-            subject="alice", scopes=frozenset(), claims=dict(claims)
-        )
+        identity=Principal(subject="alice", scopes=frozenset(), claims=dict(claims))
     )
 
 

@@ -186,9 +186,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         than answering like an expired one.
         """
         if decision not in DECISIONS:
-            raise ValidationError(
-                "decision must be approve or deny", details={"field": "decision"}
-            )
+            raise ValidationError("decision must be approve or deny", details={"field": "decision"})
         now = _now()
         async with self.connection():
             record = await AsyncDelegatedLinkRecord.find_one(
@@ -240,9 +238,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                     "this link changed while the decision was being recorded",
                     details={"reason": "raced"},
                 )
-        await self._event(
-            token, EVENT_DECIDED, subject=subject, detail={"decision": decision}
-        )
+        await self._event(token, EVENT_DECIDED, subject=subject, detail={"decision": decision})
         return DecisionOutcome(
             token=token,
             state=STATE_APPROVED if decision == DECISION_APPROVE else STATE_DENIED,
@@ -357,9 +353,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             }
             if ok and record.result_mode == RESULT_PAYLOAD and entry is not None:
                 values["result_payload"] = result
-                values["result_expires_at"] = now + timedelta(
-                    seconds=entry.result_ttl_seconds
-                )
+                values["result_expires_at"] = now + timedelta(seconds=entry.result_ttl_seconds)
             affected = await (
                 AsyncDelegatedLinkRecord.query()
                 .where(
@@ -376,17 +370,11 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         await self._event(
             token,
             EVENT_COMPLETED if ok else EVENT_FAILED,
-            detail=(
-                {"error_code": error_code, "error_message": message}
-                if error_code
-                else None
-            ),
+            detail=({"error_code": error_code, "error_message": message} if error_code else None),
         )
         return await self.status(token, requester=record.requester)
 
-    async def status(
-        self, token: str, *, requester: str | None = None
-    ) -> LinkStatus | None:
+    async def status(self, token: str, *, requester: str | None = None) -> LinkStatus | None:
         """The requester's view, bounded by the declared result mode."""
         async with self.connection():
             record = await AsyncDelegatedLinkRecord.find_one(
@@ -673,9 +661,7 @@ class LateBoundDelegatedLinkStore:
         subject: str | None = None,
         params: Mapping[str, Any] | None = None,
     ) -> DecisionOutcome | None:
-        return await self._store().decide(
-            token, decision=decision, subject=subject, params=params
-        )
+        return await self._store().decide(token, decision=decision, subject=subject, params=params)
 
     async def execute(
         self,

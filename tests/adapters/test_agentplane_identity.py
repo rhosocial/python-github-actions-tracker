@@ -260,6 +260,7 @@ async def test_ci_status_leaves_the_payload_alone_without_an_identity(bound) -> 
     assert container.token.calls == [None, None]
     assert container.repository.scoped == []
 
+
 async def test_an_operator_can_disable_and_enable_a_local_user(bound) -> None:
     directory = UserDirectoryController()
 

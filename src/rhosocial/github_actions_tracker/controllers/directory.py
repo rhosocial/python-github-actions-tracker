@@ -136,9 +136,7 @@ class UserDirectoryController(DatabaseConnectionMixin):
                 raise IdentityTombstonedError(
                     f"identity '{issuer}/{subject}' was deleted; refusing to change it"
                 )
-            user, _created = await AsyncGhatUser.find_one_or_create(
-                issuer=issuer, subject=subject
-            )
+            user, _created = await AsyncGhatUser.find_one_or_create(issuer=issuer, subject=subject)
             user.disabled_at = datetime.now(timezone.utc) if disabled else None
             await user.save()
         logger.info(

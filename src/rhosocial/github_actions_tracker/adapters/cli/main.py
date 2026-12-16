@@ -449,9 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # user: local identity lifecycle (browser/OAuth deployments)
-    user_parser = subparsers.add_parser(
-        "user", help="Local identity directory"
-    )
+    user_parser = subparsers.add_parser("user", help="Local identity directory")
     user_sub = user_parser.add_subparsers(dest="user_command")
     for verb, help_text in (
         ("disable", "Refuse this identity until enabled again"),

@@ -352,6 +352,7 @@ def test_web_page_accepts_language_and_switches_it() -> None:
     assert switched.headers["location"] == "/capture"
     assert unsafe.headers["location"] == "/"
 
+
 class _DisabledDirectory:
     async def resolve(self, issuer: str, subject: str):
         from types import SimpleNamespace
