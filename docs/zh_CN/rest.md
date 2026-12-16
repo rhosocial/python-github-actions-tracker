@@ -9,6 +9,20 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 - 自动文档：`GET /docs` 提供交互式 OpenAPI 页面，`GET /openapi.json` 提供机器可读的完整 schema。
   参数与响应字段以这份 schema 为准。
 
+## 身份模式
+
+服务有两种身份模式，选哪一种属于部署装配的选择，业务核心不变。
+
+| 模式 | 适用 | 身份来源 |
+|---|---|---|
+| 静态 bearer（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY`：REST、MCP 与 CLI 都以运营者身份行事 |
+| OAuth | 小型组织 | Keycloak 签发的 JWT：MCP 用 issuer 的 JWKS 本地验签，浏览器读 user-app 的会话 cookie |
+
+- **REST 只接受静态 bearer。** 浏览器会话不是 REST 凭据，REST 也没有按路由的 scope：那一个 key 就是运营者，它携带全部 scope。
+- **MCP 两者皆可。** 设置 `GHAT_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
+- **浏览器页面用会话 cookie。** web 监听器（`GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
+- 静态 bearer 部署不需要用户目录。登记关系、委托确认页与身份墓碑都属于 OAuth 模式，因为它们都以“已登录的人”为前提。
+
 ## 响应约定
 
 - 时间戳：全部为 UTC，ISO-8601 带显式 `+00:00` 偏移。
@@ -74,6 +88,24 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 | `PATCH /tokens/{name}` | JSON：`token`、`expires_at` | 轮换后的元数据；id 与绑定保留 |
 | `DELETE /tokens/{name}` | 路径 `name` | `204` |
 
+### 采集队列
+
+| 方法与路径 | 输入 | 输出 |
+|---|---|---|
+| `GET /capture/queue` | 查询 `state`（可选）、`limit`（1–200，默认 50）、`offset` | `items[]`、`total`、`limit`、`offset`、`state` |
+| `POST /capture/queue/{job_id}/requeue` | 路径 `job_id` | `204`；尝试次数与租约清零 |
+| `POST /capture/queue/{job_id}/drop` | 路径 `job_id` | `204`；持有租约的 worker 会在下次心跳时停止 |
+
+一行包含目标（`kind`、`run_id`、`job_id`）、本地 `repository_id`、生命周期（`state`、`attempts`、`last_reason`）、租约（`lease_owner`、`lease_expires`、`heartbeat_at`）、`cancel_requested`、`deadline` 与各时间戳——不含日志正文，也不含凭据。该操作不适用的行回答 `404`，不会假装改动过。这三条路由属于运营者；MCP 的 `capture_status` 是同一批对象的只读视图，而 `dropped` 之后的刻意重试在这里发起。
+
+### 用户
+
+| 方法与路径 | 输入 | 输出 |
+|---|---|---|
+| `POST /users/delete` | JSON：`issuer`、`subject`，可选 `reason` | `tombstoned`、`user_removed`、`registrations_removed`、`credentials_removed` |
+
+删除某个人的登记关系与已存凭据，并写入墓碑，使同一身份再次登录时被拒绝。墓碑先于任何删除写入，因此该调用是幂等的：部分失败后重试会完成清除并报告找到了什么。仓库行保留——它们是全局的。该路由只在配置了用户目录时存在，且仅限运营者。
+
 ### 探针与指标
 
 | 方法与路径 | 说明 |
@@ -84,6 +116,36 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 
 探针不需要 API key，也不借用控制器的数据库连接（`/livez` 零 I/O，`/readyz` 自带一次短查询）。
 
+## 浏览器页面
+
+有两组页面不属于 JSON 接口，也不接受 REST bearer：它们跑在 web 监听器上（`GHAT_WEB_PORT`，默认 8002），读会话 cookie，写入由 CSRF 保护。
+
+| 页面 | 路径 | 谁可以打开 |
+|---|---|---|
+| 委托确认页 | `/auth/delegated/{token}` | 链接签发时的 subject |
+| 采集队列控制台 | `/admin/capture` | 带 `ghat.admin:admin` 的主体，或 Keycloak realm 角色 `service-admin` |
+
+**委托确认页。** 页面显示用途、按查看者语言呈现的事由标签与过期时间，然后就地提交：表单用 `fetch` 提交，请求期间按钮与输入禁用，结果出现在表单下方。之后不跳转——链接已在那个 POST 里被兑换，跳转或刷新会让一个已消费的 URL 重新打开，把已成功的操作显示成“链接已过期”。页面唯一会做的跳转是服务端要求的 step-up 重定向。请求偏好 JSON（`Accept: application/json`）时，回答是 `state`、`decision`、`error_code`、`error_message`、`purpose`、`redirect`、`csrf_token`、`note`，目标有返回值时再加 `result`。再次提交只读取链接已达成的状态，不会重新决定或重复执行。
+
+**采集队列控制台。** 队列的浏览器视图：与 `GET /capture/queue` 相同的行，每行一个表单用于重新入队或放弃。它挂在 `/admin` 下，反向代理可以把它留在内网，而确认页仍对外可达。
+
+页面语言为 `en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，语言切换器在顶栏，当前语言即选中项。`zh-TW` 等中文标签归一化为 `zh_CN`，无关语言回落 `en`。阿拉伯语页面输出 `dir="rtl"`。
+
+## 影响这些接口的设置
+
+| 变量 | 默认 | 含义 |
+|---|---|---|
+| `GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：委托页与 `/admin/capture` |
+| `GHAT_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持静态 bearer 模式 |
+| `GHAT_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `GHAT_RESOURCE_URL` |
+| `GHAT_LOGIN_URL` | 空 | 匿名浏览器被送往的地址，如 `https://<host>:8081/auth/continue`；本服务会追加 `next=<url>`。为空则匿名页面保持匿名 |
+| `GHAT_DELEGATED_WEB_URL` | 空 | 委托链接指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供委托工具——没人能打开的链接比没有链接更糟 |
+| `GHAT_STEP_UP_URL` | 空 | step-up 检查把浏览器送往的地址；默认由 `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到 |
+| `GHAT_DELEGATED_STEP_UP_MAX_AGE` | `300` | 敏感决定允许的令牌 `auth_time` 上限（秒） |
+| `GHAT_DELEGATED_STEP_UP_ACR` | 空 | 设置后要求令牌的 `acr` 与该值相符，例如 MFA 上下文 |
+| `GHAT_DIRECTORY_SYNC_TOKEN` | 空 | user-app 调 `POST /internal/users/status` 的共享密钥；为空即关闭该端点 |
+| `GHAT_CAPTURE_WORKER_ENABLED` | `0` | 本进程是否消费采集队列。一个部署只应有一个进程打开 |
+
 ## 示例
 
 ```bash
@@ -93,20 +155,27 @@ curl -H "Authorization: Bearer $GHAT_API_KEY" \
 curl -X POST -H "Authorization: Bearer $GHAT_API_KEY" -H "Content-Type: application/json" \
   -d '{"repository":"owner/repo","ref":"main"}' \
   "https://tracker.example.com:8000/api/v1/workflows/12345/trigger"
+
+curl -H "Authorization: Bearer $GHAT_API_KEY" \
+  "https://tracker.example.com:8000/api/v1/capture/queue?state=dropped&limit=20"
 ```
 
 错误示例：
 
 ```json
 {
-  "error": "repository_not_subscribed",
+  "error": "not_found",
   "message": "Repository 'owner/repo' is not tracked",
   "details": {}
 }
 ```
+
+REST 使用面向 HTTP 的错误码集合（`not_found`、`forbidden`、`conflict`、`validation_error`、`upstream_unavailable` 等）。MCP 把同一批失败细化为可操作的业务码，见 [MCP 接口](mcp.md) 的错误信封一节，因为模型依据的是下一步而不是状态码。
 
 ## 与 MCP 的差异
 
 - REST 返回完整日志，不裁剪；MCP 为模型上下文提供窗口与 `hint`。
 - REST 没有 `hint` 字段，调用方按 `error` / `reason` / `next_offset` 分支。
 - REST 的 workflow 引用是数字 id；MCP 还接受显示名、文件名与完整路径。
+- MCP 把队列做成只读的 `capture_status`；重新入队与放弃在 REST 里发起。
+- 委托工具与两个 resource 只在 MCP 提供；REST 两者都没有——链接在浏览器里打开，而不是用 bearer 调用。
