@@ -8,6 +8,14 @@
 <div class="stack">
   <section class="card">
     <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
+    {% if reason_labels %}
+    <h2>{{ gettext("Why this was requested") }}</h2>
+    <ul class="plain-list">
+      {% for code, label in reason_labels %}
+      <li><span class="mono">{{ code }}</span> — {{ label }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     <h2>{{ gettext("Your repositories") }}</h2>
     {% if registered %}
     <ul class="plain-list repo-list">

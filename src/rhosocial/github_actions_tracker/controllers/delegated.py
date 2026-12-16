@@ -23,14 +23,16 @@ link is issued and read by the Web page that redeems it.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from rhosocial.agentplane.security.delegated.base import (
     DelegatedLink,
     Delegation,
+    DelegationReasons,
     UsageEntry,
+    resolve_reasons,
 )
 
 from ..models.delegated_link import (
@@ -85,16 +87,21 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         purpose: str,
         ttl_seconds: int | None = None,
         subject: str | None = None,
+        reason_codes: Sequence[str] | None = None,
         **fields: Any,
     ) -> DelegatedLink:
         """Persist a new link and return its public projection.
 
+        ``reason_codes`` are validated against the purpose's closed vocabulary
+        before anything is written; the labels are snapshotted next to them so
+        the page shows what the service decided, not what the model typed.
         ``fields`` must be JSON-serializable: they are stored as the link's
         opaque payload and handed back on redemption.
         """
         entry = self._usages.get(purpose)
         if entry is None:
             raise ValueError(f"unregistered purpose: {purpose}")
+        reasons = resolve_reasons(entry, reason_codes)
         ttl = ttl_seconds if ttl_seconds is not None else entry.ttl_seconds
         token = uuid.uuid4().hex
         expires = _now() + timedelta(seconds=ttl)
@@ -104,6 +111,15 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 purpose=purpose,
                 subject=subject,
                 payload=dict(fields),
+                reasons=(
+                    {
+                        "codes": list(reasons.codes),
+                        "labels": {code: dict(names) for code, names in reasons.labels.items()},
+                        "version": reasons.version,
+                    }
+                    if reasons is not None
+                    else None
+                ),
                 state=STATE_PENDING,
                 expires_at=expires,
             )
@@ -192,6 +208,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             subject=record.subject,
             usage=entry,
             expires_at=record.expires_at,
+            reasons=_reasons(record),
         )
 
 
@@ -257,12 +274,14 @@ class LateBoundDelegatedLinkStore:
         purpose: str,
         ttl_seconds: int | None = None,
         subject: str | None = None,
+        reason_codes: Sequence[str] | None = None,
         **fields: Any,
     ) -> DelegatedLink:
         return await self._store().issue(
             purpose=purpose,
             ttl_seconds=ttl_seconds,
             subject=subject,
+            reason_codes=reason_codes,
             **fields,
         )
 
@@ -274,6 +293,23 @@ class LateBoundDelegatedLinkStore:
 
     async def state(self, token: str) -> str | None:
         return await self._store().state(token)
+
+
+def _reasons(record: AsyncDelegatedLinkRecord) -> DelegationReasons | None:
+    """The reason snapshot stored with a row, if it has one."""
+    snapshot = record.reasons
+    if not isinstance(snapshot, dict) or not snapshot.get("codes"):
+        return None
+    labels = snapshot.get("labels")
+    return DelegationReasons(
+        codes=tuple(str(code) for code in snapshot["codes"]),
+        labels=(
+            {str(code): dict(names) for code, names in labels.items()}
+            if isinstance(labels, dict)
+            else {}
+        ),
+        version=int(snapshot.get("version") or 0),
+    )
 
 
 __all__ = ["DatabaseDelegatedLinkStore", "LateBoundDelegatedLinkStore"]

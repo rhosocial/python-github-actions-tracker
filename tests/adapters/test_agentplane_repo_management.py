@@ -123,11 +123,15 @@ async def _request_link(
     *,
     subject: str = "alice",
     repository: str | None = None,
+    reason_codes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Request a repository-management link through the MCP tool."""
     ctx = ActionContext(
         identity=_principal(subject),
-        input=RequestRepoManagementInput(repository=repository),
+        input=RequestRepoManagementInput(
+            repository=repository,
+            reason_codes=reason_codes or ["repository_not_registered"],
+        ),
     )
     return await mcp.dispatch("repo.manage.request", ctx)
 

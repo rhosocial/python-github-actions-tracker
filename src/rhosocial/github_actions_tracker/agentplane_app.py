@@ -67,6 +67,12 @@ from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.extras.pydantic import PydanticInput
 from rhosocial.agentplane.security.csrf.base import cookie_header
 from rhosocial.agentplane.security.delegated.actions.async_ import async_delegated_mcp_specs
+from rhosocial.agentplane.security.delegated.base import (
+    EXACTLY_ONE,
+    ONE_OR_MORE,
+    ReasonCode,
+    ReasonPolicy,
+)
 from rhosocial.agentplane.security.delegated.store.async_ import (
     AsyncDelegatedLinkStore,
     AsyncInMemoryDelegatedLinkStore,
@@ -2537,6 +2543,65 @@ MANAGE_REPOS_TARGET = "repo.manage"
 #: Where the confirmation page lives (and the store's URL endpoint).
 DELEGATED_PREFIX = "/auth/delegated"
 
+def _reason(code: str, english: str, chinese: str, risk: str = "info") -> ReasonCode:
+    """One reason the deployment owns; the model can only name its code."""
+    return ReasonCode(code=code, labels={"en": english, "zh_CN": chinese}, risk=risk)
+
+
+#: Why a stored PAT needs replacing. Version 1; rotating the catalogue means a
+#: new version, and old links keep the labels they were issued with.
+UPDATE_PAT_REASONS = ReasonPolicy(
+    codes={
+        "pat_expired": _reason(
+            "pat_expired",
+            "The stored token expired",
+            "????????",
+        ),
+        "pat_compromised": _reason(
+            "pat_compromised",
+            "The token may have leaked",
+            "???????",
+            risk="sensitive",
+        ),
+        "scope_changed": _reason(
+            "scope_changed",
+            "The token needs different permissions",
+            "????????",
+            risk="consent",
+        ),
+    },
+    cardinality=EXACTLY_ONE,
+    version=1,
+)
+
+
+#: Why repository access needs to be changed. A link may carry more than one
+#: reason (registering a missing repository and changing access, for example).
+MANAGE_REPOS_REASONS = ReasonPolicy(
+    codes={
+        "repository_not_registered": _reason(
+            "repository_not_registered",
+            "This repository is not registered yet",
+            "???????",
+        ),
+        "access_change": _reason(
+            "access_change",
+            "Repository access needs to change",
+            "??????????",
+            risk="consent",
+        ),
+        "repository_retired": _reason(
+            "repository_retired",
+            "The repository is no longer used",
+            "??????",
+        ),
+    },
+    cardinality=ONE_OR_MORE,
+    max_selected=3,
+    version=1,
+)
+
+
 #: The registered use of a PAT-rotation link. ``subject_binding`` makes
 #: redemption require the same subject the link was issued to; the mapping hands
 #: the target the caller's subject and the credential alias carried by the link.
@@ -2546,6 +2611,7 @@ UPDATE_PAT_USAGE = UsageEntry(
     target=UPDATE_PAT_TARGET,
     param_mapping={"user": "user", "name": "credential_name"},
     subject_binding=True,
+    reasons=UPDATE_PAT_REASONS,
 )
 
 #: The registered use of a repository-management link. Same binding and same
@@ -2556,6 +2622,7 @@ MANAGE_REPOS_USAGE = UsageEntry(
     target=MANAGE_REPOS_TARGET,
     param_mapping={"user": "user"},
     subject_binding=True,
+    reasons=MANAGE_REPOS_REASONS,
 )
 
 #: Every delegated purpose this service registers, by purpose name.
@@ -2618,6 +2685,7 @@ class RequestDelegatedLink(AsyncAction):
         link = await self._store.issue(
             purpose=data.purpose,
             subject=ctx.identity.subject,
+            reason_codes=data.reason_codes,
             **fields,
         )
         return {
@@ -2639,6 +2707,13 @@ class RequestRepoManagementInput(PydanticInput):
         default=None,
         pattern=r"^[^/\s]+/[^/\s]+$",
         description="owner/repo to prefill on the management page",
+    )
+    reason_codes: list[str] = Field(
+        min_length=1,
+        description=(
+            "why repository access needs to change, from this service's closed "
+            "vocabulary; free text is rejected"
+        ),
     )
 
 
@@ -2663,6 +2738,7 @@ class RequestRepoManagement(AsyncAction):
         link = await self._store.issue(
             purpose=MANAGE_REPOS_PURPOSE,
             subject=ctx.identity.subject,
+            reason_codes=data.reason_codes,
             **fields,
         )
         return {
@@ -2968,10 +3044,14 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         csrf_token = csrf_cookie or self.csrf.issue()
         headers = {} if csrf_cookie else {"Set-Cookie": cookie_header(self.csrf, csrf_token)}
         expires = delegation.expires_at
+        reasons = delegation.reasons
         common = {
             "headers": headers,
             "purpose": delegation.purpose,
             "expires_at": expires.isoformat() if expires is not None else "",
+            # The service-owned labels, in the viewer's language. A model's own
+            # wording never reaches this page.
+            "reason_labels": reasons.label(locale) if reasons is not None else (),
             "form_path": f"{self.url_prefix}/{token}",
             "csrf_field": self.csrf.form_field,
             "csrf_token": csrf_token,

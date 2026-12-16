@@ -8,6 +8,15 @@
 <section class="card card--narrow">
   <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
 
+  {% if reason_labels %}
+  <h2>{{ gettext("Why this was requested") }}</h2>
+  <ul class="plain-list">
+    {% for code, label in reason_labels %}
+    <li><span class="mono">{{ code }}</span> — {{ label }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
   {% if fields %}
   <dl class="detail-list">
     {% for name, value in fields.items() %}

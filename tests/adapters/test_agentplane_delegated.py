@@ -27,6 +27,7 @@ from rhosocial.agentplane import (
 )
 from rhosocial.agentplane.application.async_ import AsyncApplication, AsyncMountedAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
+from rhosocial.agentplane.errors import ValidationError
 from rhosocial.agentplane.surfaces.async_ import abare_surface
 
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import CREDENTIAL_SCOPE
@@ -43,7 +44,11 @@ from rhosocial.github_actions_tracker.agentplane_app import (
     no_step_up,
 )
 from rhosocial.github_actions_tracker.controllers.directory import UserDirectoryController
-from rhosocial.github_actions_tracker.models import AsyncGhatUser, AsyncPatCredential
+from rhosocial.github_actions_tracker.models import (
+    AsyncDelegatedLinkRecord,
+    AsyncGhatUser,
+    AsyncPatCredential,
+)
 
 ISSUER = "https://auth.example/realms/main"
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
@@ -111,10 +116,15 @@ async def _issue(
     *,
     subject: str = "alice",
     credential_name: str = "alice-pat",
+    reason_codes: list[str] | None = None,
     fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Issue a link through the MCP request action, as ``subject``."""
-    raw = {"purpose": UPDATE_PAT_PURPOSE, "credential_name": credential_name}
+    raw = {
+        "purpose": UPDATE_PAT_PURPOSE,
+        "credential_name": credential_name,
+        "reason_codes": reason_codes or ["pat_expired"],
+    }
     raw.update(fields or {})
     ctx = ActionContext(
         identity=_principal(subject),
@@ -152,6 +162,40 @@ def test_update_pat_is_the_registered_subject_bound_purpose() -> None:
     assert usage.target == "pat.update"
     assert usage.param_mapping == {"user": "user", "name": "credential_name"}
     assert usage.subject_binding is True
+    assert usage.reasons is not None
+    assert set(usage.reasons.codes) == {"pat_expired", "pat_compromised", "scope_changed"}
+    assert usage.reasons.cardinality == "exactly_one"
+    assert usage.reasons.version == 1
+
+
+async def test_the_page_shows_the_service_label_not_model_text(bound) -> None:
+    """The confirmation page displays the deployment's label for the code."""
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp, reason_codes=["pat_compromised"])
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+
+    assert view.status_code == 200, view.text
+    assert "pat_compromised" in view.text
+    assert "The token may have leaked" in view.text
+
+
+async def test_a_reason_outside_the_vocabulary_issues_nothing(bound) -> None:
+    """A model cannot write its own reason; the refusal happens before a row."""
+    await _seed()
+    slice_ = _slice()
+    before = await AsyncDelegatedLinkRecord.query().count()
+
+    with pytest.raises(ValidationError) as caught:
+        await _issue(slice_.mcp, reason_codes=["because the model said so"])
+
+    assert caught.value.details["code"] == "delegation.reason_unknown"
+    assert await AsyncDelegatedLinkRecord.query().count() == before
 
 
 # --- the happy path -----------------------------------------------------------

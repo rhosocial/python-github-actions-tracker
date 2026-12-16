@@ -813,6 +813,10 @@ CORE_SCHEMA = Schema(
                 Column("subject", ColumnType.VARCHAR, length=255),
                 # Opaque JSON fields carried from issue to redemption.
                 Column("payload", ColumnType.JSONB, nullable=False),
+                # The reason snapshot: codes, labels per locale and the
+                # catalogue version, from the purpose's closed vocabulary.
+                # Absent for a purpose that has no vocabulary.
+                Column("reasons", ColumnType.JSONB),
                 # pending | redeemed (expiry is derived from expires_at).
                 Column("state", ColumnType.VARCHAR, length=16, nullable=False, default="pending"),
                 Column("expires_at", ColumnType.TIMESTAMPTZ, nullable=False),

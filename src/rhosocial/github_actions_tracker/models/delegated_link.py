@@ -65,6 +65,10 @@ class DelegatedLinkRecord(ActiveRecord):
     #: Opaque JSON fields carried from issue to redemption. ``None`` is only a
     #: declaration default; a stored row always has an object.
     payload: dict[str, Any] | None = None
+    #: The reason snapshot: codes, their labels per locale and the catalogue
+    #: version, exactly as the service held them at issue time. Absent when the
+    #: purpose has no vocabulary.
+    reasons: dict[str, Any] | None = None
     state: str = STATE_PENDING
     expires_at: datetime | None = None
 
@@ -109,6 +113,10 @@ class AsyncDelegatedLinkRecord(AsyncActiveRecord):
     purpose: str = ""
     subject: str | None = None
     payload: dict[str, Any] | None = None
+    #: The reason snapshot: codes, their labels per locale and the catalogue
+    #: version, exactly as the service held them at issue time. Absent when the
+    #: purpose has no vocabulary.
+    reasons: dict[str, Any] | None = None
     state: str = STATE_PENDING
     expires_at: datetime | None = None
 

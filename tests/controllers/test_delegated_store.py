@@ -16,7 +16,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from rhosocial.agentplane.security.delegated.base import UsageEntry
+from rhosocial.agentplane.errors import ValidationError
+from rhosocial.agentplane.security.delegated.base import (
+    EXACTLY_ONE,
+    ReasonCode,
+    ReasonPolicy,
+    UsageEntry,
+)
 
 from rhosocial.github_actions_tracker.controllers.delegated import (
     DatabaseDelegatedLinkStore,
@@ -142,3 +148,63 @@ async def _record(token: str):
     from rhosocial.github_actions_tracker.models import AsyncDelegatedLinkRecord
 
     return await AsyncDelegatedLinkRecord.find_one(AsyncDelegatedLinkRecord.c.token == token)
+
+
+REASONED_PURPOSE = "why-reasoned"
+
+
+def _reasoned_usage() -> UsageEntry:
+    """One purpose with a two-code vocabulary at version 7."""
+    return UsageEntry(
+        purpose=REASONED_PURPOSE,
+        target="repo.manage",
+        reasons=ReasonPolicy(
+            codes={
+                "repository_not_registered": ReasonCode(
+                    code="repository_not_registered",
+                    labels={"en": "Not registered yet", "zh_CN": "????"},
+                ),
+                "access_change": ReasonCode(
+                    code="access_change",
+                    labels={"en": "Access needs to change"},
+                    risk="consent",
+                ),
+            },
+            cardinality=EXACTLY_ONE,
+            version=7,
+        ),
+    )
+
+
+async def test_the_reason_snapshot_crosses_processes(bound) -> None:
+    """The redeeming process sees the codes and labels the issuer snapshotted."""
+    usage = _reasoned_usage()
+    issuer = _store(usage)
+    redeemer = _store(usage)
+
+    link = await issuer.issue(
+        purpose=REASONED_PURPOSE, reason_codes=["repository_not_registered"]
+    )
+    delegation = await redeemer.check(link.uuid)
+
+    assert delegation is not None
+    assert delegation.reasons is not None
+    assert delegation.reasons.codes == ("repository_not_registered",)
+    assert delegation.reasons.version == 7
+    assert delegation.reasons.label("en") == (
+        ("repository_not_registered", "Not registered yet"),
+    )
+    assert delegation.reasons.label("zh_CN") == (("repository_not_registered", "????"),)
+
+
+async def test_an_unknown_reason_is_refused_before_a_row_exists(bound) -> None:
+    """Validation happens before the insert, not after it."""
+    from rhosocial.github_actions_tracker.models import AsyncDelegatedLinkRecord
+
+    store = _store(_reasoned_usage())
+    before = await AsyncDelegatedLinkRecord.query().count()
+
+    with pytest.raises(ValidationError):
+        await store.issue(purpose=REASONED_PURPOSE, reason_codes=["because I said so"])
+
+    assert await AsyncDelegatedLinkRecord.query().count() == before
