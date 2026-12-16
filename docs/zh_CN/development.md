@@ -9,7 +9,8 @@
 ```bash
 python -m pip install -e ../python-activerecord
 python -m pip install -e ../python-activerecord-postgres
-python -m pip install -e ../python-mcpserver
+
+python -m pip install -e "../python-agentplane[mcp]"
 
 python -m pip install -e ".[dev]"
 ```

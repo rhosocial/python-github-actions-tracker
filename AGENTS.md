@@ -492,7 +492,7 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 ## 技术栈
 
 - **ORM**: rhosocial-activerecord（PostgreSQL 后端）
-- **MCP 基础层**: rhosocial-mcpserver
+- **MCP 基础层**: rhosocial-agentplane（`[mcp]` extra）
 - **身份/RBAC**: python-user（可选集成）
 - **Python**: 3.10+
 

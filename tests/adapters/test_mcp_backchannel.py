@@ -13,8 +13,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import rhosocial.mcpserver as mcpserver
+import rhosocial.agentplane.security as security
+import rhosocial.agentplane.shell.mcp as mcp_shell
 from mcp.server import MCPServer
+from rhosocial.agentplane.errors import ConfigurationError
 
 from rhosocial.github_actions_tracker.adapters.mcp import server as mcp_server
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES, TOOL_SCOPES
@@ -38,7 +40,7 @@ def _capture_build(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         captured.update(kwargs)
         return _Inner()
 
-    monkeypatch.setattr(mcpserver, "build_mcp_app", fake_build)
+    monkeypatch.setattr(mcp_shell, "build_mcp_app", fake_build)
     return captured
 
 
@@ -151,13 +153,13 @@ def test_the_library_refuses_the_gate_this_mode_cannot_live_with() -> None:
     """
     resource = "https://tracker.example.com/mcp"
     server = mcp_server.create_mcp_server(
-        auth=mcpserver.auth_settings("https://auth.example/realms/main", resource),
+        auth=mcp_shell.auth_settings("https://auth.example/realms/main", resource),
         token_verifier=object(),
     )
-    config = mcpserver.ServiceConfig(resource=resource, scopes=SCOPES, tool_scopes=TOOL_SCOPES)
+    config = security.ServiceConfig(resource=resource, scopes=SCOPES, tool_scopes=TOOL_SCOPES)
 
-    with pytest.raises(mcpserver.ConfigurationError):
-        mcpserver.build_mcp_app(
+    with pytest.raises(ConfigurationError):
+        mcp_shell.build_mcp_app(
             server,
             config=config,
             verifier=object(),

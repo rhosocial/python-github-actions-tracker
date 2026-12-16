@@ -216,7 +216,7 @@ def _oauth_verifier(issuer: str, resource: str, audience: str | None) -> Any:
     deployment configures one, because Keycloak binds ``aud`` to a client
     scope rather than to the endpoint URL.
     """
-    from rhosocial.mcpserver import JwksCache, JwtTokenVerifier
+    from rhosocial.agentplane.security import JwksCache, JwtTokenVerifier
 
     jwks = JwksCache(issuer.rstrip("/") + "/protocol/openid-connect/certs")
     # The verifier refuses a plain-http resource that is not loopback, because a
@@ -289,7 +289,8 @@ def create_mcp_app(
     Returns:
         ASGI application instance.
     """
-    from rhosocial.mcpserver import ServiceConfig, auth_settings, build_mcp_app
+    from rhosocial.agentplane.security import ServiceConfig
+    from rhosocial.agentplane.shell.mcp import auth_settings, build_mcp_app
 
     if backchannel is None:
         from ...config import get_settings
@@ -493,7 +494,8 @@ def _advertise_legacy_only(server: Any) -> None:
     and it is the same point the library's own back-channel builder uses.
     """
     from mcp import types
-    from rhosocial.mcpserver import BACKCHANNEL_PROTOCOL_VERSION, ConfigurationError
+    from rhosocial.agentplane.errors import ConfigurationError
+    from rhosocial.agentplane.shell.mcp import BACKCHANNEL_PROTOCOL_VERSION
 
     lowlevel = getattr(server, "_lowlevel_server", None)
     if lowlevel is None:

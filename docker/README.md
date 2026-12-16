@@ -23,11 +23,10 @@ GitHub Actions Tracker 的镜像与部署文件。镜像只包含 Python 运行�
 是 armv8 服务器，直接用对应平台的 manifest，不需要在 arm 上模拟 amd64。
 
 ```powershell
-# 日常：两个生产平台（四个兄弟仓库作为命名构建上下文）
+# 日常：两个生产平台（三个兄弟仓库作为命名构建上下文）
 $env:AGENTPLANE_CONTEXT = "..\python-agentplane"
 $env:ACTIVERECORD_CONTEXT = "..\python-activerecord"
 $env:ACTIVERECORD_POSTGRES_CONTEXT = "..\python-activerecord-postgres"
-$env:MCPSERVER_CONTEXT = "..\python-mcpserver"
 docker buildx bake --load
 
 # 全量：八个平台，推送到仓库（一次构建产出多架构 manifest）
@@ -40,19 +39,17 @@ docker buildx bake --set github-actions-tracker.platform=linux/amd64 --load
 docker build --build-context agentplane=..\python-agentplane `
   --build-context activerecord=..\python-activerecord `
   --build-context activerecord-postgres=..\python-activerecord-postgres `
-  --build-context mcpserver=..\python-mcpserver `
   -t github-actions-tracker:local .
 ```
 
-镜像依赖四个兄弟仓库，它们都不在包索引上（core 的最新线
+镜像依赖三个兄弟仓库，它们都不在包索引上（core 的最新线
 `feature/backend-suggestions` 也尚未合入 release），因此 Dockerfile 用
 `COPY --from=<name>` 读取同名构建上下文。CI 在 `images.yml` 中把兄弟仓库检岀到
 `siblings/` 并通过 `build-contexts` 传入，各 `*_ref` 输入决定使用哪个分支；本地则把
-上面四个环境变量指向要打进镜像的 worktree。
+上面三个环境变量指向要打进镜像的 worktree。
 
-依赖来源是两个 sibling 仓库的分支（main 用于 mcpserver），与 CI 检出的 ref 相同；
-核心库从 `release/v1.0.0.dev30` 安装（PR #127 已合入），Postgres 后端从
-`release/v1.0.0.dev17` 安装（列约束改动已合入该发布线）。三者均已公开，构建无需 token。将来发布到 PyPI 后，把
+依赖来源是 sibling 仓库的分支（agentplane 使用其吸收分支），与 CI 检出的 ref 相同；
+核心库与 Postgres 后端都从 `feature/backend-suggestions` 安装（两者必须同一条线）。三者均已公开，构建无需 token。将来发布到 PyPI 后，把
 `Dockerfile` 里的 git URL 换成版本钉死即可。
 
 镜像不包含任何代理或镜像源配置；`images.yml` 在构建前会扫描 `Dockerfile` 与

@@ -13,7 +13,7 @@ and none of them is worth importing a framework for:
 * a claims mapping (``{"iss": ..., "sub": ...}``);
 * the MCP SDK's ``AccessToken`` (``.claims`` plus ``.subject``);
 * agentplane's ``Principal`` (``.subject`` + ``.claims``);
-* mcpserver's ``Principal`` (``.central_user_id`` + ``.issuer``).
+* the framework's ``Principal`` (``.central_user_id`` + ``.issuer``).
 
 The order below is the rule: the claims of a verified token win, then the
 principal's own fields. A value that is missing, empty or not a string is not
@@ -49,7 +49,7 @@ def identity_key(source: Any) -> IdentityKey | None:
 
     Args:
         source: A claims mapping, an MCP ``AccessToken``, or an agentplane /
-            mcpserver ``Principal``.
+            framework ``Principal``.
 
     Returns:
         The key, or ``None`` when either half is absent -- an anonymous or

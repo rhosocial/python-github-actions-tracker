@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 from mcp.server.auth.provider import AccessToken
 from rhosocial.agentplane import ActionContext, Principal
-from rhosocial.mcpserver import Principal as McpServerPrincipal
+from rhosocial.agentplane.security import Principal as AgentplanePrincipal
 
 from rhosocial.github_actions_tracker.agentplane_app import CiStatus, CiStatusInput
 from rhosocial.github_actions_tracker.authorization.identity import (
@@ -78,8 +78,8 @@ def test_agentplane_principal_maps_from_its_claims() -> None:
     assert _key(principal) == IdentityKey(ISSUER, "user-1")
 
 
-def test_mcpserver_principal_maps_from_its_own_fields() -> None:
-    principal = McpServerPrincipal(central_user_id="user-1", client_id="client", issuer=ISSUER)
+def test_agentplane_principal_maps_from_its_own_fields() -> None:
+    principal = AgentplanePrincipal(central_user_id="user-1", client_id="client", issuer=ISSUER)
     assert _key(principal) == IdentityKey(ISSUER, "user-1")
 
 

@@ -42,7 +42,7 @@
   |---|---|---|
   | 本仓库的 `src/**`、`pyproject.toml`、`Dockerfile`、`docker/**` | **否**，`images.yml` 只能手动触发 | 测试通过后手动构建，再执行 `pull` 与 `up -d` |
   | 仅修改 `tests/**`、`AGENTS.md`、`README.md` | 否 | 无需操作，线上行为不变 |
-  | **兄弟库**（`python-activerecord`、`python-activerecord-postgres`、`python-mcpserver`） | **否** | 手动触发一次镜像构建 |
+  | **兄弟库**（`python-activerecord`、`python-activerecord-postgres`、`python-agentplane`） | **否** | 手动触发一次镜像构建 |
 
   **镜像始终需要手动发布。** 推送到 main 只运行测试（`test.yml`），不会同时发布镜像。发布一次多架构镜像是有意为之的动作，
   不是合并的副作用。需要新镜像时执行：

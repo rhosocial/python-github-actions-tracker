@@ -16,19 +16,11 @@
 #       to feature/backend-suggestions, the same refs the Dockerfile installs.
 #       That line carries the declaration-driven DDL/migration system, the
 #       column-constraint fixes and the model CLI `ghat orm` forwards to (#138).
-#       The two refs must move together: a core/postgres version mismatch fails
-#       with ImportError. tests/adapters/test_cli_orm.py runs its live cases
-#       here rather than skipping them.
-#   rhosocial-mcpserver  PUBLIC. The default GITHUB_TOKEN (contents: read) can
-#       read it cross-repository, same as the other two.
-#
-# If python-mcpserver is ever made private again, restore the checkout token and
-# the preflight secret gate, and remember why they were removed (2026-10-25):
-#   * a fine-grained PAT with Contents read-only passes the REST API but FAILS
-#     git clone/fetch with 403 "Write access to repository not granted" — git
-#     needs Contents: Read and write, so reusing a read-only PAT gets you nothing;
-#   * token-less checkout of a private repo fails with a misleading "repository
-#     not found", so preflight skipped the matrix with an explicit message.
+#       The two refs must move together: a core/postgres mismatch fails with
+#       ImportError. tests/adapters/test_cli_orm.py runs its live cases here
+#       rather than skipping them.
+#   rhosocial-agentplane  public. The framework's [mcp] extra brings the SDK,
+#       PyJWT and httpx.
 
 name: Test and lint
 
@@ -103,20 +95,13 @@ jobs:
           ref: feature/backend-suggestions
           path: .deps/python-activerecord-postgres
 
-      - name: Check out the MCP base layer
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-mcpserver
-          ref: feature/mcp-backchannel
-          path: .deps/python-mcpserver
-
       - name: Check out the agentplane framework
         # The Controller/Action framework this service migrates onto (public).
         # `ref` is the migration branch until it merges into main.
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
-          ref: feature/mcp-backchannel
+          ref: main
           path: .deps/python-agentplane
 
       - name: Set up Python ${{ matrix.python-version }}
@@ -134,8 +119,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .deps/python-activerecord
           python -m pip install -e .deps/python-activerecord-postgres
-          python -m pip install -e .deps/python-mcpserver
-          python -m pip install -e .deps/python-agentplane
+          python -m pip install -e ".deps/python-agentplane[mcp]"
           python -m pip install -e ".[dev]"
 
       - name: Lint
@@ -207,20 +191,13 @@ jobs:
           ref: feature/backend-suggestions
           path: .deps/python-activerecord-postgres
 
-      - name: Check out the MCP base layer
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-mcpserver
-          ref: feature/mcp-backchannel
-          path: .deps/python-mcpserver
-
       - name: Check out the agentplane framework
         # The Controller/Action framework this service migrates onto (public).
         # `ref` is the migration branch until it merges into main.
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
-          ref: feature/mcp-backchannel
+          ref: main
           path: .deps/python-agentplane
 
       - name: Set up Python 3.15
@@ -238,8 +215,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .deps/python-activerecord
           python -m pip install -e .deps/python-activerecord-postgres
-          python -m pip install -e .deps/python-mcpserver
-          python -m pip install -e .deps/python-agentplane
+          python -m pip install -e ".deps/python-agentplane[mcp]"
           python -m pip install -e ".[dev]"
 
       - name: Initialize the database schema
@@ -310,20 +286,13 @@ jobs:
           ref: feature/backend-suggestions
           path: .deps/python-activerecord-postgres
 
-      - name: Check out the MCP base layer
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-mcpserver
-          ref: feature/mcp-backchannel
-          path: .deps/python-mcpserver
-
       - name: Check out the agentplane framework
         # The Controller/Action framework this service migrates onto (public).
         # `ref` is the migration branch until it merges into main.
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
-          ref: feature/mcp-backchannel
+          ref: main
           path: .deps/python-agentplane
 
       - name: Set up Python 3.15
@@ -338,8 +307,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .deps/python-activerecord
           python -m pip install -e .deps/python-activerecord-postgres
-          python -m pip install -e .deps/python-mcpserver
-          python -m pip install -e .deps/python-agentplane
+          python -m pip install -e ".deps/python-agentplane[mcp]"
           python -m pip install -e ".[dev]"
 
       - name: Run the standalone model tests

@@ -24,7 +24,7 @@ variable "REGISTRY" {
 # The core and Postgres defaults are the feature pair
 # (both feature/backend-suggestions): the core's
 # renamed mixins and per-operation ALTER answers require that backend branch.
-# mcpserver / agentplane follow main.
+# agentplane follows main.
 variable "AGENTPLANE_CONTEXT" {
   default = "../python-agentplane"
 }
@@ -35,10 +35,6 @@ variable "ACTIVERECORD_CONTEXT" {
 
 variable "ACTIVERECORD_POSTGRES_CONTEXT" {
   default = "../python-activerecord-postgres"
-}
-
-variable "MCPSERVER_CONTEXT" {
-  default = "../python-mcpserver"
 }
 
 group "default" {
@@ -56,7 +52,6 @@ target "github-actions-tracker" {
     agentplane           = AGENTPLANE_CONTEXT
     activerecord         = ACTIVERECORD_CONTEXT
     activerecord-postgres = ACTIVERECORD_POSTGRES_CONTEXT
-    mcpserver            = MCPSERVER_CONTEXT
   }
   platforms  = ["linux/amd64", "linux/arm64/v8"]
   tags       = [tag("github-actions-tracker")]

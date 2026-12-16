@@ -57,15 +57,14 @@ ENV PATH="/opt/venv/bin:$PATH"
 # project's requirements resolve against them, and installing it first would
 # send pip to PyPI for versions that are not published there.
 #
-# All four are mounted as named build contexts. Core and its Postgres backend
+# All three are mounted as named build contexts. Core and its Postgres backend
 # come from the feature pair (both backend-suggestions):
 # the core renamed its DDL mixins and split the ALTER answer per operation, and
 # the Postgres branch is kept in step with that API. Release/dev17 still speaks
 # the old names.
 COPY --from=activerecord . /build/activerecord
 COPY --from=activerecord-postgres . /build/activerecord-postgres
-COPY --from=mcpserver . /build/mcpserver
-RUN pip install /build/activerecord /build/activerecord-postgres /build/mcpserver
+RUN pip install /build/activerecord /build/activerecord-postgres
 
 # The agentplane shell is not on an index either; the same named-context rule
 # applies (see docker-bake.hcl and images.yml).

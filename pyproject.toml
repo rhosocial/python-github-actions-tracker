@@ -28,14 +28,10 @@ classifiers = [
 
 dependencies = [
     "rhosocial-activerecord",
-    # The MCP adapter is verified against the 1.0 line; install the sibling
-    # from git/local until that release is on PyPI.
-    "rhosocial-mcpserver>=1.0.0.dev1",
+    # MCP transport and identity seams live in the framework's [mcp] extra,
+    # which also brings the SDK, PyJWT and httpx.
+    "rhosocial-agentplane[mcp]>=0.0.1.dev1",
     "httpx2>=2.10.0",
-    # rhosocial.mcpserver imports the real `httpx` at module level (mcp ships
-    # httpx2 instead), so the MCP adapter cannot import without it. Declared
-    # here until the sibling project adds it to its own dependencies.
-    "httpx>=0.27",
     "fastapi>=0.115.0",
     "uvicorn>=0.31.1",
     # The delegated confirmation page renders the framework's Jinja templates;
@@ -76,7 +72,7 @@ Repository = "https://github.com/rhosocial/python-github-actions-tracker"
 [tool.setuptools.packages.find]
 where = ["src"]
 # rhosocial/ is a PEP 420 namespace so this can coexist with
-# rhosocial.activerecord and rhosocial.mcpserver in one environment.
+# rhosocial.activerecord and rhosocial.agentplane in one environment.
 namespaces = true
 
 [tool.setuptools.package-data]

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import asyncio
 
-from rhosocial.mcpserver import SELF_ISSUED, ResourceEndpoints
+from rhosocial.agentplane.security import SELF_ISSUED
+from rhosocial.agentplane.shell.mcp import ResourceEndpoints
 
 from rhosocial.github_actions_tracker.adapters.mcp.auth import (
     STATIC_SUBJECT,

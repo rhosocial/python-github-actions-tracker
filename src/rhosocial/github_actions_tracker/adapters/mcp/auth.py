@@ -5,7 +5,7 @@ The service has no authorization server yet, so the operator key that REST
 already enforces is the only credential.  This module adapts that key to the two
 interfaces the MCP path needs:
 
-* ``CredentialSource.verify`` for ``rhosocial.mcpserver``'s ASGI layers
+* ``CredentialSource.verify`` for the framework's ASGI layers
   (scope enforcement, principal resolution);
 * the MCP SDK's ``TokenVerifier.verify_token`` for its own ``BearerAuthBackend``.
 
@@ -24,7 +24,7 @@ import hmac
 from collections.abc import Iterable
 
 from mcp.server.auth.provider import AccessToken
-from rhosocial.mcpserver import SELF_ISSUED, Principal, resolve_for_sdk
+from rhosocial.agentplane.security import SELF_ISSUED, Principal, resolve_for_sdk
 
 __all__ = ["STATIC_SUBJECT", "StaticBearerCredentialSource"]
 

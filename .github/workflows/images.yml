@@ -52,11 +52,6 @@ on:
         description: "python-activerecord-postgres ref"
         required: false
         default: "feature/backend-suggestions"
-      mcpserver_ref:
-        description: "python-mcpserver ref"
-        required: false
-        default: "main"
-
 concurrency:
   # Per-commit: a newer dispatch of the same commit supersedes its own in-flight
   # build. Different commits are independent -- a manual republish of an old
@@ -110,13 +105,6 @@ jobs:
           repository: rhosocial/python-activerecord-postgres
           ref: ${{ inputs.activerecord_postgres_ref }}
           path: siblings/activerecord-postgres
-
-      - name: Check out the mcpserver sibling
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-mcpserver
-          ref: ${{ inputs.mcpserver_ref }}
-          path: siblings/mcpserver
 
       # The image is published worldwide; a proxy is a mainland-China runtime
       # choice. Keep it out of the build inputs rather than discovering it in a
@@ -261,7 +249,6 @@ jobs:
             agentplane=siblings/agentplane
             activerecord=siblings/activerecord
             activerecord-postgres=siblings/activerecord-postgres
-            mcpserver=siblings/mcpserver
           platforms: linux/amd64,linux/arm64
           push: ${{ steps.publish.outputs.push == 'true' }}
           # The Aliyun registry rejects OCI attestation manifests
