@@ -266,7 +266,8 @@ def _partition_clause(table: Table) -> Any:
     formatter renders, rather than a string this project maintains.
     """
     from rhosocial.activerecord.backend.expression import Column as ColumnNode
-    from rhosocial.activerecord.backend.expression import PartitionClause, PartitionStrategy
+    from rhosocial.activerecord.backend.expression import PartitionClause
+    from rhosocial.activerecord.backend.suggestion import PartitionStrategy
 
     d = dialect()
     return PartitionClause(
@@ -353,7 +354,7 @@ def render_create_index(table: Table) -> list[str]:
     """
     from rhosocial.activerecord.backend.expression.objects import Index as IndexNode
     from rhosocial.activerecord.backend.expression.objects import Table as TableNode
-    from rhosocial.activerecord.backend.impl.postgres.expression.ddl.index_definition import (
+    from rhosocial.activerecord.backend.impl.postgres.expression import (
         PostgresCreateIndexExpression,
     )
 
