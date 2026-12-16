@@ -117,7 +117,10 @@ host is asked to open the URL with the link's uuid as the elicitation id. The
 open it; the decision itself still happens on the page, and `delegated_wait`
 reports `completed`, `declined`, `cancelled` or `expired`, notifying the client
 when the out-of-band interaction ends. Clients without URL elicitation receive
-the URL and show it themselves. Show the origin, never open the link
+the URL and show it themselves. URL elicitation also needs a transport that can carry
+a server-initiated request: the stateless Streamable HTTP endpoint this service exposes
+is one-way, so the call falls back to returning the URL even when the client advertises
+the capability. Show the origin, never open the link
 automatically, and never replace the decision with an elicitation form: the
 approval window, execution count, parameter digest and audit trail live on the
 server side and do not travel back through the client.

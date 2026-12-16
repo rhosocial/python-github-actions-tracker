@@ -443,6 +443,11 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 - `delegated_wait` 的终态词汇与 elicitation 对齐：`completed` / `declined` /
   `cancelled` / `expired`（内部状态仍是 `denied`，对外报 `declined`）。
 - 不支持 URL elicitation 的客户端行为不变：返回 URL 由调用方展示。
+- **有回程通道才谈得上 elicitation**：MCP 的「能力」只是客户端声明，能不能把请求送回去
+  取决于传输。stateless Streamable HTTP 与 2026-07-28 单次交换都是单向的，
+  `elicit_url` 会抛 `NoBackChannelError`；此时按上一条回落为返回 URL，这是正常路径。
+  OpenCode 2.5.1 默认广告 `elicitation: {form, url}`，但本服务当前以 stateless HTTP
+  暴露 MCP，所以实际看到的是 URL 而非宿主内提示。
 
 **不要**把委托链接改写成表单型 elicitation 的输入 schema：那会丢掉状态机、授权窗口与
 审计，也无法保证机密不经 MCP 通道回到模型。
