@@ -3048,11 +3048,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         common = {
             "headers": headers,
             "purpose": delegation.purpose,
-            "expires_at": (
-                expires.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-                if expires is not None
-                else ""
-            ),
+            "expires_at": _expiry_label(expires),
             # The service-owned labels, in the viewer's language. A model's own
             # wording never reaches this page.
             "reason_labels": reasons.label(locale) if reasons is not None else (),
@@ -3094,6 +3090,17 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         if user is None or user.id is None:
             return []
         return [repo.full_name for repo in await repository.list_repositories_for_user(user.id)]
+
+
+def _expiry_label(expires: Any) -> str:
+    """The link's expiry as a person reads it, always labelled UTC.
+
+    A raw ISO string is correct but invites the reader to assume local time;
+    the zone is part of the answer, so it is written down.
+    """
+    if expires is None:
+        return ""
+    return expires.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _web_environment(locale: str = "en") -> Any:
