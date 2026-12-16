@@ -258,7 +258,7 @@ async def test_the_link_is_bound_to_the_caller_not_to_model_fields(bound) -> Non
     assert await _stored_token("alice-pat") == NEW_TOKEN
 
 
-# --- who may redeem -----------------------------------------------------------
+# --- who may decide -----------------------------------------------------------
 async def test_b_cannot_redeem_a_link_issued_to_a(bound) -> None:
     await _seed()
     slice_ = _slice()

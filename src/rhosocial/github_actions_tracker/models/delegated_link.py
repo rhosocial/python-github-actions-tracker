@@ -50,9 +50,6 @@ from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
 
 #: The link is waiting for a decision.
 STATE_PENDING = "pending"
-#: Deprecated: what the first version stored instead of ``approved``. Read-only
-#: now; :meth:`effective_state` reports it as ``expired``.
-STATE_REDEEMED = "redeemed"
 #: A decision granted the action; the grant may still be executed.
 STATE_APPROVED = "approved"
 #: A decision refused the action. Terminal.
@@ -68,8 +65,8 @@ STATE_CANCELLED = "cancelled"
 #: Derived, never stored: a pending or approved link past its expiry.
 STATE_EXPIRED = "expired"
 
-#: Every state this table stores. ``redeemed`` and ``expired`` are absent on
-#: purpose: neither is written any more, and both read as ``expired``.
+#: Every state this table stores. ``expired`` is absent on purpose: it is
+#: derived from the clocks, never written.
 STATES: tuple[str, ...] = (
     STATE_PENDING,
     STATE_APPROVED,
@@ -154,15 +151,8 @@ class DelegatedLinkRecord(ActiveRecord):
     result_viewed_at: datetime | None = None
     cancelled_at: datetime | None = None
 
-    #: Deprecated: written by the first version, kept until the store stops.
-    redeemed_at: datetime | None = None
 
     # ---- behavior -----------------------------------------------------------
-
-    @property
-    def is_redeemed(self) -> bool:
-        """Whether the link carries the deprecated ``redeemed`` state."""
-        return self.state == STATE_REDEEMED
 
     @property
     def is_terminal(self) -> bool:
@@ -182,14 +172,6 @@ class DelegatedLinkRecord(ActiveRecord):
             and self.grant_expires_at is not None
             and self.grant_expires_at <= now
         )
-
-    def is_expired(self, now: datetime) -> bool:
-        """Deprecated alias for :meth:`is_link_expired`.
-
-        Kept because callers written against the pending/redeemed shape call
-        it; new code asks :meth:`effective_state`.
-        """
-        return self.is_link_expired(now)
 
     def effective_state(self, now: datetime) -> str:
         """The state to report, with expiry derived and legacy values mapped.
@@ -256,14 +238,8 @@ class AsyncDelegatedLinkRecord(AsyncActiveRecord):
     result_viewed_at: datetime | None = None
     cancelled_at: datetime | None = None
 
-    redeemed_at: datetime | None = None
 
     # ---- behavior -----------------------------------------------------------
-
-    @property
-    def is_redeemed(self) -> bool:
-        """Whether the link carries the deprecated ``redeemed`` state."""
-        return self.state == STATE_REDEEMED
 
     @property
     def is_terminal(self) -> bool:
@@ -309,7 +285,6 @@ __all__ = [
     "STATE_EXPIRED",
     "STATE_FAILED",
     "STATE_PENDING",
-    "STATE_REDEEMED",
     "STATES",
     "TERMINAL_STATES",
 ]

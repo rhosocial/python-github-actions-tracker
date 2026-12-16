@@ -60,37 +60,38 @@ def _usages() -> tuple[UsageEntry, UsageEntry]:
     )
 
 
-async def test_a_link_issued_by_one_store_is_redeemed_by_another(bound) -> None:
-    """The cross-process property: issue here, redeem there."""
+async def test_a_link_issued_by_one_store_is_decided_by_another(bound) -> None:
+    """The cross-process property: issue here, decide and execute there."""
     issuer = _store(*_usages())
-    redeemer = _store(*_usages())
+    decider = _store(*_usages())
 
     link = await issuer.issue(purpose=PURPOSE, subject="alice", repository="acme/demo")
 
     assert link.url == f"{BASE_URL}/auth/delegated/{link.uuid}"
-    delegation = await redeemer.check(link.uuid, subject="alice")
+    delegation = await decider.check(link.uuid, subject="alice")
     assert delegation is not None
     assert delegation.purpose == PURPOSE
     assert delegation.fields == {"repository": "acme/demo"}
     assert delegation.subject == "alice"
 
-    redeemed = await redeemer.redeem(link.uuid, subject="alice")
-    assert redeemed is not None
-    assert redeemed.uuid == link.uuid
+    decided = await decider.decide(link.uuid, decision="approve", subject="alice")
+    assert decided is not None and decided.state == "approved"
+    executed = await decider.execute(link.uuid, subject="alice")
+    assert executed is not None and executed.executions == 1
 
 
-async def test_redeem_is_single_use_even_between_instances(bound) -> None:
-    """Only one redemption wins; the loser gets the same answer as unknown."""
+async def test_a_decision_is_single_use_even_between_instances(bound) -> None:
+    """Only one decider wins; the loser sees a state conflict."""
     first = _store(*_usages())
     second = _store(*_usages())
     link = await first.issue(purpose=PURPOSE, subject="alice")
 
-    won = await first.redeem(link.uuid, subject="alice")
-    lost = await second.redeem(link.uuid, subject="alice")
+    won = await first.decide(link.uuid, decision="approve", subject="alice")
+    with pytest.raises(StateConflict):
+        await second.decide(link.uuid, decision="deny", subject="alice")
 
     assert won is not None
-    assert lost is None
-    assert await first.state(link.uuid) == "redeemed"
+    assert await first.state(link.uuid) == "approved"
 
 
 async def test_expired_link_is_unusable_and_reported_expired(bound) -> None:
@@ -104,28 +105,28 @@ async def test_expired_link_is_unusable_and_reported_expired(bound) -> None:
     await record.save()
 
     assert await store.check(link.uuid, subject="alice") is None
-    assert await store.redeem(link.uuid, subject="alice") is None
+    assert await store.decide(link.uuid, decision="approve", subject="alice") is None
     assert await store.state(link.uuid) == "expired"
 
 
 async def test_subject_binding_refuses_another_person(bound) -> None:
-    """A bound link is only redeemable by the subject it was issued to."""
+    """A bound link is only decidable by the subject it was issued to."""
     store = _store(*_usages())
     link = await store.issue(purpose=BOUND_PURPOSE, subject="alice")
 
     assert await store.check(link.uuid, subject="bob") is None
-    assert await store.redeem(link.uuid, subject="bob") is None
+    assert await store.decide(link.uuid, decision="approve", subject="bob") is None
     # The refusal must not consume the link.
-    assert await store.redeem(link.uuid, subject="alice") is not None
+    assert await store.decide(link.uuid, decision="approve", subject="alice") is not None
 
 
 async def test_an_unbound_link_needs_no_subject(bound) -> None:
-    """Without subject_binding, redemption does not require an identity."""
+    """Without subject_binding, a decision does not require an identity."""
     store = _store(*_usages())
     link = await store.issue(purpose=PURPOSE, subject=None)
 
-    redeemed = await store.redeem(link.uuid)
-    assert redeemed is not None
+    decided = await store.decide(link.uuid, decision="approve")
+    assert decided is not None
 
 
 async def test_unregistered_purpose_is_refused(bound) -> None:
@@ -139,7 +140,8 @@ async def test_unknown_token_answers_none(bound) -> None:
     """A made-up token behaves like an expired one: no existence oracle."""
     store = _store(*_usages())
     assert await store.check("0" * 32) is None
-    assert await store.redeem("0" * 32) is None
+    assert await store.decide("0" * 32, decision="approve") is None
+    assert await store.execute("0" * 32) is None
     assert await store.state("0" * 32) is None
 
 

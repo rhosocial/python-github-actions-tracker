@@ -826,8 +826,7 @@ CORE_SCHEMA = Schema(
                 Column("reasons", ColumnType.JSONB),
                 # pending | approved | denied | executed | completed | failed |
                 # cancelled. Expiry is derived from expires_at /
-                # grant_expires_at, never stored; ``redeemed`` is the value the
-                # first version wrote and reads as expired.
+                # grant_expires_at, never stored. An unknown value reads as expired.
                 Column("state", ColumnType.VARCHAR, length=16, nullable=False, default="pending"),
                 Column("expires_at", ColumnType.TIMESTAMPTZ, nullable=False),
                 # Who asked for the action, as the issuing process resolved them.
@@ -865,9 +864,6 @@ CORE_SCHEMA = Schema(
                 Column("result_viewed_at", ColumnType.TIMESTAMPTZ),
                 Column("cancelled_at", ColumnType.TIMESTAMPTZ),
                 _TIMESTAMP_CREATED,
-                # Deprecated: what the first version wrote instead of the
-                # decision columns. Dropped when the store stops writing it.
-                Column("redeemed_at", ColumnType.TIMESTAMPTZ),
             ),
             indexes=(
                 # Lookup by the token in the URL; also the single-use guard.

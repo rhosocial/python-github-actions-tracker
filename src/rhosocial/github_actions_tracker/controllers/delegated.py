@@ -60,7 +60,6 @@ from ..models.delegated_link import (
     STATE_EXPIRED,
     STATE_FAILED,
     STATE_PENDING,
-    STATE_REDEEMED,
     AsyncDelegatedLinkRecord,
 )
 from ..models.delegation_event import AsyncDelegationEvent
@@ -169,33 +168,6 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 AsyncDelegatedLinkRecord.c.token == token
             )
         return self._delegation(record, subject)
-
-    async def redeem(self, token: str, *, subject: str | None = None) -> Delegation | None:
-        """Consume the link exactly once and return it.
-
-        The row is read first to learn its purpose and to apply the subject
-        binding, then the update repeats every condition -- pending, unexpired,
-        and the subject when the usage binds one -- so a link cannot be
-        redeemed twice, or by the wrong person between the two statements.
-        Losing the race answers ``None``, same as an expired or unknown link.
-        """
-        now = _now()
-        async with self.connection():
-            record = await AsyncDelegatedLinkRecord.find_one(
-                AsyncDelegatedLinkRecord.c.token == token
-            )
-            delegation = self._delegation(record, subject, now=now)
-            if delegation is None:
-                return None
-            query = AsyncDelegatedLinkRecord.query().where(
-                (AsyncDelegatedLinkRecord.c.token == token)
-                & (AsyncDelegatedLinkRecord.c.state == STATE_PENDING)
-                & (AsyncDelegatedLinkRecord.c.expires_at > now)
-            )
-            if delegation.usage is not None and delegation.usage.subject_binding:
-                query = query.where(AsyncDelegatedLinkRecord.c.subject == subject)
-            affected = await query.update_all({"state": STATE_REDEEMED, "redeemed_at": now})
-        return delegation if affected == 1 else None
 
     async def decide(
         self,
@@ -557,16 +529,14 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             ).save()
 
     async def state(self, token: str) -> str | None:
-        """``pending`` / ``redeemed`` / ``expired``, or ``None`` when unknown."""
+        """The effective state, or ``None`` when the token is unknown."""
         async with self.connection():
             record = await AsyncDelegatedLinkRecord.find_one(
                 AsyncDelegatedLinkRecord.c.token == token
             )
         if record is None:
             return None
-        if record.is_expired(_now()):
-            return STATE_EXPIRED
-        return str(record.state)
+        return record.effective_state(_now())
 
     # -- mapping --------------------------------------------------------------
 
@@ -584,7 +554,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         """
         if record is None:
             return None
-        if record.is_expired(now or _now()):
+        if record.effective_state(now or _now()) != STATE_PENDING:
             return None
         entry = self._usages.get(str(record.purpose))
         if entry is None:
@@ -730,9 +700,6 @@ class LateBoundDelegatedLinkStore:
 
     async def events(self, token: str) -> tuple[DelegationEvent, ...]:
         return await self._store().events(token)
-
-    async def redeem(self, token: str, *, subject: str | None = None) -> Delegation | None:
-        return await self._store().redeem(token, subject=subject)
 
     async def state(self, token: str) -> str | None:
         return await self._store().state(token)

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-15 21:00+0800\n"
+"POT-Creation-Date: 2026-12-16 14:45+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,24 +17,24 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:10
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:11
 msgid "Skip to content"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:18
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:19
 msgid "Main"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:42
+msgid "GitHub Actions run tracking"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:43
+msgid "Delegated links are one-time · roles are checked on every request"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:47
 msgid "Language"
-msgstr ""
-
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:41
-msgid "GitHub Actions run tracking"
-msgstr ""
-
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:42
-msgid "Delegated links are one-time · roles are checked on every request"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/capture_queue.html:4
@@ -170,11 +170,30 @@ msgid "No capture job matches this filter."
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/capture_queue.html:92
-msgid "Page"
+#, python-format
+msgid "Page %(start)s..%(end)s of %(total)s"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/capture_queue.html:92
-msgid "of"
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:4
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:8
+msgid "Approved"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:4
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:8
+msgid "Denied"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:14
+msgid "This one-time link is no longer open."
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:16
+msgid "The action was approved and is being executed now."
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_decided.html:18
+msgid "Nothing was executed."
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_done.html:3
@@ -196,35 +215,45 @@ msgstr ""
 msgid "Link unavailable"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_invalid.html:9
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_invalid.html:10
 msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
 msgstr ""
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_result.html:3
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_result.html:4
+msgid "Result"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_result.html:9
+msgid "This result could be read once. Reloading will not show it again."
+msgstr ""
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:4
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:26
-msgid "Confirm"
-msgstr ""
-
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:5
-msgid "Confirm:"
+#, python-format
+msgid "Confirm: %(purpose)s"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:9
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:10
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:10
 msgid "This one-time link expires at"
 msgstr ""
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:14
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:12
 msgid "Why this was requested"
 msgstr ""
 
-msgid "credential_name"
-msgstr ""
-
-msgid "repository"
-msgstr ""
-
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:22
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:34
 msgid "New token"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:39
+msgid "Approve"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:42
+msgid "Deny"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:4
@@ -232,31 +261,31 @@ msgstr ""
 msgid "Manage repository access"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:11
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:19
 msgid "Your repositories"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:23
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:31
 msgid "unregister"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:25
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:33
 msgid "Remove access"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:31
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:39
 msgid "You have not registered any repository yet."
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:36
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:44
 msgid "Register a repository"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:41
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:49
 msgid "Repository"
 msgstr ""
 
-#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:44
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html:52
 msgid "Register"
 msgstr ""
 

@@ -3045,7 +3045,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
     ``AsyncDelegatedPages.view`` asks the store to check the link without a
     subject; a subject-bound purpose must refuse that, so the confirmation page
     could never be opened even by the person the link belongs to. The browser
-    that opens it is the one that will redeem it, so the subject is known here.
+    that opens it is the one that will decide it, so the subject is known here.
     Redemption is unchanged: ``submit`` still makes the store's atomic decision.
 
     The repository-management purpose gets its own template: it lists the
