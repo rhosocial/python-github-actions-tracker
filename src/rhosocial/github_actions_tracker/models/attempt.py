@@ -35,7 +35,7 @@ import sys
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar
 
-from rhosocial.activerecord.backend.expression.core import Subquery
+from rhosocial.activerecord.backend.expression import Subquery
 from rhosocial.activerecord.base import IdentityAttribute, UseColumnAttributes
 from rhosocial.activerecord.base.field_proxy import FieldProxy
 from rhosocial.activerecord.base.fields import DerivedField
