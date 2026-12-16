@@ -210,6 +210,9 @@ msgstr ""
 msgid "This one-time link expires at"
 msgstr ""
 
+msgid "Why this was requested"
+msgstr ""
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:22
 msgid "New token"
 msgstr ""

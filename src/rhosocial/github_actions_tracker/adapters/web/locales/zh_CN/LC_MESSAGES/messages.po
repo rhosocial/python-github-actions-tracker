@@ -216,6 +216,9 @@ msgstr "确认：%(purpose)s"
 msgid "This one-time link expires at"
 msgstr "此一次性链接过期时间："
 
+msgid "Why this was requested"
+msgstr "申请事由"
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:22
 msgid "New token"
 msgstr "新令牌"

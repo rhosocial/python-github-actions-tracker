@@ -2555,18 +2555,18 @@ UPDATE_PAT_REASONS = ReasonPolicy(
         "pat_expired": _reason(
             "pat_expired",
             "The stored token expired",
-            "????????",
+            "存储的令牌已过期",
         ),
         "pat_compromised": _reason(
             "pat_compromised",
             "The token may have leaked",
-            "???????",
+            "令牌可能已泄露",
             risk="sensitive",
         ),
         "scope_changed": _reason(
             "scope_changed",
             "The token needs different permissions",
-            "????????",
+            "令牌权限需要调整",
             risk="consent",
         ),
     },
