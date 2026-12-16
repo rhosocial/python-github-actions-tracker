@@ -34,7 +34,7 @@
 | `GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`，用逗号分隔，`example.com:*` 表示通配端口。默认取 resource 的主机名与 loopback |
 | `GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`。默认取 resource 的 origin；仅当请求携带 `Origin` 头时才校验 |
 | `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | 订阅的事件 |
-| `GHAT_WAIT_MAX_SECONDS` | `300` | 一次 `wait_for_run` 调用的上限 |
+| `GHAT_WAIT_MAX_SECONDS` | `300` | 一次 `wait_for_run` 或 `wait_for_job` 调用的上限 |
 | `GHAT_LOG_CAPTURE` | `1` | 是否采集 step 日志。设为 `0` 时全部退回整 job 合并文本 |
 | `GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | run 结束后多久之内仍然尝试采集。实测 GitHub 在 56–70 分钟之间压平分片 |
 | `GHAT_LOG_CAPTURE_RETRIES` | `6` | 归档仍在写入期间的重试次数 |

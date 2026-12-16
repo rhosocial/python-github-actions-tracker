@@ -74,13 +74,13 @@ class RunRefresh(RunFetch, Protocol):
 
     async def repository(self, repo_full_name: str) -> AsyncRepository: ...
 
-
-class RunReads(RunRefresh, Protocol):
-    """Plus the timing history a wait budgets from."""
-
     async def duration_sample(
         self, workflow_id: int, *, samples: int = 10
     ) -> DurationSample | None: ...
+
+
+class RunReads(RunRefresh, Protocol):
+    """The read path in full: the trigger flow waits and budgets from it."""
 
 
 class DispatchVerbs(Protocol):

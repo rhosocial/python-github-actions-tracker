@@ -155,6 +155,43 @@ def _run_url(repo_full_name: str, github_run_id: int) -> str:
     return f"https://github.com/{repo_full_name}/actions/runs/{github_run_id}"
 
 
+@dataclass
+class JobWaitView:
+    """Result of waiting for one job of a run to reach a terminal state.
+
+    ``job`` is the candidate that finished first in the roster's own order --
+    GitHub's order, which is the order a person reads the jobs in.
+    ``failed_first`` only decides between candidates that are terminal at the
+    same read: a failure already visible wins over a success, and nothing is
+    delayed either way. ``jobs`` keeps every candidate after the id / prefix /
+    cursor filter, so a timed-out answer still says what is left running.
+
+    ``completed`` and ``timed_out`` are independent of ``exhausted``: the cursor
+    can sit at the end of the roster, in which case there is nothing to wait for
+    and nothing failed -- an answer, not an error.
+    """
+
+    run_id: int = 0
+    run_status: str = ""
+    run_conclusion: str | None = None
+    attempt: int = 1
+    #: The first terminal candidate, or ``None`` when none finished in time.
+    job: JobRecord | None = None
+    #: The candidates after filtering, in roster order; their states are current.
+    jobs: list[JobRecord] = field(default_factory=list)
+    #: How many jobs the run has, before filtering: the filters' effect is visible.
+    jobs_in_run: int = 0
+    jobs_finished: int = 0
+    jobs_failed: int = 0
+    completed: bool = False
+    timed_out: bool = False
+    #: ``from_job_id`` already covers every job of the roster.
+    exhausted: bool = False
+    #: Attached when the wait timed out, so the next call takes a measured
+    #: timeout. ``None`` otherwise; a fresh workflow has no history to sample.
+    duration_sample: DurationSample | None = None
+
+
 @dataclass(frozen=True)
 class JobFailure:
     """One job that did not pass, as a list reports it.

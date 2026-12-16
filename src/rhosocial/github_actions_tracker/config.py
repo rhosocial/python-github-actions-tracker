@@ -319,11 +319,11 @@ class ServiceSettings:
     webhook_ssl_check_ocsp: bool = False
     default_events: list[str] = field(default_factory=lambda: ["workflow_run", "workflow_job"])
     log_level: str = "INFO"
-    #: Upper bound on one ``wait_for_run`` call, in seconds. The cap used to be
-    #: a hard 50s, derived from the ~60s ceiling of the MCP clients that
-    #: existed then; a client that sets a longer execution timeout (OpenCode's
-    #: default is 12 hours) can now carry a 5-10 minute CI run in one call
-    #: instead of ten. It stays configurable because raising it is only safe
+    #: Upper bound on one ``wait_for_run`` or ``wait_for_job`` call, in seconds.
+    #: The cap used to be a hard 50s, derived from the ~60s ceiling of the MCP
+    #: clients that existed then; a client that sets a longer execution timeout
+    #: (OpenCode's default is 12 hours) can now carry a 5-10 minute CI run in one
+    #: call instead of ten. It stays configurable because raising it is only safe
     #: while the *client* tolerates a long request.
     wait_max_seconds: float = 300.0
     #: Alias of the fine-grained PAT the whole process uses. The credential is

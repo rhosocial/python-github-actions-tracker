@@ -58,6 +58,8 @@ TOOL_SCOPES: dict[str, str] = {
     "search_job_log": "ghat.logs:read",
     "get_run_failed_logs": "ghat.logs:read",
     "wait_for_run": "ghat.runs:read",
+    # A job wait is a job read: it never needs the run-write permission.
+    "wait_for_job": "ghat.jobs:read",
     # Delegated-link surface: issuing a link is a credential operation; the
     # catalogue, status and wait are the same read scope the pages use.
     "delegated_request": CREDENTIAL_SCOPE,

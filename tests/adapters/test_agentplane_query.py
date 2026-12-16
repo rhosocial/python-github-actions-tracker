@@ -40,6 +40,7 @@ CASES = (
     ("search_job_log", {"repository": "acme/demo", "job_id": 8, "query": "boom"}),
     ("get_run_failed_logs", {"run_id": 7, "tail": 5}),
     ("wait_for_run", {"repository": "acme/demo", "run_id": 7, "timeout_seconds": 1.0}),
+    ("wait_for_job", {"run_id": 7, "job_name_prefix": "test"}),
 )
 
 

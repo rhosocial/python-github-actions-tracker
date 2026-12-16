@@ -222,9 +222,11 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
     if isinstance(exc, JobNotFoundError):
         return (
             "job_not_found",
-            "The job is not stored. A job id is only meaningful inside its run, "
-            "so call get_run(run_id, include_jobs=true) for the run it belongs to "
-            "first; if you do not have the run id, find_runs finds it.",
+            "The job is not in this run's current attempt. A job id is only "
+            "meaningful inside its run, so call get_run(run_id) for the roster of "
+            "the attempt that is current now, then get_job with one of its job_id "
+            "values; a wait_for_job selector that matches nothing is reported here "
+            "too.",
             None,
         )
     if isinstance(exc, WorkflowNotFoundError):

@@ -283,7 +283,7 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_PUBLIC_BASE_URL` | 空 | MCP action URL 的绝对前缀 |
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | 空 | webhook 的 fullchain 与私钥路径；空表示明文 HTTP |
 | `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | 订阅的 webhook 事件 |
-| `GHAT_WAIT_MAX_SECONDS` | `300` | `wait_for_run` 单次可等待的上限（`timeout_seconds` 默认 45 秒，超过会被截断）。工具回报的 `p50/p90` 与 `suggested_timeout_seconds` 也受它约束 |
+| `GHAT_WAIT_MAX_SECONDS` | `300` | `wait_for_run` 或 `wait_for_job` 单次可等待的上限（`timeout_seconds` 默认 45 秒，超过会被截断）。工具回报的 `p50/p90` 与 `suggested_timeout_seconds` 也受它约束 |
 | `GHAT_LOG_CAPTURE` | `1` | 是否采集 step 日志。`0/false/no/off` 关闭后，所有日志读取都走整 job 的合并文本 |
 | `GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | run 结束后多久之内仍然尝试采集 step 分片。该值是**实测结果**，不是官方承诺；调大不会产生负面影响，调小会减少采集范围 |
 | `GHAT_LOG_LEVEL` | `INFO` | 日志级别；日志一律走 stdout/stderr |

@@ -15,6 +15,7 @@ stored they are served without another call.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
@@ -25,18 +26,21 @@ from ..core.exceptions import (
     GithubAPIError,
     JobNotFoundError,
     RunNotFoundError,
+    ValidationError,
     WorkflowNotFoundError,
     map_api_error,
 )
 from ..models.states import FAILED_CONCLUSIONS
 from ..services.github.protocols import RepositoryReader, RunReader
 from ..views import (
+    DurationSample,
     FailedStepRef,
     FailureGroup,
     JobFailure,
     JobHistoryView,
     JobLogsView,
     JobRecord,
+    JobWaitView,
     LogCaptureView,
     RepositoryRuns,
     RunFailuresView,
@@ -106,6 +110,78 @@ def _failed_reason(report: Any, steps: Sequence[Any]) -> str:
     if report is not None and report.skipped_reason:
         return str(report.skipped_reason)
     return "step_logs_not_captured"
+
+
+def _candidate_jobs(
+    jobs: Sequence[JobRecord],
+    *,
+    job_id: int | None,
+    prefix: str | None,
+    from_job_id: int | None,
+) -> list[JobRecord]:
+    """The jobs a wait on this run may return.
+
+    An explicit ``job_id`` names one job and ignores the cursor: the caller
+    already knows which job it means. Otherwise the cursor excludes ids at or
+    below it, and the prefix narrows a matrix to one family of legs. Roster
+    order is preserved -- GitHub's order is the order a person reads.
+    """
+    if job_id is not None:
+        return [job for job in jobs if job.job_id == job_id]
+    selected: list[JobRecord] = []
+    for job in jobs:
+        if from_job_id is not None and job.job_id <= from_job_id:
+            continue
+        if prefix is not None and not (job.name or "").startswith(prefix):
+            continue
+        selected.append(job)
+    return selected
+
+
+def _first_finished(jobs: Sequence[JobRecord], *, failed_first: bool) -> JobRecord | None:
+    """The first terminal candidate, preferring a failure when asked.
+
+    ``failed_first`` is a preference between jobs that are terminal at the same
+    read, not a promise to wait for a failure: the first verdict is still the
+    answer, and a matrix that is going green must not block this call.
+    """
+    finished = [job for job in jobs if job.status == "completed"]
+    if not finished:
+        return None
+    if failed_first:
+        failed = next((job for job in finished if job.failed), None)
+        if failed is not None:
+            return failed
+    return finished[0]
+
+
+def _job_wait_view(
+    run: AsyncWorkflowRun,
+    *,
+    roster: Sequence[JobRecord],
+    candidates: Sequence[JobRecord],
+    job: JobRecord | None = None,
+    timed_out: bool = False,
+    exhausted: bool = False,
+    sample: DurationSample | None = None,
+) -> JobWaitView:
+    """Build a wait result from the current roster."""
+    finished = [item for item in candidates if item.status == "completed"]
+    return JobWaitView(
+        run_id=run.github_run_id,
+        run_status=run.latest_status or "",
+        run_conclusion=run.latest_conclusion,
+        attempt=run.latest_attempt or 1,
+        job=job,
+        jobs=list(candidates),
+        jobs_in_run=len(roster),
+        jobs_finished=len(finished),
+        jobs_failed=sum(1 for item in finished if item.failed),
+        completed=job is not None,
+        timed_out=timed_out,
+        exhausted=exhausted,
+        duration_sample=sample,
+    )
 
 
 class QueryController:
@@ -551,6 +627,135 @@ class QueryController:
                     record.capture = await self._logs.status(job)
         return records
 
+    async def wait_for_job(
+        self,
+        repository: str,
+        run_id: int,
+        *,
+        job_id: int | None = None,
+        job_name_prefix: str | None = None,
+        failed_first: bool = True,
+        timeout: float = 45.0,
+        poll_interval: float = 5.0,
+        from_job_id: int | None = None,
+    ) -> JobWaitView:
+        """Wait, within one call, for one job of a run to finish.
+
+        A matrix's jobs end independently, so "the run finished" is not the
+        answer a caller needs when one leg already decided the question. This
+        reads the roster, returns the first candidate that is terminal, and
+        otherwise sleeps between reads until the deadline. While the run is live
+        every round is a GitHub read; a finished run's roster is terminal and is
+        answered from its rows.
+
+        The wait holds no connection while sleeping: :meth:`get_run_jobs`
+        borrows one per database operation and returns it, exactly as every
+        other read path does. ``timed_out`` is an answer, not an error: the
+        caller gets the current job states and a measured next timeout.
+
+        Args:
+            repository: ``owner/repo``.
+            run_id: GitHub run id.
+            job_id: Watch only this job. Mutually exclusive with
+                ``job_name_prefix``; when given, ``from_job_id`` is ignored.
+            job_name_prefix: Watch the jobs whose name starts with this text. A
+                matrix leg is usually named ``test (python 3.12)``; the prefix
+                names the family without knowing every expanded name.
+            failed_first: When several candidates are terminal at the same read,
+                return a failed one before a passing one. It never delays a
+                terminal job: the first verdict is still the answer.
+            timeout: Maximum seconds this call may wait.
+            poll_interval: Seconds between roster reads.
+            from_job_id: Consider only jobs whose id is greater than this.
+                GitHub allocates job ids in creation order, so this means
+                "later in the roster", not "finished later". It lets a caller
+                move past a job it has handled without this service remembering
+                anything.
+
+        Returns:
+            A :class:`JobWaitView`: ``completed`` when ``job`` is set,
+            ``timed_out`` when the deadline passed with no terminal candidate,
+            and ``exhausted`` when the cursor already covers the whole roster.
+
+        Raises:
+            ValidationError: Both selectors were given, or the prefix is empty.
+            RepositoryNotFoundError: The repository is not tracked.
+            RunNotFoundError: The run does not exist, or belongs to another
+                repository.
+            JobNotFoundError: The run has jobs but none matches the selector,
+                or the run is already finished with no jobs at all.
+        """
+        prefix = (job_name_prefix or "").strip() or None
+        if job_id is not None and prefix is not None:
+            raise ValidationError(
+                "Pass job_id or job_name_prefix, not both: one names a job, the "
+                "other names a family of matrix jobs."
+            )
+        if job_name_prefix is not None and prefix is None:
+            raise ValidationError("job_name_prefix cannot be empty.")
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, float(timeout))
+        interval = max(0.01, min(float(poll_interval), 30.0))
+
+        # The opening read adopts a run this process has never seen, so the job
+        # reads below have a row to attach to. An untracked repository and an
+        # unknown run are refused here, before any waiting.
+        run = await self._adopt_run_for_wait(repository, run_id)
+
+        while True:
+            roster = await self.get_run_jobs(repository, run_id, with_steps=False)
+            candidates = _candidate_jobs(
+                roster, job_id=job_id, prefix=prefix, from_job_id=from_job_id
+            )
+            if not candidates:
+                if roster:
+                    # Jobs exist and none satisfies the selector. Their names
+                    # are fixed for this attempt, so more reads cannot change
+                    # the answer.
+                    if job_id is not None:
+                        raise JobNotFoundError(
+                            f"Run {run_id} has no job {job_id} in its current attempt."
+                        )
+                    if prefix is not None:
+                        raise JobNotFoundError(
+                            f"Run {run_id} has no job whose name starts with "
+                            f"{prefix!r} in its current attempt."
+                        )
+                    return _job_wait_view(run, roster=roster, candidates=[], exhausted=True)
+                # No jobs yet. They may still be materializing, unless the
+                # selector can never be satisfied because the run is finished.
+                if job_id is not None or prefix is not None:
+                    run = await self._adopt_run_for_wait(repository, run_id)
+                    if run.latest_status == "completed":
+                        raise JobNotFoundError(
+                            f"Run {run_id} is finished and has no stored job"
+                            + (f" {job_id}" if job_id is not None else f" matching {prefix!r}")
+                            + "."
+                        )
+
+            selected = _first_finished(candidates, failed_first=failed_first)
+            if selected is not None:
+                # One closing read, for the run's own state and attempt: the
+                # job is already terminal, and the extra read is one call after
+                # the wait rather than one per round.
+                run = await self._refresh_run_after_wait(repository, run_id, run)
+                return _job_wait_view(run, roster=roster, candidates=candidates, job=selected)
+
+            now = loop.time()
+            if now >= deadline:
+                # The same closing read: the timeout answer says what the run
+                # and its attempt are *now*, not when the wait opened.
+                run = await self._refresh_run_after_wait(repository, run_id, run)
+                return _job_wait_view(
+                    run,
+                    roster=roster,
+                    candidates=candidates,
+                    timed_out=True,
+                    sample=await self._runs.duration_sample(run.workflow_id),
+                )
+            await asyncio.sleep(min(interval, deadline - now))
+
     async def get_job_detail(self, repository: str, job_id: int) -> JobRecord:
         """Get one job with its steps.
 
@@ -892,6 +1097,37 @@ class QueryController:
         )
 
     # -- internals -------------------------------------------------------------
+
+    async def _adopt_run_for_wait(self, repository: str, run_id: int) -> AsyncWorkflowRun:
+        """Read a run so the wait has a row to attach its job reads to.
+
+        A 404 from GitHub means there is no such run, which is a different
+        answer from "the cache is empty"; the mapping lives here rather than in
+        each caller. Other errors (a token, the repository, the upstream) keep
+        their own types.
+        """
+        try:
+            return await self._runs.fetch_by_name(repository, run_id, with_jobs=False)
+        except GhatError as exc:
+            mapped = map_api_error(exc)
+            if isinstance(mapped, GithubAPIError) and mapped.status_code == 404:
+                raise RunNotFoundError(f"Run {run_id} not found on GitHub") from exc
+            raise mapped from exc
+
+    async def _refresh_run_after_wait(
+        self, repository: str, run_id: int, fallback: AsyncWorkflowRun
+    ) -> AsyncWorkflowRun:
+        """Refresh the run at the end of a wait, without failing the wait.
+
+        The selected job is already the answer; a failed refresh only leaves the
+        run's own state at what the opening read saw, so it is logged and the
+        fallback is used.
+        """
+        try:
+            return await self._runs.fetch_by_name(repository, run_id, with_jobs=False)
+        except GhatError as exc:
+            logger.warning("Could not refresh run %s after waiting on its jobs: %s", run_id, exc)
+            return fallback
 
     async def _require_scope(self, run: AsyncWorkflowRun, repo: AsyncRepository) -> None:
         """Refuse a run that belongs to another repository."""

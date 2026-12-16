@@ -882,6 +882,20 @@ WaitForRunInput = mapping_input(
     ),
 )
 
+WaitForJobInput = mapping_input(
+    "WaitForJobInput",
+    (
+        FieldSpec("run_id", "integer", required=True),
+        FieldSpec("repository", "string", description="owner/repo; resolved from the run"),
+        FieldSpec("job_id", "integer", description="Watch only this job"),
+        FieldSpec("job_name_prefix", "string", description="Watch matrix legs by name prefix"),
+        FieldSpec("failed_first", "boolean", default=True),
+        FieldSpec("timeout_seconds", "number", default=45.0),
+        FieldSpec("poll_interval_seconds", "number", default=5.0),
+        FieldSpec("from_job_id", "integer", description="Only jobs with a greater id"),
+    ),
+)
+
 #: Every query tool and its declared input, in the order the model sees them.
 _QUERY_TOOLS: tuple[tuple[str, Any], ...] = (
     ("find_runs", FindRunsInput),
@@ -892,6 +906,7 @@ _QUERY_TOOLS: tuple[tuple[str, Any], ...] = (
     ("search_job_log", SearchJobLogInput),
     ("get_run_failed_logs", GetRunFailedLogsInput),
     ("wait_for_run", WaitForRunInput),
+    ("wait_for_job", WaitForJobInput),
 )
 
 
@@ -913,7 +928,7 @@ def _query_action(method: str, container: Any) -> AsyncAction:
 
 
 def query_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
-    """Declare the eight read tools once."""
+    """Declare the nine read tools once."""
     return tuple(
         ActionSpec(
             id=name,

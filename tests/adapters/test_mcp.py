@@ -55,6 +55,7 @@ EXPECTED_TOOLS = {
     "search_job_log": True,
     "get_run_failed_logs": True,
     "wait_for_run": True,
+    "wait_for_job": True,
     "trigger_workflow": False,
     "rerun_run": False,
     "cancel_run": False,
@@ -89,7 +90,7 @@ def test_tool_surface_is_small_and_annotated() -> None:
 def test_every_tool_has_a_scope() -> None:
     """A tool missing from TOOL_SCOPES would bypass the scope check.
 
-    The static server lists the 13 non-delegated tools; the delegated tools are
+    The static server lists the 15 non-delegated tools; the delegated tools are
     mounted from the specs only when a store is configured, but they still need
     an entry in TOOL_SCOPES.
     """

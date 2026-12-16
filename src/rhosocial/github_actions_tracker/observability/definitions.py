@@ -125,9 +125,9 @@ TOOL_CALLS_TOTAL = metrics().counter(
     ("tool", "protocol", "outcome"),
 )
 
-#: How long each took. Two bucket scales: ``wait_for_run``'s latency is minutes
-#: where every other tool is milliseconds, and one bucket set covering both
-#: would flatten the small half. (It no longer holds a connection while waiting;
+#: How long each took. Two bucket scales: the waits' latency is minutes where
+#: every other tool is milliseconds, and one bucket set covering both would
+#: flatten the small half. (A wait no longer holds a connection while waiting;
 #: the reason for the split is purely the latency magnitude.)
 TOOL_SECONDS = metrics().histogram(
     "ghat_tool_seconds",
