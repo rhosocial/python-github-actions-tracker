@@ -17,6 +17,13 @@ variable "REGISTRY" {
   default = ""
 }
 
+# The agentplane sibling, mounted as the Dockerfile's named context. CI points
+# this at the checkout under ./agentplane; a local build points it at the
+# worktree it wants that image to contain.
+variable "AGENTPLANE_CONTEXT" {
+  default = "../python-agentplane"
+}
+
 group "default" {
   targets = ["github-actions-tracker"]
 }
@@ -28,6 +35,7 @@ function "tag" {
 
 target "github-actions-tracker" {
   dockerfile = "Dockerfile"
+  contexts   = { agentplane = AGENTPLANE_CONTEXT }
   platforms  = ["linux/amd64", "linux/arm64/v8"]
   tags       = [tag("github-actions-tracker")]
 }

@@ -20,6 +20,8 @@ __pycache__
 .benchmarks
 build
 dist
+# The agentplane sibling is a named build context, not part of this context.
+agentplane
 docker/certs
 docker/stack.env
 docker/README.md

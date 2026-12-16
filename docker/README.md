@@ -23,7 +23,8 @@ GitHub Actions Tracker 的镜像与部署文件。镜像只包含 Python 运行�
 是 armv8 服务器，直接用对应平台的 manifest，不需要在 arm 上模拟 amd64。
 
 ```powershell
-# 日常：两个生产平台
+# 日常：两个生产平台（agentplane 兄弟仓库作为命名构建上下文）
+$env:AGENTPLANE_CONTEXT = "..\python-agentplane"
 docker buildx bake --load
 
 # 全量：八个平台，推送到仓库（一次构建产出多架构 manifest）
@@ -31,7 +32,15 @@ docker buildx bake github-actions-tracker-all --push
 
 # 指定单个平台
 docker buildx bake --set github-actions-tracker.platform=linux/amd64 --load
+
+# 不用 bake 时，显式给命名上下文
+docker build --build-context agentplane=..\python-agentplane -t github-actions-tracker:local .
 ```
+
+镜像依赖 `python-agentplane` 的 shell，而它不在任何包索引上，因此 Dockerfile 用
+`COPY --from=agentplane` 读取同名构建上下文。CI 在 `images.yml` 中把兄弟仓库检岀到
+`agentplane/` 并通过 `build-contexts` 传入；本地则把 `AGENTPLANE_CONTEXT` 指向要打进
+镜像的 worktree。`images.yml` 的 `agentplane_ref` 输入决定使用哪个分支。
 
 依赖来源是两个 sibling 仓库的分支（main 用于 mcpserver），与 CI 检出的 ref 相同；
 核心库从 `release/v1.0.0.dev30` 安装（PR #127 已合入），Postgres 后端从

@@ -39,6 +39,11 @@ name: Publish images
 
 on:
   workflow_dispatch:
+    inputs:
+      agentplane_ref:
+        description: "python-agentplane ref to bake into the image"
+        required: false
+        default: "main"
 
 concurrency:
   # Per-commit: a newer dispatch of the same commit supersedes its own in-flight
@@ -67,9 +72,19 @@ jobs:
 
     steps:
       # The siblings come from git inside the Dockerfile, so only this
-      # repository needs checking out.
+      # repository needs checking out. Agentplane is different: it is not on an
+      # index, so it is checked out beside this repo and mounted as the
+      # Dockerfile's named context. A dispatch can name the ref to bake (a
+      # feature branch during development, `main` for a release).
       - name: Check out this repository
         uses: actions/checkout@v4
+
+      - name: Check out the agentplane sibling
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-agentplane
+          ref: ${{ inputs.agentplane_ref }}
+          path: agentplane
 
       # The image is published worldwide; a proxy is a mainland-China runtime
       # choice. Keep it out of the build inputs rather than discovering it in a
@@ -210,6 +225,8 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          build-contexts: |
+            agentplane=./agentplane
           platforms: linux/amd64,linux/arm64
           push: ${{ steps.publish.outputs.push == 'true' }}
           # The Aliyun registry rejects OCI attestation manifests

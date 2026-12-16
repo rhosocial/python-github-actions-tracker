@@ -68,7 +68,14 @@ RUN pip install "git+https://github.com/rhosocial/python-activerecord.git@releas
     && pip install "git+https://github.com/rhosocial/python-activerecord-postgres.git@release/v1.0.0.dev17" \
     && pip install "git+https://github.com/rhosocial/python-mcpserver.git@main"
 
-WORKDIR /build
+# The agentplane shell is not on an index: the build mounts the sibling as the
+# named context ``agentplane`` (see docker-bake.hcl and images.yml). Keeping it
+# a named context means the tracker context stays the tracker, and a local
+# build can point the name at a worktree without copying sources.
+COPY --from=agentplane . /build/agentplane
+RUN pip install "/build/agentplane[mcp]"
+
+WORKDIR /build/app
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install .
