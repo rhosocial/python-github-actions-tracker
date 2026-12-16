@@ -30,7 +30,7 @@ async def test_a_stale_sign_in_is_refused_with_the_step_up_url() -> None:
     with pytest.raises(PermissionDenied) as caught:
         await check(_ctx({"auth_time": int(time.time()) - 120}))
 
-    assert "http://app/auth/step-up" in str(caught.value)
+    assert caught.value.details["redirect_url"] == "http://app/auth/step-up"
 
 
 async def test_a_token_without_auth_time_is_refused() -> None:

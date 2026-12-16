@@ -28,7 +28,7 @@ def test_serve_webhook_runs_without_api_key(monkeypatch: pytest.MonkeyPatch) -> 
 
     cli.main(["serve", "webhook"])
 
-    assert seen == {"service": "webhook", "key": ""}
+    assert seen == {"service": ["webhook"], "key": ""}
 
 
 def test_credential_runs_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,5 +63,5 @@ def test_serve_keeps_the_service_logging_policy(monkeypatch: pytest.MonkeyPatch)
     before = logging.root.manager.disable
     cli.main(["serve", "webhook"])
 
-    assert seen == {"service": "webhook", "key": ""}
+    assert seen == {"service": ["webhook"], "key": ""}
     assert logging.root.manager.disable == before

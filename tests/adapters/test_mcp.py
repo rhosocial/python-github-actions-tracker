@@ -86,8 +86,21 @@ def test_tool_surface_is_small_and_annotated() -> None:
 
 
 def test_every_tool_has_a_scope() -> None:
-    """A tool missing from TOOL_SCOPES would bypass the scope check."""
-    assert set(_tools()) == set(TOOL_SCOPES)
+    """A tool missing from TOOL_SCOPES would bypass the scope check.
+
+    The static server lists the 13 non-delegated tools; the delegated tools are
+    mounted from the specs only when a store is configured, but they still need
+    an entry in TOOL_SCOPES.
+    """
+    delegated = {
+        "delegated_request",
+        "delegated_wait",
+        "delegated_purposes",
+        "delegated_status",
+        "request_repo_management",
+    }
+    assert set(_tools()) == set(TOOL_SCOPES) - delegated
+    assert delegated <= set(TOOL_SCOPES)
 
 
 def test_retired_tool_names_are_gone() -> None:
