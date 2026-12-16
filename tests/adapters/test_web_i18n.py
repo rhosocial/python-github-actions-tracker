@@ -83,23 +83,25 @@ def _required_msgids() -> set[str]:
 REQUIRED_MSGIDS = _required_msgids()
 
 
-def _render(locale: str, *, prefix: str = "") -> str:
+def _render(locale: str | None, *, prefix: str = "") -> str:
+    context: dict[str, object] = {
+        "purpose": "update_pat",
+        "expires_at": "2026-12-16 12:48 UTC",
+        "fields": {"credential_name": "alice-pat"},
+        "reason_labels": [("pat_compromised", "pat_compromised")],
+        "form_path": "/auth/delegated/abc",
+        "csrf_field": "csrf_token",
+        "csrf_token": "token",
+        "next_path": "/",
+        "static_prefix": "",
+        "locale_prefix": prefix,
+    }
+    if locale is not None:
+        context["locale"] = locale
     return (
-        _web_environment(locale)
+        _web_environment(locale or DEFAULT_LOCALE)
         .get_template("delegated_view.html")
-        .render(
-            purpose="update_pat",
-            expires_at="2026-12-16 12:48 UTC",
-            fields={"credential_name": "alice-pat"},
-            reason_labels=[("pat_compromised", "pat_compromised")],
-            form_path="/auth/delegated/abc",
-            csrf_field="csrf_token",
-            csrf_token="token",
-            locale=locale,
-            next_path="/",
-            static_prefix="",
-            locale_prefix=prefix,
-        )
+        .render(**context)
     )
 
 
@@ -292,26 +294,49 @@ def test_every_other_page_declares_left_to_right(code: str) -> None:
     assert 'dir="rtl"' not in html
 
 
+def test_the_switcher_is_a_dropdown_in_the_top_bar() -> None:
+    html = _render("en")
+
+    topbar = html.split("</header>", 1)[0]
+    assert 'class="locale-switch__select"' in topbar
+    assert "<select" in topbar
+    assert "onchange=" in topbar
+    assert 'class="footer__lang"' not in html
+
+
 def test_the_switcher_offers_all_six_languages_in_their_own_language() -> None:
     html = _render("en")
 
     for code, name in NATIVE_NAMES.items():
         assert name in html
-        assert f'href="/locale/{code}?next=/"' in html
+        assert f'value="/locale/{code}?next=/"' in html
 
 
 def test_the_switcher_keeps_the_prefix_of_the_surface_it_is_on() -> None:
     html = _render("ar", prefix="/admin")
 
     for code in SUPPORTED_LOCALES:
-        assert f'href="/admin/locale/{code}?next=/"' in html
+        assert f'value="/admin/locale/{code}?next=/"' in html
 
 
 def test_the_switcher_marks_exactly_one_current_language() -> None:
     html = _render("ru")
 
-    assert html.count('aria-current="true"') == 1
-    assert 'aria-current="true">Русский' in html
+    options = re.findall(r"<option\b[^>]*>.*?</option>", html, re.S)
+    selected = [option for option in options if " selected" in option]
+
+    assert len(selected) == 1
+    assert "Русский" in selected[0]
+
+
+def test_the_switcher_falls_back_to_english_when_no_locale_is_given() -> None:
+    html = _render(None)
+
+    options = re.findall(r"<option\b[^>]*>.*?</option>", html, re.S)
+    selected = [option for option in options if " selected" in option]
+
+    assert len(selected) == 1
+    assert "English" in selected[0]
 
 
 def test_the_stylesheet_mirrors_itself_instead_of_hard_coding_left() -> None:

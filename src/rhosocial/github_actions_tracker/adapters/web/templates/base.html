@@ -22,9 +22,25 @@
         {% endfor %}
       </nav>
       {% endif %}
-      {% if account_label %}
-      <div class="account"><span class="muted">{{ account_label }}</span></div>
-      {% endif %}
+      <div class="topbar__tools">
+        {# The six UN working languages, each written in its own language: a
+           language name is not translated, it is the one thing a reader who is
+           in the wrong language can always recognize. The current language is
+           the selected option; the accent border marks the control. #}
+        <label class="locale-switch">
+          <span class="locale-switch__label">{{ gettext("Language") }}</span>
+          <select class="locale-switch__select" aria-label="{{ gettext('Language') }}"
+                  onchange="if (this.value) { window.location.assign(this.value); }">
+            {% for code, label in [('en', 'English'), ('zh_CN', '简体中文'), ('ar', 'العربية'), ('fr', 'Français'), ('ru', 'Русский'), ('es', 'Español')] %}
+            <option value="{{ locale_prefix|default('') }}/locale/{{ code }}?next={{ next_path|default('/') }}"
+                    lang="{{ code|replace('_', '-') }}"{% if code == locale|default('en') %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% if account_label %}
+        <div class="account"><span class="muted">{{ account_label }}</span></div>
+        {% endif %}
+      </div>
     </div>
   </header>
   <main id="main" class="container">
@@ -41,14 +57,6 @@
     <div class="footer__inner">
       <p><strong>rhosocial tracker</strong> <span class="muted">{{ gettext("GitHub Actions run tracking") }}</span></p>
       <p class="muted">{{ gettext("Delegated links are one-time · roles are checked on every request") }}</p>
-      {# The six UN working languages, each written in its own language: a
-         language name is not translated, it is the one thing a reader who is
-         in the wrong language can always recognize. #}
-      <p class="footer__lang" aria-label="{{ gettext('Language') }}">
-        {% for code, label in [('en', 'English'), ('zh_CN', '简体中文'), ('ar', 'العربية'), ('fr', 'Français'), ('ru', 'Русский'), ('es', 'Español')] %}
-        <a href="{{ locale_prefix|default('') }}/locale/{{ code }}?next={{ next_path|default('/') }}" lang="{{ code|replace('_', '-') }}"{% if code == locale|default('en') %} aria-current="true"{% endif %}>{{ label }}</a>
-        {% endfor %}
-      </p>
     </div>
   </footer>
 </body>

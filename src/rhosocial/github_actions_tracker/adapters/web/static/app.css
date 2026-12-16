@@ -137,6 +137,38 @@ p { margin: 0.4rem 0; }
   min-width: 0;
 }
 
+/* Language lives in the top bar, not the footer: it is a page-level control a
+ * reader in the wrong language needs before reading the page. The selected
+ * option is the current language; the accent border keeps the control visible
+ * without turning it into a second navigation row. */
+.topbar__tools {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.topbar__tools .account { margin-inline-start: 0; }
+
+.locale-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.locale-switch__select {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0.28rem 0.65rem;
+  font: inherit;
+  cursor: pointer;
+}
+.locale-switch__select:hover { background: var(--surface-2); }
+.locale-switch__select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .menu { position: relative; }
 
 .menu__trigger {
@@ -414,7 +446,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   .container { padding: 1.25rem 0.9rem 2rem; }
   .topbar__inner { row-gap: 0.5rem; }
   .brand { order: 1; }
-  .account { order: 2; margin-inline-start: auto; }
+  .topbar__tools { order: 2; margin-inline-start: auto; }
   .nav { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; }
   .nav__link { flex: none; }
   .facts div { grid-template-columns: 1fr; gap: 0.1rem; }
@@ -513,10 +545,6 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 }
 .repo-item:last-child { border-bottom: 0; }
 .repo-item__actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0; }
-
-.footer__lang { display: flex; gap: 0.75rem; }
-.footer__lang a { color: var(--muted); }
-.footer__lang a:hover { color: var(--text); }
 
 
 @media (max-width: 640px) {
