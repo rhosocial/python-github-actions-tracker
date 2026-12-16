@@ -110,6 +110,18 @@ added or retired without a schema change, and a link keeps the labels it was
 issued with. So read it at call time — a list memorised into a prompt goes stale
 silently, and then every request fails with `delegation.reason_unknown`.
 
+A link is presented through MCP **URL elicitation** when the client supports it:
+the answer carries `display_origin` (scheme and host) and `purpose_label`, and the
+host is asked to open the URL with the link's uuid as the elicitation id. The
+`accept` / `decline` / `cancel` result says only whether the person agreed to
+open it; the decision itself still happens on the page, and `delegated_wait`
+reports `completed`, `declined`, `cancelled` or `expired`, notifying the client
+when the out-of-band interaction ends. Clients without URL elicitation receive
+the URL and show it themselves. Show the origin, never open the link
+automatically, and never replace the decision with an elicitation form: the
+approval window, execution count, parameter digest and audit trail live on the
+server side and do not travel back through the client.
+
 ## Where the details live
 
 Read it online (no checkout needed): <https://rhosocial.github.io/python-github-actions-tracker/> · [简体中文](https://rhosocial.github.io/python-github-actions-tracker/zh_CN/)
