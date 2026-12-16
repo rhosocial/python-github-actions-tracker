@@ -245,6 +245,9 @@ def create_mcp_app(
     container: Any | None = None,
     *,
     delegated_store: Any | None = None,
+    backchannel: bool | None = None,
+    session_idle_timeout: float | None = None,
+    max_sessions: int | None = None,
 ) -> Any:
     """Create MCP ASGI application.
 
@@ -269,11 +272,31 @@ def create_mcp_app(
         container: The controllers to serve from, when the caller already built
             them (``serve all``, a test). Without one the app builds them on the
             first request, which is the ``serve mcp`` path.
+        delegated_store: The store behind the delegated-link tools. ``None``
+            means this deployment offers none.
+        backchannel: Serve the stateful session transport so a host can be
+            asked to present a link (URL elicitation) instead of the tool
+            returning it. ``None`` reads ``GHAT_MCP_BACKCHANNEL``; passing a
+            value is what tests use, so a test never depends on the process's
+            environment. Off means the stateless 2026-07-28 transport, exactly
+            as before.
+        session_idle_timeout: How long a stateful session survives without a
+            request. ``None`` reads ``GHAT_MCP_SESSION_IDLE_TIMEOUT``. Only
+            read when ``backchannel`` is on.
+        max_sessions: Concurrent stateful sessions. ``None`` leaves the
+            library's cap in place. Only read when ``backchannel`` is on.
 
     Returns:
         ASGI application instance.
     """
     from rhosocial.mcpserver import ServiceConfig, auth_settings, build_mcp_app
+
+    if backchannel is None:
+        from ...config import get_settings
+
+        backchannel = get_settings().service.mcp_backchannel
+    if backchannel:
+        session_idle_timeout = _backchannel_idle_timeout(session_idle_timeout, delegated_store)
 
     services = _UnboundContainer()
     if container is not None:
@@ -289,6 +312,16 @@ def create_mcp_app(
             configured_resource or "https://tracker.example.com/mcp",
             audience or None,
         )
+
+    # What the authenticated branches add on top of the library's defaults. A
+    # bare ``None`` for the session cap means "leave the library's", not
+    # "unlimited", so it is only passed when the caller named one.
+    transport: dict[str, Any] = {}
+    if backchannel:
+        transport["backchannel"] = True
+        transport["session_idle_timeout"] = session_idle_timeout
+        if max_sessions is not None:
+            transport["max_sessions"] = max_sessions
 
     if verifier is not None and issuer:
         resource = configured_resource or "https://tracker.example.com/mcp"
@@ -311,6 +344,7 @@ def create_mcp_app(
                 verifier=verifier,
                 resolve_projection=False,
                 transport_security=_transport_security(resource),
+                **transport,
             ),
             services,
             delegated_store=delegated_store,
@@ -345,6 +379,7 @@ def create_mcp_app(
                 verifier=source,
                 resolve_projection=False,
                 transport_security=_transport_security(resource),
+                **transport,
             ),
             services,
             # The same check the SDK performs on every request, done before the
@@ -360,7 +395,9 @@ def create_mcp_app(
         "verifier are configured, so every tool is reachable without a "
         "credential. Set GHAT_API_KEY before exposing this port publicly."
     )
-    from rhosocial.mcpserver import Principal
+    # The access feature speaks agentplane's principal (``subject`` / ``scopes``),
+    # not the library's token-shaped one: this is the identity a tool sees.
+    from rhosocial.agentplane import Principal
 
     server = create_mcp_server(
         container=services,
@@ -368,10 +405,112 @@ def create_mcp_app(
         delegated_store=delegated_store,
     )
     return _serving(
-        server.streamable_http_app(stateless_http=True),
+        _development_transport(
+            server,
+            backchannel=backchannel,
+            session_idle_timeout=session_idle_timeout,
+            max_sessions=max_sessions,
+        ),
         services,
         delegated_store=delegated_store,
     )
+
+
+def _backchannel_idle_timeout(
+    session_idle_timeout: float | None,
+    delegated_store: Any | None,
+) -> float:
+    """Settle the session idle budget, and say what it means for this deployment.
+
+    Two things are worth a line at startup rather than a surprise later: a
+    session that dies before ``delegated_wait`` returns (the back channel goes
+    with it), and a switch that is on while no delegated tool exists (nothing
+    to carry, so the stateful transport buys nothing).
+    """
+    from ...config import get_settings
+
+    service = get_settings().service
+    timeout = (
+        service.mcp_session_idle_timeout if session_idle_timeout is None else session_idle_timeout
+    )
+    if timeout <= service.wait_max_seconds:
+        log.warning(
+            "GHAT_MCP_SESSION_IDLE_TIMEOUT (%s s) does not outlast "
+            "GHAT_WAIT_MAX_SECONDS (%s s): a session waiting on "
+            "delegated_wait can be discarded, and with it the back channel.",
+            timeout,
+            service.wait_max_seconds,
+        )
+    if delegated_store is None:
+        log.warning(
+            "GHAT_MCP_BACKCHANNEL is on but no delegated store is configured: "
+            "set GHAT_DELEGATED_WEB_URL to offer the delegated tools that use "
+            "the session, or leave the switch off."
+        )
+    return timeout
+
+
+def _development_transport(
+    server: Any,
+    *,
+    backchannel: bool,
+    session_idle_timeout: float | None = None,
+    max_sessions: int | None = None,
+) -> Any:
+    """The unauthenticated development transport, in either shape.
+
+    Off: the same bare stateless app this mode has always served. On: the shape
+    ``build_mcp_app(backchannel=True)`` selects for the authenticated branches —
+    a session table, request-scoped SSE, and a ``server/discover`` that
+    advertises only the legacy revision. The advertisement matters as much as
+    the transport: a client that reads 2026-07-28 picks the single exchange and
+    loses the back channel the switch was turned on for.
+
+    The library assembles that shape only for an app it builds, and it requires
+    auth settings this mode deliberately does not have, so the same choices are
+    made here through the SDK's documented override point.
+    """
+    if not backchannel:
+        return server.streamable_http_app(stateless_http=True)
+    _advertise_legacy_only(server)
+    transport: dict[str, Any] = {}
+    if session_idle_timeout is not None:
+        transport["session_idle_timeout"] = session_idle_timeout
+    if max_sessions is not None:
+        transport["max_sessions"] = max_sessions
+    return server.streamable_http_app(
+        json_response=False,
+        stateless_http=False,
+        **transport,
+    )
+
+
+def _advertise_legacy_only(server: Any) -> None:
+    """Replace ``server/discover`` with one that advertises no modern revision.
+
+    The SDK's ``MCPServer`` exposes the handler table one attribute down; that
+    is the documented override (``Server.add_request_handler``), not a patch,
+    and it is the same point the library's own back-channel builder uses.
+    """
+    from mcp import types
+    from rhosocial.mcpserver import BACKCHANNEL_PROTOCOL_VERSION, ConfigurationError
+
+    lowlevel = getattr(server, "_lowlevel_server", None)
+    if lowlevel is None:
+        raise ConfigurationError(
+            "the stateful development transport needs an MCPServer so "
+            "server/discover can be answered; got "
+            f"{type(server).__name__}."
+        )
+
+    async def discover(ctx: Any, params: Any) -> Any:
+        return types.DiscoverResult(
+            supported_versions=[BACKCHANNEL_PROTOCOL_VERSION],
+            capabilities=lowlevel.get_capabilities(protocol_version=BACKCHANNEL_PROTOCOL_VERSION),
+            instructions=lowlevel.instructions,
+        )
+
+    lowlevel.add_request_handler("server/discover", types.RequestParams, discover)
 
 
 class _DatabaseBoundApp:

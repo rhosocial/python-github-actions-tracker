@@ -174,6 +174,13 @@ back-channel: the request cannot be sent, and the tool answer simply carries `ur
 `purpose_label` and `expires_at` without an `elicitation` field. That is the normal path, not a
 degraded one. Do not promise a host-side dialog in a prompt or an integration guide; show the URL.
 
+A deployment that wants the host to present the link sets `GHAT_MCP_BACKCHANNEL=1`: the endpoint then
+serves the stateful 2025-era session transport (`initialize` → `2025-11-25`, `Mcp-Session-Id`, a GET
+stream) and a capable client receives the elicitation. Sessions live in the process, so run one worker
+or route a client to the worker holding its session; a proxy must not buffer either SSE stream; and
+`GHAT_MCP_SESSION_IDLE_TIMEOUT` must outlast `delegated_wait`, or the session is discarded mid-call.
+The completion notification goes only to the session that was actually shown the link, once.
+
 The decision itself is unaffected either way: it happens on the page, against the signed-in session,
 with the step-up check and the audit trail. `accept` / `decline` / `cancel` never decide, execute or
 skip anything, and a form-mode elicitation is not a substitute — it would lose the state machine, the

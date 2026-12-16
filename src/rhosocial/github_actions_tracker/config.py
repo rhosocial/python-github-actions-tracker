@@ -261,6 +261,18 @@ class ServiceSettings:
     rest_port: int = 8000
     mcp_host: str = "0.0.0.0"
     mcp_port: int = 8001
+    #: Serve MCP over the stateful 2025-era transport instead of the default
+    #: stateless 2026-07-28 one. Only a stateful session has a back channel, so
+    #: this is what lets a host really present a delegated link
+    #: (``elicitation/create``) instead of the tool returning the URL. Off by
+    #: default: the stateful mode keeps sessions in this process, which changes
+    #: the deployment shape (see README).
+    mcp_backchannel: bool = False
+    #: How long a stateful MCP session survives without an HTTP request. It must
+    #: outlast the longest tool call a client leaves waiting on a person --
+    #: ``delegated_wait`` above all -- or the session (and with it the back
+    #: channel) is discarded mid-call. Only read when ``mcp_backchannel`` is on.
+    mcp_session_idle_timeout: float = 1800.0
     webhook_host: str = "0.0.0.0"
     webhook_port: int = 18080
     #: The browser-facing surface: delegated confirmation pages and the
@@ -343,6 +355,8 @@ class ServiceSettings:
             rest_port=_int_env("GHAT_REST_PORT", 8000),
             mcp_host=os.getenv("GHAT_MCP_HOST", "0.0.0.0"),
             mcp_port=_int_env("GHAT_MCP_PORT", 8001),
+            mcp_backchannel=_bool_env("GHAT_MCP_BACKCHANNEL", False),
+            mcp_session_idle_timeout=_float_env("GHAT_MCP_SESSION_IDLE_TIMEOUT", 1800.0),
             webhook_host=os.getenv("GHAT_WEBHOOK_HOST", "0.0.0.0"),
             webhook_port=_int_env("GHAT_WEBHOOK_PORT", 18080),
             web_host=os.getenv("GHAT_WEB_HOST", "0.0.0.0"),

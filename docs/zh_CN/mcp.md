@@ -120,6 +120,8 @@ delegated_wait(token=<uuid>, timeout=300)                  → completed / decli
 
 **默认情况下不会发生。** 本服务以 stateless Streamable HTTP 暴露 MCP，没有回程通道：请求发不回去，工具回答就是 `url`、`display_origin`、`purpose_label`、`expires_at`，没有 `elicitation` 字段。这是正常路径，不是降级。不要在提示词或接入指南里承诺宿主内弹窗；展示 URL 即可。
 
+需要宿主真正呈现链接的部署设 `GHAT_MCP_BACKCHANNEL=1`：端点改用 2025-era 有状态会话（`initialize` → `2025-11-25`、`Mcp-Session-Id`、GET 流），支持的客户端会收到 elicitation。会话在进程内，因此要单 worker 或粘性路由；代理不得缓冲两条 SSE 流；`GHAT_MCP_SESSION_IDLE_TIMEOUT` 必须长于 `delegated_wait`，否则会话在等待中被丢弃。完成通知只发给真正收到过该链接的那条会话，且只发一次。
+
 无论哪种情况，决定本身都不受影响：它发生在页面上，对着已登录会话，经过 step-up 检查并留下审计。`accept` / `decline` / `cancel` 从不决定、执行或跳过任何事；表单型 elicitation 也不能替代——那会丢掉状态机、授权窗口与审计，还可能把机密经模型带回来。
 
 ## Resources

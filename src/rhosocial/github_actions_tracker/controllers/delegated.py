@@ -537,6 +537,47 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             return None
         return record.effective_state(_now())
 
+    async def record_elicitation(self, token: str, *, session: str) -> None:
+        """Note the one MCP conversation a URL elicitation was delivered on.
+
+        The condition is "no conversation yet", so the first delivery wins: a
+        link is issued once, and a later writer would claim an interaction it
+        never had. An unknown token updates nothing.
+        """
+        if not session:
+            return
+        async with self.connection():
+            await (
+                AsyncDelegatedLinkRecord.query()
+                .where(
+                    (AsyncDelegatedLinkRecord.c.token == token)
+                    & AsyncDelegatedLinkRecord.c.elicitation_session.is_null()
+                )
+                .update_all({"elicitation_session": session})
+            )
+
+    async def claim_elicitation_completion(self, token: str, *, session: str) -> bool:
+        """Take the one completion notification this link owes ``session``.
+
+        One conditional update is the whole claim: the row must still have no
+        notification, and its recorded conversation must be this one.
+        ``affected == 1`` is the only case that returns ``True``, so two waits
+        racing on one link cannot both notify.
+        """
+        if not session:
+            return False
+        async with self.connection():
+            affected = await (
+                AsyncDelegatedLinkRecord.query()
+                .where(
+                    (AsyncDelegatedLinkRecord.c.token == token)
+                    & (AsyncDelegatedLinkRecord.c.elicitation_session == session)
+                    & AsyncDelegatedLinkRecord.c.elicitation_notified_at.is_null()
+                )
+                .update_all({"elicitation_notified_at": _now()})
+            )
+        return affected == 1
+
     # -- mapping --------------------------------------------------------------
 
     def _delegation(
@@ -705,6 +746,12 @@ class LateBoundDelegatedLinkStore:
 
     async def state(self, token: str) -> str | None:
         return await self._store().state(token)
+
+    async def record_elicitation(self, token: str, *, session: str) -> None:
+        return await self._store().record_elicitation(token, session=session)
+
+    async def claim_elicitation_completion(self, token: str, *, session: str) -> bool:
+        return await self._store().claim_elicitation_completion(token, session=session)
 
 
 def _reasons(record: AsyncDelegatedLinkRecord) -> DelegationReasons | None:

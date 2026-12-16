@@ -243,7 +243,11 @@ def _serve_mcp(args: argparse.Namespace, settings: Any) -> None:
             usages=DELEGATED_PURPOSES.values(),
         )
     _serve(
-        lambda: create_mcp_app(delegated_store=store),
+        lambda: create_mcp_app(
+            delegated_store=store,
+            backchannel=settings.mcp_backchannel,
+            session_idle_timeout=settings.mcp_session_idle_timeout,
+        ),
         args.host,
         args.port,
         ssl_certfile=settings.mcp_ssl_certfile,
@@ -387,6 +391,8 @@ def _serve_many(
                                 create_mcp_app(
                                     container=container,
                                     delegated_store=mcp_store,
+                                    backchannel=settings.mcp_backchannel,
+                                    session_idle_timeout=settings.mcp_session_idle_timeout,
                                 ),
                                 host=host,
                                 port=port,

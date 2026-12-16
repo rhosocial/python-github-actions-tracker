@@ -153,6 +153,14 @@ class DelegatedLinkRecord(ActiveRecord):
     result_expires_at: datetime | None = None
     result_viewed_at: datetime | None = None
     cancelled_at: datetime | None = None
+    #: The MCP conversation a URL elicitation for this link was actually
+    #: delivered on: written only after the host answered, and never rewritten.
+    #: It is what entitles that one conversation to a completion notification.
+    elicitation_session: str | None = None
+    #: When that conversation was told the interaction ended. At most one
+    #: notification per link, claimed by a conditional update; a notification
+    #: failure is not retried, because no business state depends on it.
+    elicitation_notified_at: datetime | None = None
 
     # ---- behavior -----------------------------------------------------------
 
@@ -240,6 +248,14 @@ class AsyncDelegatedLinkRecord(AsyncActiveRecord):
     result_expires_at: datetime | None = None
     result_viewed_at: datetime | None = None
     cancelled_at: datetime | None = None
+    #: The MCP conversation a URL elicitation for this link was actually
+    #: delivered on: written only after the host answered, and never rewritten.
+    #: It is what entitles that one conversation to a completion notification.
+    elicitation_session: str | None = None
+    #: When that conversation was told the interaction ended. At most one
+    #: notification per link, claimed by a conditional update; a notification
+    #: failure is not retried, because no business state depends on it.
+    elicitation_notified_at: datetime | None = None
 
     # ---- behavior -----------------------------------------------------------
 
