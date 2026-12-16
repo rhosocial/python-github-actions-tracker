@@ -402,6 +402,17 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 > 而是库的兜底掩蔽缺陷：`AsyncBackendPool.transaction()` 的 `except` 会用 rollback 的
 > `TransactionError` 覆盖原始异常，真正的错误（例如重复插入的 `IntegrityError`）被藏起来了。
 
+## 国际化（Web 界面）
+
+界面语言固定为联合国六种工作语言：`en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，源语言 `en`。
+中文一律按现代汉语（简体中文）交付，`zh-TW` / `zh-Hant` 等标签也归一化为 `zh_CN`；
+其他语言就近匹配（`fr-*`→`fr`、`es-*`→`es`、`ar-*`→`ar`、`ru-*`→`ru`；`pt`/`gl`/`ca`→`es`、
+`uk`/`be`→`ru`、`fa`/`ur`→`ar`），其余回落 `en`。目录在
+`adapters/web/locales/<code>/LC_MESSAGES/messages.po`，UTF-8，保留占位符。
+
+阿拉伯语为 RTL：`base.html` 必须输出 `dir="rtl"`，样式不得用物理左右承载布局关键规则。
+语言切换器列出六种语言的本语言名。界面文案与方向按静态渲染测试验证，不为此走登录流程。
+
 ## 技术栈
 
 - **ORM**: rhosocial-activerecord（PostgreSQL 后端）
