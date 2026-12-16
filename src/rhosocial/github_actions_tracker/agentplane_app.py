@@ -23,7 +23,7 @@ import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -3048,7 +3048,11 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         common = {
             "headers": headers,
             "purpose": delegation.purpose,
-            "expires_at": expires.isoformat() if expires is not None else "",
+            "expires_at": (
+                expires.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                if expires is not None
+                else ""
+            ),
             # The service-owned labels, in the viewer's language. A model's own
             # wording never reaches this page.
             "reason_labels": reasons.label(locale) if reasons is not None else (),

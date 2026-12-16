@@ -6,34 +6,38 @@
 
 {% block content %}
 <section class="card card--narrow">
-  <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
+  <div class="stack">
+    <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
 
-  {% if reason_labels %}
-  <h2>{{ gettext("Why this was requested") }}</h2>
-  <ul class="plain-list">
-    {% for code, label in reason_labels %}
-    <li><span class="mono">{{ code }}</span> — {{ label }}</li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-
-  {% if fields %}
-  <dl class="detail-list">
-    {% for name, value in fields.items() %}
-    <dt>{{ gettext(name) }}</dt><dd class="mono">{{ value }}</dd>
-    {% endfor %}
-  </dl>
-  {% endif %}
-
-  <form method="post" action="{{ form_path }}">
-    {{ csrf_input(csrf_field, csrf_token) }}
-    <label class="field">
-      <span>{{ gettext("New token") }}</span>
-      <input type="password" name="token" autocomplete="off" required>
-    </label>
-    <div class="form-actions">
-      <button class="button" type="submit">{{ gettext("Confirm") }}</button>
+    {% if reason_labels %}
+    <div>
+      <h2>{{ gettext("Why this was requested") }}</h2>
+      <ul class="plain-list">
+        {% for code, label in reason_labels %}
+        <li><span class="mono">{{ code }}</span> — {{ label }}</li>
+        {% endfor %}
+      </ul>
     </div>
-  </form>
+    {% endif %}
+
+    {% if fields %}
+    <dl class="detail-list">
+      {% for name, value in fields.items() %}
+      <dt>{{ gettext(name) }}</dt><dd class="mono">{{ value }}</dd>
+      {% endfor %}
+    </dl>
+    {% endif %}
+
+    <form method="post" action="{{ form_path }}" class="stack">
+      {{ csrf_input(csrf_field, csrf_token) }}
+      <label class="field">
+        <span>{{ gettext("New token") }}</span>
+        <input type="password" name="token" autocomplete="off" required>
+      </label>
+      <div class="form-actions">
+        <button class="button" type="submit">{{ gettext("Confirm") }}</button>
+      </div>
+    </form>
+  </div>
 </section>
 {% endblock %}
