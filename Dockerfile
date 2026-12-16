@@ -40,16 +40,13 @@ ENV PIP_NO_CACHE_DIR=1 \
 
 # psycopg ships binary wheels for amd64 and arm64, the two platforms this
 # project publishes; the remaining ones compile against libpq, which needs a
-# toolchain in the builder stage only -- never the runtime layer. git is always
-# required: the sibling dependencies install from git URLs, and pip shells out
-# to the git binary for those.
+# toolchain in the builder stage only -- never the runtime layer. No git is
+# needed: every sibling is a local build context, not a git URL.
 RUN set -eux; \
     case "$TARGETPLATFORM" in \
-      linux/amd64 | linux/arm64) \
-        apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
-        && rm -rf /var/lib/apt/lists/* ;; \
+      linux/amd64 | linux/arm64) ;; \
       *) \
-        apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+        apt-get update && apt-get install -y --no-install-recommends \
         gcc libpq-dev && rm -rf /var/lib/apt/lists/* ;; \
     esac
 
@@ -60,18 +57,18 @@ ENV PATH="/opt/venv/bin:$PATH"
 # project's requirements resolve against them, and installing it first would
 # send pip to PyPI for versions that are not published there.
 #
-# `ghat orm` needs the core package's model CLI, which the release line above
-# has carried since #138 (v1.0.0.dev30) -- so the image already works, and the
-# ref only needs cutting again when a newer core is wanted. The wrapper
-# resolves the CLI by import and says which version it expects if it is absent.
-RUN pip install "git+https://github.com/rhosocial/python-activerecord.git@release/v1.0.0.dev30" \
-    && pip install "git+https://github.com/rhosocial/python-activerecord-postgres.git@release/v1.0.0.dev17" \
-    && pip install "git+https://github.com/rhosocial/python-mcpserver.git@main"
+# All four are mounted as named build contexts. Core and its Postgres backend
+# come from the feature pair (both backend-suggestions):
+# the core renamed its DDL mixins and split the ALTER answer per operation, and
+# the Postgres branch is kept in step with that API. Release/dev17 still speaks
+# the old names.
+COPY --from=activerecord . /build/activerecord
+COPY --from=activerecord-postgres . /build/activerecord-postgres
+COPY --from=mcpserver . /build/mcpserver
+RUN pip install /build/activerecord /build/activerecord-postgres /build/mcpserver
 
-# The agentplane shell is not on an index: the build mounts the sibling as the
-# named context ``agentplane`` (see docker-bake.hcl and images.yml). Keeping it
-# a named context means the tracker context stays the tracker, and a local
-# build can point the name at a worktree without copying sources.
+# The agentplane shell is not on an index either; the same named-context rule
+# applies (see docker-bake.hcl and images.yml).
 COPY --from=agentplane . /build/agentplane
 RUN pip install "/build/agentplane[mcp]"
 

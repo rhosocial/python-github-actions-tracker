@@ -1,4 +1,4 @@
-# .github/workflows/images.yml
+﻿# .github/workflows/images.yml
 #
 # Publishes the service image to the registries a deployment can reach:
 # Aliyun (`registry.cn-shanghai.aliyuncs.com/vistart_public/github-actions-tracker`, domestic
@@ -44,6 +44,18 @@ on:
         description: "python-agentplane ref to bake into the image"
         required: false
         default: "main"
+      activerecord_ref:
+        description: "python-activerecord ref (newest line, not on release yet)"
+        required: false
+        default: "feature/backend-suggestions"
+      activerecord_postgres_ref:
+        description: "python-activerecord-postgres ref"
+        required: false
+        default: "feature/backend-suggestions"
+      mcpserver_ref:
+        description: "python-mcpserver ref"
+        required: false
+        default: "main"
 
 concurrency:
   # Per-commit: a newer dispatch of the same commit supersedes its own in-flight
@@ -71,11 +83,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # The siblings come from git inside the Dockerfile, so only this
-      # repository needs checking out. Agentplane is different: it is not on an
-      # index, so it is checked out beside this repo and mounted as the
-      # Dockerfile's named context. A dispatch can name the ref to bake (a
-      # feature branch during development, `main` for a release).
+      # The siblings are not on an index, so they are checked out beside this
+      # repo and mounted as the Dockerfile's named contexts. A dispatch names
+      # the ref to bake (a feature branch during development, a release line
+      # for production).
       - name: Check out this repository
         uses: actions/checkout@v4
 
@@ -84,7 +95,28 @@ jobs:
         with:
           repository: rhosocial/python-agentplane
           ref: ${{ inputs.agentplane_ref }}
-          path: agentplane
+          path: siblings/agentplane
+
+      - name: Check out the activerecord sibling
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-activerecord
+          ref: ${{ inputs.activerecord_ref }}
+          path: siblings/activerecord
+
+      - name: Check out the postgres backend sibling
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-activerecord-postgres
+          ref: ${{ inputs.activerecord_postgres_ref }}
+          path: siblings/activerecord-postgres
+
+      - name: Check out the mcpserver sibling
+        uses: actions/checkout@v4
+        with:
+          repository: rhosocial/python-mcpserver
+          ref: ${{ inputs.mcpserver_ref }}
+          path: siblings/mcpserver
 
       # The image is published worldwide; a proxy is a mainland-China runtime
       # choice. Keep it out of the build inputs rather than discovering it in a
@@ -226,7 +258,10 @@ jobs:
           context: .
           file: ./Dockerfile
           build-contexts: |
-            agentplane=./agentplane
+            agentplane=siblings/agentplane
+            activerecord=siblings/activerecord
+            activerecord-postgres=siblings/activerecord-postgres
+            mcpserver=siblings/mcpserver
           platforms: linux/amd64,linux/arm64
           push: ${{ steps.publish.outputs.push == 'true' }}
           # The Aliyun registry rejects OCI attestation manifests
@@ -239,3 +274,7 @@ jobs:
             GIT_BUILD_NUMBER=${{ github.run_number }}
             GIT_BUILT_AT=${{ steps.stamp.outputs.built_at }}
           tags: ${{ steps.publish.outputs.list }}
+
+
+
+

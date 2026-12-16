@@ -17,11 +17,28 @@ variable "REGISTRY" {
   default = ""
 }
 
-# The agentplane sibling, mounted as the Dockerfile's named context. CI points
-# this at the checkout under ./agentplane; a local build points it at the
-# worktree it wants that image to contain.
+# The sibling sources, mounted as the Dockerfile's named contexts. CI points
+# these at the checkouts under ./siblings; a local build points them at the
+# worktrees it wants that image to contain.
+#
+# The core and Postgres defaults are the feature pair
+# (both feature/backend-suggestions): the core's
+# renamed mixins and per-operation ALTER answers require that backend branch.
+# mcpserver / agentplane follow main.
 variable "AGENTPLANE_CONTEXT" {
   default = "../python-agentplane"
+}
+
+variable "ACTIVERECORD_CONTEXT" {
+  default = "../python-activerecord"
+}
+
+variable "ACTIVERECORD_POSTGRES_CONTEXT" {
+  default = "../python-activerecord-postgres"
+}
+
+variable "MCPSERVER_CONTEXT" {
+  default = "../python-mcpserver"
 }
 
 group "default" {
@@ -35,7 +52,12 @@ function "tag" {
 
 target "github-actions-tracker" {
   dockerfile = "Dockerfile"
-  contexts   = { agentplane = AGENTPLANE_CONTEXT }
+  contexts = {
+    agentplane           = AGENTPLANE_CONTEXT
+    activerecord         = ACTIVERECORD_CONTEXT
+    activerecord-postgres = ACTIVERECORD_POSTGRES_CONTEXT
+    mcpserver            = MCPSERVER_CONTEXT
+  }
   platforms  = ["linux/amd64", "linux/arm64/v8"]
   tags       = [tag("github-actions-tracker")]
 }
