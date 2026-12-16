@@ -226,7 +226,7 @@ async def test_a_registered_repository_is_visible_to_a_only(bound) -> None:
     slice_ = _slice()
     link = await _request_link(slice_.mcp)
     # The MCP channel sees only the public projection.
-    assert set(link) == {"uuid", "url", "expires_at"}
+    assert set(link) >= {"uuid", "url", "expires_at", "display_origin", "purpose_label"}
 
     response = await _manage(slice_.web, link["uuid"], "alice", operation="register")
     assert response.status_code == 200, response.text

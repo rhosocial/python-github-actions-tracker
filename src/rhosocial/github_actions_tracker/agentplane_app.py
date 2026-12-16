@@ -26,6 +26,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -72,6 +73,7 @@ from rhosocial.agentplane.security.delegated.base import (
     ONE_OR_MORE,
     ReasonCode,
     ReasonPolicy,
+    actor_requester,
 )
 from rhosocial.agentplane.security.delegated.store.async_ import (
     AsyncDelegatedLinkStore,
@@ -2659,6 +2661,7 @@ UPDATE_PAT_USAGE = UsageEntry(
     param_mapping={"user": "user", "name": "credential_name"},
     subject_binding=True,
     reasons=UPDATE_PAT_REASONS,
+    label="Rotate a stored GitHub token",
 )
 
 #: The registered use of a repository-management link. Same binding and same
@@ -2670,6 +2673,7 @@ MANAGE_REPOS_USAGE = UsageEntry(
     param_mapping={"user": "user"},
     subject_binding=True,
     reasons=MANAGE_REPOS_REASONS,
+    label="Manage repository access",
 )
 
 #: Every delegated purpose this service registers, by purpose name.
@@ -2732,14 +2736,15 @@ class RequestDelegatedLink(AsyncAction):
         link = await self._store.issue(
             purpose=data.purpose,
             subject=ctx.identity.subject,
+            requester=actor_requester(ctx),
             reason_codes=data.reason_codes,
             **fields,
         )
-        return {
-            "uuid": link.uuid,
-            "url": link.url,
-            "expires_at": link.expires_at.isoformat(),
-        }
+        body = _link_projection(link, await self._store.get_usage(data.purpose))
+        elicitation = await _elicit_link(ctx, link, body["purpose_label"])
+        if elicitation is not None:
+            body["elicitation"] = elicitation
+        return body
 
 
 class RequestRepoManagementInput(PydanticInput):
@@ -2785,14 +2790,15 @@ class RequestRepoManagement(AsyncAction):
         link = await self._store.issue(
             purpose=MANAGE_REPOS_PURPOSE,
             subject=ctx.identity.subject,
+            requester=actor_requester(ctx),
             reason_codes=data.reason_codes,
             **fields,
         )
-        return {
-            "uuid": link.uuid,
-            "url": link.url,
-            "expires_at": link.expires_at.isoformat(),
-        }
+        body = _link_projection(link, await self._store.get_usage(MANAGE_REPOS_PURPOSE))
+        elicitation = await _elicit_link(ctx, link, body["purpose_label"])
+        if elicitation is not None:
+            body["elicitation"] = elicitation
+        return body
 
 
 def repo_management_request_spec(store: AsyncDelegatedLinkStore) -> ActionSpec:
@@ -2823,6 +2829,45 @@ def repo_management_request_spec(store: AsyncDelegatedLinkStore) -> ActionSpec:
             open_world_hint=False,
         ),
     )
+
+
+def _link_projection(link: Any, usage: UsageEntry | None) -> dict[str, Any]:
+    """What the model may show: the link, its origin, and a short label."""
+    parts = urlsplit(link.url)
+    label = (usage.label or usage.purpose) if usage is not None else ""
+    return {
+        "uuid": link.uuid,
+        "url": link.url,
+        "display_origin": f"{parts.scheme}://{parts.netloc}" if parts.netloc else "",
+        "purpose_label": label,
+        "expires_at": link.expires_at.isoformat(),
+    }
+
+
+async def _elicit_link(
+    ctx: ActionContext, link: Any, label: str
+) -> dict[str, Any] | None:
+    """Ask a URL-elicitation client to present the link, when it can.
+
+    A client that does not advertise URL elicitation gets the link in the tool
+    answer instead; nothing about the decision or its audit changes either way.
+    """
+    elicitation = ctx.transport.get("elicitation")
+    if elicitation is None or not getattr(elicitation, "supports_url", False):
+        return None
+    origin = _link_projection(link, None)["display_origin"]
+    try:
+        action = await elicitation.url(
+            message=(
+                f"Approve {label} at {origin}. Open only that address; the token "
+                "is typed there, never in chat."
+            ),
+            url=link.url,
+            elicitation_id=link.uuid,
+        )
+    except Exception:  # noqa: BLE001 - fall back to showing the URL
+        return None
+    return {"action": action}
 
 
 def delegated_link_specs(

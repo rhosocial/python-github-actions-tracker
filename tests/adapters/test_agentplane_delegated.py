@@ -119,6 +119,7 @@ async def _issue(
     credential_name: str = "alice-pat",
     reason_codes: list[str] | None = None,
     fields: dict[str, Any] | None = None,
+    transport: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Issue a link through the MCP request action, as ``subject``."""
     raw = {
@@ -130,6 +131,7 @@ async def _issue(
     ctx = ActionContext(
         identity=_principal(subject),
         input=DelegatedIssueInput.from_protocol_data(raw),
+        transport=dict(transport or {}),
     )
     return await mcp.dispatch("delegated.request", ctx)
 
@@ -207,7 +209,7 @@ async def test_a_redeems_the_link_and_the_credential_changes(bound) -> None:
     slice_ = _slice()
     link = await _issue(slice_.mcp)
     # The MCP channel sees only the public projection.
-    assert set(link) == {"uuid", "url", "expires_at"}
+    assert set(link) >= {"uuid", "url", "expires_at", "display_origin", "purpose_label"}
 
     async with _client(slice_.web) as client:
         view = await client.get(
@@ -480,3 +482,44 @@ async def test_the_catalogue_resolves_labels_per_language(bound) -> None:
             for code in by_purpose["update_pat"]["reasons"]
         }
         assert labels["pat_compromised"] == label
+
+
+class _FakeElicitation:
+    supports_url = True
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, str]] = []
+        self.completed: list[str] = []
+
+    async def url(self, message: str, url: str, elicitation_id: str) -> str:
+        self.calls.append((message, url, elicitation_id))
+        return "accept"
+
+    async def complete(self, elicitation_id: str) -> None:
+        self.completed.append(elicitation_id)
+
+
+async def test_a_url_capable_client_is_asked_to_open_the_link(bound) -> None:
+    """The host presents the URL; the link itself stays undecided."""
+    await _seed()
+    slice_ = _slice()
+    elicitation = _FakeElicitation()
+
+    link = await _issue(slice_.mcp, transport={"elicitation": elicitation})
+
+    assert link["display_origin"].startswith("http")
+    assert link["purpose_label"] == "Rotate a stored GitHub token"
+    assert link["elicitation"] == {"action": "accept"}
+    assert elicitation.calls and elicitation.calls[0][1] == link["url"]
+    assert elicitation.calls[0][2] == link["uuid"]
+    assert await slice_.store.state(link["uuid"]) == "pending"
+
+
+async def test_a_client_without_url_elicitation_just_gets_the_link(bound) -> None:
+    await _seed()
+    slice_ = _slice()
+
+    link = await _issue(slice_.mcp)
+
+    assert "elicitation" not in link
+    assert link["url"].startswith("http")

@@ -64,6 +64,13 @@ DELEGATED_INSTRUCTIONS = """
 - Both calls require reason_codes. Read delegated_purposes first: it lists each
   purpose's allowed codes with labels and cardinality. Free text, an empty
   selection, or a code from another purpose is refused (delegation.reason_*).
+- Show the link's display_origin (scheme and host) next to purpose_label, and
+  never open the URL automatically or fetch it yourself. Only the address in
+  `url` is the confirmation page; a different host is not this service.
+- When the client supports URL elicitation the host presents the link and the
+  answer carries `elicitation.action` (accept / decline / cancel). That is only
+  whether the person opened it: the decision and its result still come from
+  delegated_wait, which reports declined / cancelled / expired / completed.
 """
 
 
