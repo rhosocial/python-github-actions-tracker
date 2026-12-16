@@ -36,6 +36,7 @@ from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import (
     AsyncCaptureJob,
     AsyncDelegatedLinkRecord,
+    AsyncDelegationEvent,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncJob,
@@ -75,6 +76,7 @@ ASYNC_MODELS: tuple[type, ...] = (
     AsyncGhatUserTombstone,
     AsyncCaptureJob,
     AsyncDelegatedLinkRecord,
+    AsyncDelegationEvent,
 )
 
 

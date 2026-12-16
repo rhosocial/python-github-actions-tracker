@@ -47,6 +47,7 @@ EXPECTED_TABLES = (
     "ghat_webhook_delivery",
     "ghat_capture_jobs",
     "ghat_delegated_links",
+    "ghat_delegation_events",
     "ghat_pat_credentials",
 )
 

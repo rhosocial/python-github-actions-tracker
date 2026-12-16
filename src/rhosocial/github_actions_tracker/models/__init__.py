@@ -30,6 +30,7 @@ from .attempt import AsyncRunAttempt, RunAttempt
 from .binding import AsyncRepositoryBinding, RepositoryBinding
 from .capture_job import AsyncCaptureJob, CaptureJob
 from .delegated_link import AsyncDelegatedLinkRecord, DelegatedLinkRecord
+from .delegation_event import AsyncDelegationEvent, DelegationEvent
 from .job import AsyncJob, Job
 from .log import AsyncJobLog, AsyncStepLog, JobLog, StepLog
 from .pat_credential import AsyncPatCredential, PatCredential
@@ -70,6 +71,7 @@ _MODEL_CLASSES: tuple[type, ...] = (
     WebhookDelivery,
     CaptureJob,
     DelegatedLinkRecord,
+    DelegationEvent,
     AsyncPatCredential,
     AsyncRepositoryBinding,
     AsyncRepository,
@@ -85,6 +87,7 @@ _MODEL_CLASSES: tuple[type, ...] = (
     AsyncUserRepository,
     AsyncWebhookDelivery,
     AsyncCaptureJob,
+    AsyncDelegationEvent,
 )
 
 
@@ -143,6 +146,7 @@ __all__ = [
     "UserRepository",
     "CaptureJob",
     "DelegatedLinkRecord",
+    "DelegationEvent",
     # async twins
     "AsyncPatCredential",
     "AsyncRepositoryBinding",
@@ -160,6 +164,7 @@ __all__ = [
     "AsyncUserRepository",
     "AsyncCaptureJob",
     "AsyncDelegatedLinkRecord",
+    "AsyncDelegationEvent",
     "identity_fingerprint",
     # constants
     "EVENT_WORKFLOW_JOB",
