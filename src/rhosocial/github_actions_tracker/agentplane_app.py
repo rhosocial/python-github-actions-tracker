@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -117,6 +118,8 @@ from .authorization.snapshot import WebhookDecision
 from .build import build_info
 from .controllers.delegated import DatabaseDelegatedLinkStore
 from .views import CAPTURE_STATE_NAMES
+
+log = logging.getLogger("rhosocial.github_actions_tracker")
 
 TOOL_NAME = "ci_status"
 
@@ -2856,7 +2859,11 @@ async def _elicit_link(
     answer instead; nothing about the decision or its audit changes either way.
     """
     elicitation = ctx.transport.get("elicitation")
-    if elicitation is None or not getattr(elicitation, "supports_url", False):
+    if elicitation is None:
+        log.info("this MCP client offers no elicitation capability")
+        return None
+    if not getattr(elicitation, "supports_url", False):
+        log.info("this MCP client does not support URL elicitation")
         return None
     origin = _link_projection(link, None)["display_origin"]
     try:
@@ -2868,7 +2875,8 @@ async def _elicit_link(
             url=link.url,
             elicitation_id=link.uuid,
         )
-    except Exception:  # noqa: BLE001 - fall back to showing the URL
+    except Exception as exc:  # noqa: BLE001 - fall back to showing the URL
+        log.warning("URL elicitation failed: %s", exc, exc_info=True)
         return None
     return {"action": action}
 
