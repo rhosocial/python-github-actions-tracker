@@ -1916,7 +1916,7 @@ RepositoryRunsResourceInput = mapping_input(
 
 
 class ReadRunStatusResource(AsyncAction):
-    """``the tracker://runs/{run_id}/status``: the stored status of one run."""
+    """``tracker://runs/{run_id}/status``: the stored status of one run."""
 
     def __init__(self, container: Any) -> None:
         self._container = container
@@ -1942,7 +1942,7 @@ class ReadRunStatusResource(AsyncAction):
 
 
 class ReadRepositoryRunsResource(AsyncAction):
-    """``the tracker://repositories/{repo_full_name}/runs``: recent stored runs."""
+    """``tracker://repositories/{repo_full_name}/runs``: recent stored runs."""
 
     def __init__(self, container: Any) -> None:
         self._container = container
@@ -1982,7 +1982,7 @@ def mcp_resource_specs(container: Any) -> tuple[ActionSpec, ...]:
             credential="required",
             surfaces=frozenset({"mcp"}),
             mcp_resource=McpResourceBinding(
-                uri="the tracker://runs/{run_id}/status",
+                uri="tracker://runs/{run_id}/status",
                 name="run-status",
                 description="A run's stored status, read locally.",
             ),
@@ -1997,7 +1997,7 @@ def mcp_resource_specs(container: Any) -> tuple[ActionSpec, ...]:
             credential="required",
             surfaces=frozenset({"mcp"}),
             mcp_resource=McpResourceBinding(
-                uri="the tracker://repositories/{repo_full_name}/runs",
+                uri="tracker://repositories/{repo_full_name}/runs",
                 name="repository-runs",
                 description="The most recent stored runs of a repository.",
             ),
@@ -2543,14 +2543,20 @@ def build_cli_application(container: Any) -> AsyncApplication:
 # A delegated link is a one-time, purpose-bound browser confirmation: the MCP
 # tool issues it, the model only ever sees uuid/url/expires_at, and whatever the
 # browser types (a new PAT, a repository to register) reaches the target action
-# through the page, never through the link record. Two purposes are registered:
-# rotating a stored PAT, and managing a user's repository access.
+# through the page, never through the link record. Three purposes are registered:
+# adding a first PAT, rotating a stored PAT, and managing repository access.
 
 #: Purpose name registered in the delegated store.
 UPDATE_PAT_PURPOSE = "update_pat"
 
 #: Action a redeemed link forwards into.
 UPDATE_PAT_TARGET = "pat.update"
+
+#: Purpose for adding a PAT the caller does not have yet.
+ADD_PAT_PURPOSE = "add_pat"
+
+#: Action a redeemed add-PAT link forwards into.
+ADD_PAT_TARGET = "pat.add"
 
 #: Purpose for registering/unregistering a user's repository access.
 MANAGE_REPOS_PURPOSE = "manage_repos"
@@ -2623,6 +2629,50 @@ UPDATE_PAT_REASONS = ReasonPolicy(
 )
 
 
+#: Why a PAT needs to be added. A new user has no alias to rotate, so the
+#: vocabulary is about the first binding, not a replacement.
+ADD_PAT_REASONS = ReasonPolicy(
+    codes={
+        "pat_missing": _reason(
+            "pat_missing",
+            {
+                "en": "No stored token exists yet",
+                "zh_CN": "尚未保存令牌",
+                "ar": "لا يوجد رمز مخزَّن بعد",
+                "fr": "Aucun jeton enregistré pour le moment",
+                "ru": "Сохранённого токена ещё нет",
+                "es": "Todavía no hay ningún token guardado",
+            },
+        ),
+        "scope_updated": _reason(
+            "scope_updated",
+            {
+                "en": "The required GitHub permissions changed",
+                "zh_CN": "所需的 GitHub 权限发生变化",
+                "ar": "تغيَّرت أذونات GitHub المطلوبة",
+                "fr": "Les autorisations GitHub requises ont changé",
+                "ru": "Требуемые разрешения GitHub изменились",
+                "es": "Los permisos de GitHub necesarios han cambiado",
+            },
+            risk="consent",
+        ),
+        "pat_expired": _reason(
+            "pat_expired",
+            {
+                "en": "The previous token expired",
+                "zh_CN": "之前的令牌已过期",
+                "ar": "انتهت صلاحية الرمز السابق",
+                "fr": "Le jeton précédent a expiré",
+                "ru": "Срок действия предыдущего токена истёк",
+                "es": "El token anterior ha caducado",
+            },
+        ),
+    },
+    cardinality=EXACTLY_ONE,
+    version=1,
+)
+
+
 #: Why repository access needs to be changed. A link may carry more than one
 #: reason (registering a missing repository and changing access, for example).
 MANAGE_REPOS_REASONS = ReasonPolicy(
@@ -2681,6 +2731,18 @@ UPDATE_PAT_USAGE = UsageEntry(
     label="Rotate a stored GitHub token",
 )
 
+#: The registered use of a first PAT binding. The alias may be prefilled by the
+#: link (`credential_name`) or typed on the page; the token is always typed.
+ADD_PAT_USAGE = UsageEntry(
+    purpose=ADD_PAT_PURPOSE,
+    ttl_seconds=300,
+    target=ADD_PAT_TARGET,
+    param_mapping={"user": "user", "name": "credential_name"},
+    subject_binding=True,
+    reasons=ADD_PAT_REASONS,
+    label="Add a GitHub token",
+)
+
 #: The registered use of a repository-management link. Same binding and same
 #: one identity parameter; the operation and repository come from the form.
 MANAGE_REPOS_USAGE = UsageEntry(
@@ -2696,6 +2758,7 @@ MANAGE_REPOS_USAGE = UsageEntry(
 #: Every delegated purpose this service registers, by purpose name.
 DELEGATED_PURPOSES: dict[str, UsageEntry] = {
     UPDATE_PAT_USAGE.purpose: UPDATE_PAT_USAGE,
+    ADD_PAT_USAGE.purpose: ADD_PAT_USAGE,
     MANAGE_REPOS_USAGE.purpose: MANAGE_REPOS_USAGE,
 }
 
@@ -2983,6 +3046,76 @@ def update_pat_spec(container: Any) -> ActionSpec:
     )
 
 
+class AddPatInput(PydanticInput):
+    """Input of ``pat.add``: who, the alias to create, and the token.
+
+    ``token`` is a ``SecretStr`` excluded from repr, exactly like the rotation
+    input: the value is typed on the page and never becomes a link field.
+    """
+
+    user: str = Field(description="Subject the link was issued to")
+    name: str = Field(description="New credential alias")
+    token: SecretStr = Field(repr=False, description="The PAT value")
+    expires_at: datetime | None = None
+
+
+class AddPat(AsyncAction):
+    """Create a PAT owned by the authenticated subject.
+
+    Reached only through a redeemed link. An alias that already exists is a
+    conflict, not a silent overwrite: the caller must choose ``update_pat`` for
+    a credential they own, or a different alias for a new one.
+    """
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: AddPatInput = ctx.input
+        key = identity_key(ctx.identity)
+        if key is None:
+            raise Unauthenticated("adding a PAT requires a verified user identity")
+        directory = getattr(self._container, "directory", None)
+        if directory is None:
+            raise ServiceUnavailable("the user directory is not configured")
+        user = await _resolve_active_user(directory, key.issuer, key.subject)
+        if user.id is None or data.user != key.subject:
+            raise PermissionDenied("the delegated link does not belong to the caller")
+        try:
+            record = await self._container.token.add_token_for_user(
+                user_id=user.id,
+                name=data.name,
+                token=data.token.get_secret_value(),
+                expires_at=data.expires_at,
+            )
+        except Exception as exc:  # noqa: BLE001 - the adapter's mapping, made semantic
+            if type(exc).__name__ == "TokenAlreadyExistsError":
+                raise StateConflict(
+                    "This alias already exists. Use update_pat when the credential "
+                    "belongs to you, or choose a different alias.",
+                    details={"token_name": data.name},
+                ) from exc
+            raise _core_error(exc) from exc
+        return {"credential": f"pat/{record.name}", "added": True}
+
+
+def add_pat_spec(container: Any) -> ActionSpec:
+    """Declare the target of the ``add_pat`` link once."""
+    return ActionSpec(
+        id=ADD_PAT_TARGET,
+        action=AddPat(container),
+        track="async",
+        summary="Add a PAT after a delegated confirmation.",
+        input=AddPatInput,
+        scopes=frozenset(),
+        effect="write",
+        idempotent=False,
+        credential="required",
+        # A target reached through a forwarder, never through a shell.
+        surfaces=frozenset(),
+    )
+
+
 class ManageRepositoriesInput(PydanticInput):
     """Input of ``repo.manage``: one operation on one repository.
 
@@ -3081,6 +3214,14 @@ class TrackerLinkForwarder:
                 if name in form:
                     raw[name] = form[name]
             payload: Any = ManageRepositoriesInput.from_protocol_data(raw)
+        elif target == ADD_PAT_TARGET:
+            for name in ("credential_name", "token", "expires_at"):
+                if name in form:
+                    raw[name] = form[name] or None
+            if form.get("credential_name"):
+                raw["name"] = form["credential_name"]
+            raw.pop("credential_name", None)
+            payload = AddPatInput.from_protocol_data(raw)
         else:
             for name in ("token", "expires_at"):
                 if name in form:
@@ -3337,6 +3478,7 @@ def build_delegated_web_app(
         container=AsyncContainer(),
         actions=(
             AsyncMountedAction(spec=update_pat_spec(container), surface="target"),
+            AsyncMountedAction(spec=add_pat_spec(container), surface="target"),
             AsyncMountedAction(spec=manage_repositories_spec(container), surface="target"),
         ),
         surfaces={"target": arest_surface(access=AccessConfig(credential="bearer"))},

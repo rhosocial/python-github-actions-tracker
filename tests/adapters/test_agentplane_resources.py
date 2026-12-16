@@ -77,14 +77,14 @@ def _read(template, **params):
 def test_resources_are_published_from_specs() -> None:
     templates = _templates()
     assert set(templates) == {
-        "the tracker://runs/{run_id}/status",
-        "the tracker://repositories/{repo_full_name}/runs",
+        "tracker://runs/{run_id}/status",
+        "tracker://repositories/{repo_full_name}/runs",
     }
-    assert templates["the tracker://runs/{run_id}/status"].name == "run-status"
+    assert templates["tracker://runs/{run_id}/status"].name == "run-status"
 
 
 def test_run_status_resource_reads_the_controller() -> None:
-    template = _templates()["the tracker://runs/{run_id}/status"]
+    template = _templates()["tracker://runs/{run_id}/status"]
     payload = _read(template, run_id="7")
     assert payload["run_id"] == 7
     assert payload["status"] == "completed"
@@ -93,7 +93,7 @@ def test_run_status_resource_reads_the_controller() -> None:
 
 
 def test_repository_runs_resource_reads_the_controller() -> None:
-    template = _templates()["the tracker://repositories/{repo_full_name}/runs"]
+    template = _templates()["tracker://repositories/{repo_full_name}/runs"]
     payload = _read(template, repo_full_name="acme/demo")
     assert payload["repository"] == "acme/demo"
     assert payload["runs"][0]["run_id"] == 7
@@ -109,6 +109,6 @@ def test_resource_errors_are_reported_not_raised() -> None:
 
     server = _server(_Broken())
     templates = {t.uri_template: t for t in server._resource_manager.list_templates()}
-    payload = _read(templates["the tracker://runs/{run_id}/status"], run_id="7")
+    payload = _read(templates["tracker://runs/{run_id}/status"], run_id="7")
     assert payload["run_id"] == "7"
     assert payload["error"] == "RuntimeError: database down"

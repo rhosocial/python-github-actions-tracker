@@ -161,6 +161,17 @@ async def _stored_token(name: str) -> str:
 # --- the registered purpose ---------------------------------------------------
 
 
+def test_add_pat_is_the_registered_subject_bound_purpose() -> None:
+    usage = DELEGATED_PURPOSES["add_pat"]
+    assert usage.ttl_seconds == 300
+    assert usage.target == "pat.add"
+    assert usage.param_mapping == {"user": "user", "name": "credential_name"}
+    assert usage.subject_binding is True
+    assert usage.reasons is not None
+    assert set(usage.reasons.codes) == {"pat_missing", "scope_updated", "pat_expired"}
+    assert usage.reasons.cardinality == "exactly_one"
+
+
 def test_update_pat_is_the_registered_subject_bound_purpose() -> None:
     usage = DELEGATED_PURPOSES["update_pat"]
     assert usage.ttl_seconds == 300
@@ -453,6 +464,7 @@ async def test_the_purpose_catalogue_lists_this_service_vocabulary(bound) -> Non
     }
     labels = {code["code"]: code["label"] for code in by_purpose["update_pat"]["reasons"]}
     assert labels["pat_compromised"] == "令牌可能已泄露"
+    assert by_purpose["add_pat"]["reason_cardinality"] == "exactly_one"
     assert by_purpose["manage_repos"]["reason_cardinality"] == "one_or_more"
 
 

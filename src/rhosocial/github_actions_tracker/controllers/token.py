@@ -78,6 +78,33 @@ class TokenController(DatabaseConnectionMixin):
             )
         return self._view(record)
 
+    async def add_token_for_user(
+        self,
+        *,
+        user_id: int,
+        name: str,
+        token: str,
+        expires_at: datetime | None = None,
+    ) -> TokenRecord:
+        """Register a credential owned by one local user.
+
+        The operator path (:meth:`add_token`) leaves ``user_id`` empty and sees
+        every row. This path is the browser-confirmed user path: the row is
+        owned by the subject the link was issued to, and an alias that already
+        exists is refused by the provider rather than silently reassigned.
+        """
+        async with self.connection():
+            record = await self._provider().add(
+                token=token,
+                name=name,
+                client=self._probe,
+                expires_at=expires_at,
+                verify=True,
+            )
+            record.user_id = user_id
+            await record.save()
+        return self._view(record)
+
     async def ensure_token(
         self,
         name: str,

@@ -27,6 +27,8 @@ from rhosocial.agentplane.security.delegated.store.async_ import (
 
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import CREDENTIAL_SCOPE
 from rhosocial.github_actions_tracker.agentplane_app import (
+    ADD_PAT_PURPOSE,
+    ADD_PAT_USAGE,
     DELEGATED_PREFIX,
     MANAGE_REPOS_PURPOSE,
     MANAGE_REPOS_USAGE,
@@ -91,7 +93,18 @@ class _Tokens:
         user_id: int,
         expires_at: Any = None,
     ) -> Any:
-        self.calls.append({"name": name, "token": token, "user_id": user_id})
+        self.calls.append({"op": "rotate", "name": name, "token": token, "user_id": user_id})
+        return SimpleNamespace(name=name)
+
+    async def add_token_for_user(
+        self,
+        *,
+        name: str,
+        token: str,
+        user_id: int,
+        expires_at: Any = None,
+    ) -> Any:
+        self.calls.append({"op": "add", "name": name, "token": token, "user_id": user_id})
         return SimpleNamespace(name=name)
 
 
@@ -118,7 +131,7 @@ class _Slice:
     def __init__(self, *, step_up: Any = no_step_up) -> None:
         self.store = AsyncInMemoryDelegatedLinkStore(
             base_url="https://web.example",
-            usages=(UPDATE_PAT_USAGE, MANAGE_REPOS_USAGE),
+            usages=(UPDATE_PAT_USAGE, ADD_PAT_USAGE, MANAGE_REPOS_USAGE),
         )
         self.tokens = _Tokens()
         self.container = SimpleNamespace(
@@ -354,3 +367,33 @@ async def test_the_repository_page_submits_one_operation_in_place() -> None:
     assert answer["purpose"] == MANAGE_REPOS_PURPOSE
     assert slice_.container.directory.changes == [("register", 1, "alice/two")]
     assert await slice_.store.state(link.uuid) == "completed"
+
+
+async def test_the_add_pat_page_collects_alias_and_token_in_place() -> None:
+    slice_ = _Slice()
+    link = await slice_.store.issue(
+        purpose=ADD_PAT_PURPOSE,
+        subject="alice",
+        requester="mcp",
+        reason_codes=["pat_missing"],
+    )
+
+    async with _client(slice_.web) as client:
+        html = await _page(client, link.uuid)
+        assert 'name="credential_name"' in html
+        assert ADD_PAT_PURPOSE in html
+        csrf = _csrf(html)
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={"csrf_token": csrf, "credential_name": "alice-new", "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["state"] == "completed", answer
+    assert answer["purpose"] == ADD_PAT_PURPOSE
+    assert slice_.tokens.calls == [
+        {"op": "add", "name": "alice-new", "token": NEW_TOKEN, "user_id": 1}
+    ]
+    assert NEW_TOKEN not in response.text

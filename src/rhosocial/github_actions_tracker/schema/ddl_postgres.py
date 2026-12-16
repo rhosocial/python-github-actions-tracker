@@ -267,7 +267,13 @@ def _partition_clause(table: Table) -> Any:
     """
     from rhosocial.activerecord.backend.expression import Column as ColumnNode
     from rhosocial.activerecord.backend.expression import PartitionClause
-    from rhosocial.activerecord.backend.suggestion import PartitionStrategy
+
+    # The suggestion layer moved out of ``expression`` on the newest core line;
+    # keep the release line importable while the branch catches up.
+    try:
+        from rhosocial.activerecord.backend.suggestion import PartitionStrategy
+    except ImportError:  # release/dev30
+        from rhosocial.activerecord.backend.expression import PartitionStrategy
 
     d = dialect()
     return PartitionClause(

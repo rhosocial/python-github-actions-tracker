@@ -27,7 +27,6 @@ from rhosocial.github_actions_tracker.adapters.mcp.result import (
     MCPToolError,
     error_envelope,
     error_result,
-    origin,
     paged,
     set_request_origin,
     settings_url,
@@ -172,32 +171,22 @@ def test_error_result_points_at_settings_for_subscription() -> None:
     payload = error_result(RepositoryNotFoundError("not tracked"))
     assert payload["isError"] is True
     assert payload["error"]["code"] == "repository_not_subscribed"
+    assert "operator" in payload["error"]["hint"].lower()
     assert "token" not in json.dumps(payload).lower().replace("token.", "")
 
 
-def test_action_url_is_absolute_or_absent(monkeypatch) -> None:
-    """A settings path is only published when it can actually be opened.
+def test_repository_errors_do_not_send_a_user_to_the_operator_rest_path(monkeypatch) -> None:
+    """A browser user cannot open the bearer-only REST settings path.
 
-    A relative path is worse than none: the instructions tell a model to hand
-    the user the URL from the error, and a URL without a scheme cannot be
-    opened.
+    The actionable next step is a delegated link or an operator command, so no
+    ``action_url`` is published for repository/credential errors.
     """
     monkeypatch.delenv("GHAT_PUBLIC_BASE_URL", raising=False)
-    set_request_origin("")
-
-    assert error_result(RepositoryNotFoundError("x"))["error"].get("action_url") == ""
-    assert settings_url() == ""
-
     set_request_origin("https", "tracker.example.com")
-    assert error_result(RepositoryNotFoundError("x"))["error"]["action_url"] == (
-        "https://tracker.example.com/api/v1/repositories"
-    )
-    assert settings_url() == "https://tracker.example.com/api/v1/repositories"
 
-    # An explicit configuration beats whatever the caller put in its Host.
-    monkeypatch.setenv("GHAT_PUBLIC_BASE_URL", "https://ops.internal:8443/")
-    assert origin() == "https://ops.internal:8443"
-    assert settings_url() == "https://ops.internal:8443/api/v1/repositories"
+    assert error_result(RepositoryNotFoundError("x"))["error"].get("action_url") is None
+    assert error_result(TokenInvalidError("x"))["error"].get("action_url") is None
+    assert settings_url() == "https://tracker.example.com/api/v1/repositories"
 
 
 def test_error_envelope_raises_for_the_transport() -> None:
@@ -218,7 +207,7 @@ def test_error_envelope_raises_for_the_transport() -> None:
 
 
 def test_error_result_never_asks_for_a_token() -> None:
-    """Every credential error must send the user to settings, not to a token."""
+    """Every credential error must route the user through a delegated link."""
     set_request_origin("https", "tracker.example.com")
     for exc in (
         TokenInvalidError("expired"),
@@ -226,10 +215,10 @@ def test_error_result_never_asks_for_a_token() -> None:
     ):
         payload = error_result(exc)
         hint = payload["error"]["hint"].lower()
-        assert "ask the user" in hint
-        # The fix is always an operator action in settings; the caller must
+        assert "ask the user" in hint or "ask an operator" in hint
+        # The fix is a delegated link or an operator action; the caller must
         # never be told to go find a credential itself.
-        assert payload["error"]["action_url"]
+        assert "delegated_request" in hint or "operator" in hint
         assert "provide a token" not in hint
         assert "paste" not in hint
     set_request_origin("")

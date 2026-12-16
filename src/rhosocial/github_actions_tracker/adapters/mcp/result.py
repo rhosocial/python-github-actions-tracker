@@ -164,21 +164,27 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
     if isinstance(exc, RepositoryNotFoundError):
         return (
             "repository_not_subscribed",
-            f"Ask the user to add the repository at {settings_url()}, then retry.",
-            SETTINGS_PATH,
+            "This repository is not subscribed by the operator. Ask an operator to "
+            "run `repo subscribe --name owner/repo --credential pat/<alias>`; an "
+            "OAuth user cannot add an unsubscribed repository from the browser.",
+            None,
         )
     if isinstance(exc, (TokenNotFoundError, TokenDeactivatedError, TokenRequiredError)):
         return (
             "credential_missing",
-            f"No usable credential is bound to this repository. Ask the user to "
-            f"add one at {settings_url()}; never ask the user for a token.",
-            SETTINGS_PATH,
+            "No usable credential is bound to this repository. If the alias belongs "
+            "to the user, issue `delegated_request(purpose='update_pat', ...)` to "
+            "replace it; if they have no alias yet, use `add_pat`; otherwise ask an "
+            "operator to bind one. Never ask the user for a token in chat.",
+            None,
         )
     if isinstance(exc, TokenInvalidError):
         return (
             "credential_invalid",
-            "GitHub rejected the bound token. Ask the user to replace it at " f"{settings_url()}.",
-            SETTINGS_PATH,
+            "GitHub rejected the bound token. Ask the user to rotate it via "
+            "`delegated_request(purpose='update_pat', ...)`; do not ask for the "
+            "token value in chat.",
+            None,
         )
     if isinstance(exc, RunInProgressError):
         return (
@@ -193,9 +199,10 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
         return (
             "credential_insufficient",
             "The bound token lacks the permission this operation needs. Ask the "
-            "user to grant it on GitHub and re-add the token; do not look for "
+            "user to grant it on GitHub, then rotate the token through "
+            "`delegated_request(purpose='update_pat', ...)`; do not look for "
             "another credential yourself.",
-            SETTINGS_PATH,
+            None,
         )
     if isinstance(exc, AttemptNotFoundError):
         return (
@@ -268,9 +275,10 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
     if isinstance(exc, WebhookNotFoundError):
         return (
             "webhook_not_found",
-            "This repository has no webhook managed by the tracker. Ask the user to "
-            f"create one at {settings_url()} if push updates are expected.",
-            SETTINGS_PATH,
+            "This repository has no webhook managed by the tracker. Ask an "
+            "operator to subscribe it with `repo subscribe --create-hook` if push "
+            "updates are expected.",
+            None,
         )
     if isinstance(exc, InvalidStateTransitionError):
         return (
@@ -297,8 +305,9 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
             return (
                 "github_forbidden",
                 "GitHub refused the request for this credential. The token may lack "
-                f"the required permission; ask the user to check it at {settings_url()}.",
-                SETTINGS_PATH,
+                "the required permission; ask the user to grant it and rotate the "
+                "token through `delegated_request(purpose='update_pat', ...)`.",
+                None,
             )
         if status == 409:
             return (
