@@ -108,6 +108,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-mcpserver
+          ref: feature/mcp-backchannel
           path: .deps/python-mcpserver
 
       - name: Check out the agentplane framework
@@ -116,7 +117,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
-          ref: feature/identity-integration
+          ref: feature/mcp-backchannel
           path: .deps/python-agentplane
 
       - name: Set up Python ${{ matrix.python-version }}
@@ -211,6 +212,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-mcpserver
+          ref: feature/mcp-backchannel
           path: .deps/python-mcpserver
 
       - name: Check out the agentplane framework
@@ -219,7 +221,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
-          ref: feature/identity-integration
+          ref: feature/mcp-backchannel
           path: .deps/python-agentplane
 
       - name: Set up Python 3.15
@@ -313,6 +315,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-mcpserver
+          ref: feature/mcp-backchannel
           path: .deps/python-mcpserver
 
       - name: Check out the agentplane framework
@@ -321,7 +324,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rhosocial/python-agentplane
-          ref: feature/identity-integration
+          ref: feature/mcp-backchannel
           path: .deps/python-agentplane
 
       - name: Set up Python 3.15
