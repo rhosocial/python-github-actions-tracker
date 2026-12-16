@@ -1,0 +1,302 @@
+# Russian translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-15 21:00+0800\n"
+"PO-Revision-Date: 2026-12-16 12:00+0800\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: ru\n"
+"Language-Team: ru\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Skip to content"
+msgstr "Перейти к содержимому"
+
+msgid "Main"
+msgstr "Основная навигация"
+
+msgid "Language"
+msgstr "Язык"
+
+msgid "GitHub Actions run tracking"
+msgstr "Отслеживание запусков GitHub Actions"
+
+msgid "Delegated links are one-time · roles are checked on every request"
+msgstr "Делегированные ссылки одноразовые · роли проверяются при каждом запросе"
+
+msgid "Capture queue"
+msgstr "Очередь захвата"
+
+msgid ""
+"Background log capture. A row is ids and state only — never log text and "
+"never a token."
+msgstr ""
+"Фоновый захват журналов. В строке только идентификаторы и состояние — "
+"никогда текст журнала и никогда токен."
+
+msgid "Queue summary"
+msgstr "Сводка очереди"
+
+msgid "total"
+msgstr "всего"
+
+msgid "pending"
+msgstr "в ожидании"
+
+msgid "leased"
+msgstr "в аренде"
+
+msgid "expired"
+msgstr "просрочено"
+
+msgid "failed"
+msgstr "с ошибкой"
+
+msgid "done"
+msgstr "готово"
+
+msgid "dropped"
+msgstr "отброшено"
+
+msgid "cancelled"
+msgstr "отменено"
+
+msgid "oldest pending"
+msgstr "самый старый в ожидании"
+
+msgid "Terminal reasons:"
+msgstr "Причины завершения:"
+
+msgid "Filter by state"
+msgstr "Фильтр по состоянию"
+
+msgid "state:"
+msgstr "состояние:"
+
+msgid "all"
+msgstr "все"
+
+msgid "id"
+msgstr "ID"
+
+msgid "kind"
+msgstr "тип"
+
+msgid "target"
+msgstr "объект"
+
+msgid "repo"
+msgstr "репозиторий"
+
+msgid "state"
+msgstr "состояние"
+
+msgid "attempts"
+msgstr "попытки"
+
+msgid "lease"
+msgstr "аренда"
+
+msgid "reason"
+msgstr "причина"
+
+msgid "times"
+msgstr "время"
+
+msgid "actions"
+msgstr "действия"
+
+msgid "run"
+msgstr "запуск"
+
+msgid "job"
+msgstr "задание"
+
+msgid "cancel requested"
+msgstr "запрошена отмена"
+
+msgid "requeue"
+msgstr "вернуть в очередь"
+
+msgid "drop"
+msgstr "отбросить"
+
+msgid "No capture job matches this filter."
+msgstr "Ни одно задание захвата не соответствует этому фильтру."
+
+msgid "Page"
+msgstr "Страница"
+
+msgid "of"
+msgstr "из"
+
+msgid "Action completed"
+msgstr "Действие выполнено"
+
+msgid "Purpose:"
+msgstr "Назначение:"
+
+msgid "Request rejected"
+msgstr "Запрос отклонён"
+
+msgid "Link unavailable"
+msgstr "Ссылка недоступна"
+
+msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
+msgstr "Делегированные ссылки одноразовые и быстро истекают. Запросите новую."
+
+msgid "Confirm"
+msgstr "Подтвердить"
+
+msgid "Confirm:"
+msgstr "Подтвердить:"
+
+#, python-format
+msgid "Confirm: %(purpose)s"
+msgstr "Подтвердить: %(purpose)s"
+
+msgid "This one-time link expires at"
+msgstr "Срок действия этой одноразовой ссылки истекает"
+
+msgid "Why this was requested"
+msgstr "Причина запроса"
+
+msgid "credential_name"
+msgstr "Имя учётных данных"
+
+msgid "Approve"
+msgstr "Одобрить"
+
+msgid "Deny"
+msgstr "Отклонить"
+
+msgid "Approved"
+msgstr "Одобрено"
+
+msgid "Denied"
+msgstr "Отклонено"
+
+msgid "This one-time link is no longer open."
+msgstr "Эта одноразовая ссылка больше не активна."
+
+msgid "The action was approved and is being executed now."
+msgstr "Действие одобрено и выполняется сейчас."
+
+msgid "Nothing was executed."
+msgstr "Ничего не выполнено."
+
+msgid "Result"
+msgstr "Результат"
+
+msgid "This result could be read once. Reloading will not show it again."
+msgstr ""
+"Этот результат можно было прочитать один раз. При перезагрузке он больше "
+"не появится."
+
+msgid "repository"
+msgstr "репозиторий"
+
+msgid "New token"
+msgstr "Новый токен"
+
+msgid "Manage repository access"
+msgstr "Управление доступом к репозиториям"
+
+msgid "Your repositories"
+msgstr "Ваши репозитории"
+
+msgid "unregister"
+msgstr "снять регистрацию"
+
+msgid "Remove access"
+msgstr "Отозвать доступ"
+
+msgid "You have not registered any repository yet."
+msgstr "Вы ещё не зарегистрировали ни одного репозитория."
+
+msgid "Register a repository"
+msgstr "Зарегистрировать репозиторий"
+
+msgid "Repository"
+msgstr "Репозиторий"
+
+msgid "Register"
+msgstr "Зарегистрировать"
+
+#, python-format
+msgid "Page %(start)s..%(end)s of %(total)s"
+msgstr "Страница %(start)s..%(end)s из %(total)s"
+
+msgid "Capture"
+msgstr "Захват"
+
+msgid "user"
+msgstr "пользователь"
+
+msgid "name"
+msgstr "имя"
+
+msgid "Forbidden"
+msgstr "Доступ запрещён"
+
+msgid "The capture queue is admin-only."
+msgstr "Очередь захвата доступна только администраторам."
+
+msgid "Unavailable"
+msgstr "Недоступно"
+
+msgid "The capture queue is not configured."
+msgstr "Очередь захвата не настроена."
+
+msgid "CSRF check failed: reload the page."
+msgstr "Проверка CSRF не пройдена: перезагрузите страницу."
+
+msgid "Not found"
+msgstr "Не найдено"
+
+msgid "Unsupported language"
+msgstr "Язык не поддерживается"
+
+msgid "unsupported language"
+msgstr "язык не поддерживается"
+
+msgid "Back to capture queue"
+msgstr "Назад к очереди захвата"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "This link is invalid, expired or already used."
+msgstr "Эта ссылка недействительна, истекла или уже использована."
+
+msgid "active"
+msgstr "активен"
+
+msgid "disabled"
+msgstr "отключён"
+
+msgid "allow"
+msgstr "разрешить"
+
+msgid "deny"
+msgstr "запретить"
+
+#, python-format
+msgid "Capture job %(job_id)s is not in a state to %(action)s."
+msgstr "Задание захвата %(job_id)s находится в состоянии, не позволяющем %(action)s."
+
+#, python-format
+msgid "An internal error occurred. Reference: %(request_id)s."
+msgstr "Произошла внутренняя ошибка. Идентификатор: %(request_id)s."
+
+msgid "Unsupported language."
+msgstr "Язык не поддерживается."

@@ -68,14 +68,14 @@ p { margin: 0.4rem 0; }
 
 .skip-link {
   position: absolute;
-  left: -999px;
+  inset-inline-start: -999px;
   top: 0.5rem;
   background: var(--surface);
   padding: 0.4rem 0.7rem;
   border-radius: var(--radius-sm);
   z-index: 10;
 }
-.skip-link:focus { left: 0.5rem; }
+.skip-link:focus { inset-inline-start: 0.5rem; }
 
 .topbar {
   background: var(--surface);
@@ -130,7 +130,7 @@ p { margin: 0.4rem 0; }
 .nav__link.is-active { background: var(--surface-2); color: var(--text); font-weight: 600; }
 
 .account {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -190,7 +190,7 @@ p { margin: 0.4rem 0; }
 
 .menu__panel {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   top: calc(100% + 0.45rem);
   min-width: 16rem;
   padding: 0.45rem;
@@ -223,7 +223,7 @@ p { margin: 0.4rem 0; }
   background: transparent;
   color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .menu__item--button:hover { background: var(--surface-2); }
@@ -367,7 +367,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .table-count { font-size: 0.82rem; margin: 0 0 0.5rem; }
 .table { width: 100%; min-width: 34rem; border-collapse: collapse; background: var(--surface); }
-.table th, .table td { padding: 0.55rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table th, .table td { padding: 0.55rem 0.7rem; text-align: start; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { background: var(--surface-2); color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover { background: var(--surface-2); }
@@ -414,12 +414,12 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   .container { padding: 1.25rem 0.9rem 2rem; }
   .topbar__inner { row-gap: 0.5rem; }
   .brand { order: 1; }
-  .account { order: 2; margin-left: auto; }
+  .account { order: 2; margin-inline-start: auto; }
   .nav { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; }
   .nav__link { flex: none; }
   .facts div { grid-template-columns: 1fr; gap: 0.1rem; }
   .menu__label { display: none; }
-  .menu__trigger { padding-right: 0.4rem; }
+  .menu__trigger { padding-inline-end: 0.4rem; }
   .footer__inner { align-items: flex-start; flex-direction: column; }
 }
 
@@ -489,7 +489,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .table--compact th, .table--compact td { padding: 0.45rem 0.55rem; }
 .table--sticky-actions .actions {
   position: sticky;
-  right: 0;
+  inset-inline-end: 0;
   background: var(--surface);
   box-shadow: -1px 0 0 var(--border);
 }
@@ -534,4 +534,16 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
     color: var(--muted);
     min-width: 5.5rem;
   }
+}
+
+/* Right-to-left. Placement that must follow the reading direction uses the
+ * logical properties above (`inset-inline-*`, `margin-inline-start`,
+ * `text-align: start`), so a page rendered with `dir="rtl"` mirrors itself.
+ * The two rules below are the exceptions a logical property cannot express:
+ * a drop shadow with a physical offset, and the mobile reset of the same
+ * sticky column. */
+[dir="rtl"] .table--sticky-actions .actions { box-shadow: 1px 0 0 var(--border); }
+
+@media (max-width: 640px) {
+  [dir="rtl"] .table--sticky-actions .actions { box-shadow: none; }
 }

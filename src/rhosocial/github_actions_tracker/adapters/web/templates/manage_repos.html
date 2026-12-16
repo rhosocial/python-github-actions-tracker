@@ -7,7 +7,7 @@
 {% block content %}
 <div class="stack">
   <section class="card">
-    <p class="notice">{{ gettext("This one-time link expires at") }} {{ expires_at }}.</p>
+    <p class="notice">{{ gettext("This one-time link expires at") }} <bdi>{{ expires_at }}</bdi>.</p>
     {% if reason_labels %}
     <h2>{{ gettext("Why this was requested") }}</h2>
     <ul class="plain-list">

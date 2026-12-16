@@ -5,6 +5,14 @@ Catalogs are ``.po`` files shipped with the package and compiled to an
 in-memory ``.mo`` image when first loaded. Locale precedence is the
 ``RHOSOCIAL_LOCALE`` cookie, then ``Accept-Language``, then English. The cookie
 is shared with the user-facing application on the same host.
+
+The shipped set is the six United Nations working languages: English is the
+source language, the other five are translated catalogs. Chinese is delivered
+only as modern Standard Chinese in simplified script -- a ``zh-TW`` or
+``zh-Hant`` reader receives that catalog rather than English, because shipping
+a second Chinese catalog would mean maintaining two copies of the same
+translation. Close languages are not dropped into English over a dialect
+difference: the alias table below maps them to the nearest shipped catalog.
 """
 
 from __future__ import annotations
@@ -17,24 +25,56 @@ from pathlib import Path
 from babel.messages.mofile import write_mo
 from babel.messages.pofile import read_po
 
-SUPPORTED_LOCALES: tuple[str, ...] = ("en", "zh_CN")
+SUPPORTED_LOCALES: tuple[str, ...] = ("en", "zh_CN", "ar", "fr", "ru", "es")
 DEFAULT_LOCALE = "en"
 LOCALE_COOKIE = "RHOSOCIAL_LOCALE"
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 
+#: Locale for each primary language subtag. Chinese has one shipped catalog:
+#: ``zh``, ``zh-CN``, ``zh-TW``, ``zh-HK``, ``zh-Hans*`` and ``zh-Hant*`` all
+#: land on it -- the reader gets modern Standard Chinese in simplified script,
+#: which is the only Chinese catalog this package carries.
+_PRIMARY_LOCALES: dict[str, str] = {
+    "en": "en",
+    "zh": "zh_CN",
+    "ar": "ar",
+    "fr": "fr",
+    "ru": "ru",
+    "es": "es",
+}
+
+#: Languages served by the nearest shipped catalog instead of English. Explicit
+#: and deliberately short: a language that is not listed here is not guessed at
+#: -- German or Japanese stay in English rather than being pushed into a
+#: neighboring language the reader may not read.
+_NEAREST_LOCALES: dict[str, str] = {
+    "pt": "es",  # Portuguese
+    "gl": "es",  # Galician
+    "ca": "es",  # Catalan
+    "uk": "ru",  # Ukrainian
+    "be": "ru",  # Belarusian
+    "fa": "ar",  # Persian
+    "ur": "ar",  # Urdu
+}
+
 
 def normalize_locale(value: str | None) -> str | None:
+    """The shipped locale for a language tag, or ``None`` when none is close.
+
+    Only the primary subtag decides; ``es-419``, ``fr-CA`` and ``uk-UA`` are the
+    same request as ``es``, ``fr`` and ``uk``. Anything finer-grained would be
+    a claim the catalogs cannot keep.
+    """
     if not value:
         return None
     tag = value.strip().replace("-", "_")
-    if not tag:
+    primary = tag.split("_", 1)[0].lower()
+    if not primary:
         return None
-    lowered = tag.lower()
-    if lowered == "en" or lowered.startswith("en_"):
-        return "en"
-    if lowered == "zh" or lowered.startswith("zh_"):
-        return "zh_CN"
-    return None
+    locale = _PRIMARY_LOCALES.get(primary)
+    if locale is None:
+        locale = _NEAREST_LOCALES.get(primary)
+    return locale
 
 
 def _quality(part: str) -> float:

@@ -25,6 +25,10 @@ msgstr ""
 msgid "Main"
 msgstr ""
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:47
+msgid "Language"
+msgstr ""
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:41
 msgid "GitHub Actions run tracking"
 msgstr ""

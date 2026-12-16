@@ -1,0 +1,304 @@
+# French translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-15 21:00+0800\n"
+"PO-Revision-Date: 2026-12-16 12:00+0800\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: fr\n"
+"Language-Team: fr\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Skip to content"
+msgstr "Aller au contenu"
+
+msgid "Main"
+msgstr "Navigation principale"
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "GitHub Actions run tracking"
+msgstr "Suivi des exécutions GitHub Actions"
+
+msgid "Delegated links are one-time · roles are checked on every request"
+msgstr "Les liens délégués sont à usage unique · les rôles sont vérifiés à chaque requête"
+
+msgid "Capture queue"
+msgstr "File de capture"
+
+msgid ""
+"Background log capture. A row is ids and state only — never log text and "
+"never a token."
+msgstr ""
+"Capture des journaux en arrière-plan. Une ligne ne contient que des "
+"identifiants et un état — jamais le texte du journal, jamais un jeton."
+
+msgid "Queue summary"
+msgstr "Résumé de la file"
+
+msgid "total"
+msgstr "total"
+
+msgid "pending"
+msgstr "en attente"
+
+msgid "leased"
+msgstr "sous bail"
+
+msgid "expired"
+msgstr "expiré"
+
+msgid "failed"
+msgstr "échoué"
+
+msgid "done"
+msgstr "terminé"
+
+msgid "dropped"
+msgstr "abandonné"
+
+msgid "cancelled"
+msgstr "annulé"
+
+msgid "oldest pending"
+msgstr "plus ancien en attente"
+
+msgid "Terminal reasons:"
+msgstr "Motifs de fin :"
+
+msgid "Filter by state"
+msgstr "Filtrer par état"
+
+msgid "state:"
+msgstr "état :"
+
+msgid "all"
+msgstr "tous"
+
+msgid "id"
+msgstr "ID"
+
+msgid "kind"
+msgstr "type"
+
+msgid "target"
+msgstr "cible"
+
+msgid "repo"
+msgstr "dépôt"
+
+msgid "state"
+msgstr "état"
+
+msgid "attempts"
+msgstr "tentatives"
+
+msgid "lease"
+msgstr "bail"
+
+msgid "reason"
+msgstr "motif"
+
+msgid "times"
+msgstr "dates"
+
+msgid "actions"
+msgstr "actions"
+
+msgid "run"
+msgstr "exécution"
+
+msgid "job"
+msgstr "tâche"
+
+msgid "cancel requested"
+msgstr "annulation demandée"
+
+msgid "requeue"
+msgstr "remettre en file"
+
+msgid "drop"
+msgstr "abandonner"
+
+msgid "No capture job matches this filter."
+msgstr "Aucune tâche de capture ne correspond à ce filtre."
+
+msgid "Page"
+msgstr "Page"
+
+msgid "of"
+msgstr "sur"
+
+msgid "Action completed"
+msgstr "Action terminée"
+
+msgid "Purpose:"
+msgstr "Objet :"
+
+msgid "Request rejected"
+msgstr "Demande refusée"
+
+msgid "Link unavailable"
+msgstr "Lien indisponible"
+
+msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
+msgstr ""
+"Les liens délégués sont à usage unique et expirent rapidement. "
+"Demandez-en un nouveau."
+
+msgid "Confirm"
+msgstr "Confirmer"
+
+msgid "Confirm:"
+msgstr "Confirmer :"
+
+#, python-format
+msgid "Confirm: %(purpose)s"
+msgstr "Confirmer : %(purpose)s"
+
+msgid "This one-time link expires at"
+msgstr "Ce lien à usage unique expire le"
+
+msgid "Why this was requested"
+msgstr "Motif de la demande"
+
+msgid "credential_name"
+msgstr "Nom de l'identifiant"
+
+msgid "Approve"
+msgstr "Approuver"
+
+msgid "Deny"
+msgstr "Refuser"
+
+msgid "Approved"
+msgstr "Approuvé"
+
+msgid "Denied"
+msgstr "Refusé"
+
+msgid "This one-time link is no longer open."
+msgstr "Ce lien à usage unique n'est plus ouvert."
+
+msgid "The action was approved and is being executed now."
+msgstr "L'action a été approuvée et est en cours d'exécution."
+
+msgid "Nothing was executed."
+msgstr "Rien n'a été exécuté."
+
+msgid "Result"
+msgstr "Résultat"
+
+msgid "This result could be read once. Reloading will not show it again."
+msgstr ""
+"Ce résultat n'a pu être lu qu'une fois. Il ne réapparaîtra pas après "
+"rechargement."
+
+msgid "repository"
+msgstr "dépôt"
+
+msgid "New token"
+msgstr "Nouveau jeton"
+
+msgid "Manage repository access"
+msgstr "Gérer l'accès aux dépôts"
+
+msgid "Your repositories"
+msgstr "Vos dépôts"
+
+msgid "unregister"
+msgstr "désenregistrer"
+
+msgid "Remove access"
+msgstr "Retirer l'accès"
+
+msgid "You have not registered any repository yet."
+msgstr "Vous n'avez encore enregistré aucun dépôt."
+
+msgid "Register a repository"
+msgstr "Enregistrer un dépôt"
+
+msgid "Repository"
+msgstr "Dépôt"
+
+msgid "Register"
+msgstr "Enregistrer"
+
+#, python-format
+msgid "Page %(start)s..%(end)s of %(total)s"
+msgstr "Page %(start)s..%(end)s sur %(total)s"
+
+msgid "Capture"
+msgstr "Capture"
+
+msgid "user"
+msgstr "utilisateur"
+
+msgid "name"
+msgstr "nom"
+
+msgid "Forbidden"
+msgstr "Accès refusé"
+
+msgid "The capture queue is admin-only."
+msgstr "La file de capture est réservée aux administrateurs."
+
+msgid "Unavailable"
+msgstr "Indisponible"
+
+msgid "The capture queue is not configured."
+msgstr "La file de capture n'est pas configurée."
+
+msgid "CSRF check failed: reload the page."
+msgstr "Échec de la vérification CSRF : rechargez la page."
+
+msgid "Not found"
+msgstr "Introuvable"
+
+msgid "Unsupported language"
+msgstr "Langue non prise en charge"
+
+msgid "unsupported language"
+msgstr "langue non prise en charge"
+
+msgid "Back to capture queue"
+msgstr "Retour à la file de capture"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "This link is invalid, expired or already used."
+msgstr "Ce lien est invalide, expiré ou déjà utilisé."
+
+msgid "active"
+msgstr "actif"
+
+msgid "disabled"
+msgstr "désactivé"
+
+msgid "allow"
+msgstr "autoriser"
+
+msgid "deny"
+msgstr "refuser"
+
+#, python-format
+msgid "Capture job %(job_id)s is not in a state to %(action)s."
+msgstr "La tâche de capture %(job_id)s n'est pas dans un état permettant de %(action)s."
+
+#, python-format
+msgid "An internal error occurred. Reference: %(request_id)s."
+msgstr "Une erreur interne s'est produite. Référence : %(request_id)s."
+
+msgid "Unsupported language."
+msgstr "Langue non prise en charge."

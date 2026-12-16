@@ -26,6 +26,10 @@ msgstr "跳到主要内容"
 msgid "Main"
 msgstr "主导航"
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:47
+msgid "Language"
+msgstr "语言"
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:41
 msgid "GitHub Actions run tracking"
 msgstr "GitHub Actions 运行跟踪"

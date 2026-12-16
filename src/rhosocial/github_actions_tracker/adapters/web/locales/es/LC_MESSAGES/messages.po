@@ -1,0 +1,300 @@
+# Spanish translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-15 21:00+0800\n"
+"PO-Revision-Date: 2026-12-16 12:00+0800\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: es\n"
+"Language-Team: es\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Skip to content"
+msgstr "Ir al contenido"
+
+msgid "Main"
+msgstr "Navegación principal"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "GitHub Actions run tracking"
+msgstr "Seguimiento de ejecuciones de GitHub Actions"
+
+msgid "Delegated links are one-time · roles are checked on every request"
+msgstr "Los enlaces delegados son de un solo uso · los roles se comprueban en cada solicitud"
+
+msgid "Capture queue"
+msgstr "Cola de captura"
+
+msgid ""
+"Background log capture. A row is ids and state only — never log text and "
+"never a token."
+msgstr ""
+"Captura de registros en segundo plano. Una fila contiene solo identificadores "
+"y estado: nunca el texto del registro ni un token."
+
+msgid "Queue summary"
+msgstr "Resumen de la cola"
+
+msgid "total"
+msgstr "total"
+
+msgid "pending"
+msgstr "pendientes"
+
+msgid "leased"
+msgstr "arrendados"
+
+msgid "expired"
+msgstr "vencidos"
+
+msgid "failed"
+msgstr "fallidos"
+
+msgid "done"
+msgstr "completados"
+
+msgid "dropped"
+msgstr "descartados"
+
+msgid "cancelled"
+msgstr "cancelados"
+
+msgid "oldest pending"
+msgstr "pendiente más antiguo"
+
+msgid "Terminal reasons:"
+msgstr "Motivos de finalización:"
+
+msgid "Filter by state"
+msgstr "Filtrar por estado"
+
+msgid "state:"
+msgstr "estado:"
+
+msgid "all"
+msgstr "todos"
+
+msgid "id"
+msgstr "ID"
+
+msgid "kind"
+msgstr "tipo"
+
+msgid "target"
+msgstr "destino"
+
+msgid "repo"
+msgstr "repo"
+
+msgid "state"
+msgstr "estado"
+
+msgid "attempts"
+msgstr "intentos"
+
+msgid "lease"
+msgstr "arriendo"
+
+msgid "reason"
+msgstr "motivo"
+
+msgid "times"
+msgstr "fechas"
+
+msgid "actions"
+msgstr "acciones"
+
+msgid "run"
+msgstr "ejecución"
+
+msgid "job"
+msgstr "trabajo"
+
+msgid "cancel requested"
+msgstr "cancelación solicitada"
+
+msgid "requeue"
+msgstr "devolver a la cola"
+
+msgid "drop"
+msgstr "descartar"
+
+msgid "No capture job matches this filter."
+msgstr "Ninguna tarea de captura coincide con este filtro."
+
+msgid "Page"
+msgstr "Página"
+
+msgid "of"
+msgstr "de"
+
+msgid "Action completed"
+msgstr "Acción completada"
+
+msgid "Purpose:"
+msgstr "Finalidad:"
+
+msgid "Request rejected"
+msgstr "Solicitud rechazada"
+
+msgid "Link unavailable"
+msgstr "Enlace no disponible"
+
+msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
+msgstr "Los enlaces delegados son de un solo uso y caducan pronto. Solicite uno nuevo."
+
+msgid "Confirm"
+msgstr "Confirmar"
+
+msgid "Confirm:"
+msgstr "Confirmar:"
+
+#, python-format
+msgid "Confirm: %(purpose)s"
+msgstr "Confirmar: %(purpose)s"
+
+msgid "This one-time link expires at"
+msgstr "Este enlace de un solo uso caduca el"
+
+msgid "Why this was requested"
+msgstr "Por qué se solicitó"
+
+msgid "credential_name"
+msgstr "Nombre de la credencial"
+
+msgid "Approve"
+msgstr "Aprobar"
+
+msgid "Deny"
+msgstr "Denegar"
+
+msgid "Approved"
+msgstr "Aprobado"
+
+msgid "Denied"
+msgstr "Denegado"
+
+msgid "This one-time link is no longer open."
+msgstr "Este enlace de un solo uso ya no está abierto."
+
+msgid "The action was approved and is being executed now."
+msgstr "La acción se aprobó y se está ejecutando ahora."
+
+msgid "Nothing was executed."
+msgstr "No se ejecutó nada."
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "This result could be read once. Reloading will not show it again."
+msgstr "Este resultado solo pudo leerse una vez. Al recargar no volverá a mostrarse."
+
+msgid "repository"
+msgstr "repositorio"
+
+msgid "New token"
+msgstr "Token nuevo"
+
+msgid "Manage repository access"
+msgstr "Gestionar el acceso a repositorios"
+
+msgid "Your repositories"
+msgstr "Sus repositorios"
+
+msgid "unregister"
+msgstr "anular el registro"
+
+msgid "Remove access"
+msgstr "Quitar acceso"
+
+msgid "You have not registered any repository yet."
+msgstr "Aún no ha registrado ningún repositorio."
+
+msgid "Register a repository"
+msgstr "Registrar un repositorio"
+
+msgid "Repository"
+msgstr "Repositorio"
+
+msgid "Register"
+msgstr "Registrar"
+
+#, python-format
+msgid "Page %(start)s..%(end)s of %(total)s"
+msgstr "Página %(start)s..%(end)s de %(total)s"
+
+msgid "Capture"
+msgstr "Captura"
+
+msgid "user"
+msgstr "usuario"
+
+msgid "name"
+msgstr "nombre"
+
+msgid "Forbidden"
+msgstr "Prohibido"
+
+msgid "The capture queue is admin-only."
+msgstr "La cola de captura es solo para administradores."
+
+msgid "Unavailable"
+msgstr "No disponible"
+
+msgid "The capture queue is not configured."
+msgstr "La cola de captura no está configurada."
+
+msgid "CSRF check failed: reload the page."
+msgstr "Error en la comprobación CSRF: recargue la página."
+
+msgid "Not found"
+msgstr "No encontrado"
+
+msgid "Unsupported language"
+msgstr "Idioma no admitido"
+
+msgid "unsupported language"
+msgstr "idioma no admitido"
+
+msgid "Back to capture queue"
+msgstr "Volver a la cola de captura"
+
+msgid "Back"
+msgstr "Volver"
+
+msgid "This link is invalid, expired or already used."
+msgstr "Este enlace no es válido, ha caducado o ya se usó."
+
+msgid "active"
+msgstr "activo"
+
+msgid "disabled"
+msgstr "deshabilitado"
+
+msgid "allow"
+msgstr "permitir"
+
+msgid "deny"
+msgstr "denegar"
+
+#, python-format
+msgid "Capture job %(job_id)s is not in a state to %(action)s."
+msgstr "La tarea de captura %(job_id)s no está en un estado que permita %(action)s."
+
+#, python-format
+msgid "An internal error occurred. Reference: %(request_id)s."
+msgstr "Se produjo un error interno. Referencia: %(request_id)s."
+
+msgid "Unsupported language."
+msgstr "Idioma no admitido."

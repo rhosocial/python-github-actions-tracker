@@ -1,0 +1,300 @@
+# Arabic translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-15 21:00+0800\n"
+"PO-Revision-Date: 2026-12-16 12:00+0800\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: ar\n"
+"Language-Team: ar\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Skip to content"
+msgstr "تجاوز إلى المحتوى"
+
+msgid "Main"
+msgstr "التنقل الرئيسي"
+
+msgid "Language"
+msgstr "اللغة"
+
+msgid "GitHub Actions run tracking"
+msgstr "تتبُّع تشغيلات GitHub Actions"
+
+msgid "Delegated links are one-time · roles are checked on every request"
+msgstr "الروابط المفوَّضة تُستعمل مرة واحدة · وتُفحص الأدوار في كل طلب"
+
+msgid "Capture queue"
+msgstr "قائمة الالتقاط"
+
+msgid ""
+"Background log capture. A row is ids and state only — never log text and "
+"never a token."
+msgstr ""
+"التقاط السجلات في الخلفية. لا يحتوي السطر إلا على المعرّفات والحالة — "
+"ولا يحتوي قط على نص السجل أو على رمز وصول."
+
+msgid "Queue summary"
+msgstr "ملخص القائمة"
+
+msgid "total"
+msgstr "الإجمالي"
+
+msgid "pending"
+msgstr "قيد الانتظار"
+
+msgid "leased"
+msgstr "مستأجَرة"
+
+msgid "expired"
+msgstr "منتهية الصلاحية"
+
+msgid "failed"
+msgstr "فاشلة"
+
+msgid "done"
+msgstr "مكتملة"
+
+msgid "dropped"
+msgstr "مُهمَلة"
+
+msgid "cancelled"
+msgstr "ملغاة"
+
+msgid "oldest pending"
+msgstr "أقدم ما هو قيد الانتظار"
+
+msgid "Terminal reasons:"
+msgstr "أسباب الانتهاء:"
+
+msgid "Filter by state"
+msgstr "التصفية حسب الحالة"
+
+msgid "state:"
+msgstr "الحالة:"
+
+msgid "all"
+msgstr "الكل"
+
+msgid "id"
+msgstr "المعرّف"
+
+msgid "kind"
+msgstr "النوع"
+
+msgid "target"
+msgstr "الهدف"
+
+msgid "repo"
+msgstr "المستودع"
+
+msgid "state"
+msgstr "الحالة"
+
+msgid "attempts"
+msgstr "المحاولات"
+
+msgid "lease"
+msgstr "الاستئجار"
+
+msgid "reason"
+msgstr "السبب"
+
+msgid "times"
+msgstr "الأوقات"
+
+msgid "actions"
+msgstr "الإجراءات"
+
+msgid "run"
+msgstr "التشغيل"
+
+msgid "job"
+msgstr "المهمة"
+
+msgid "cancel requested"
+msgstr "طُلب الإلغاء"
+
+msgid "requeue"
+msgstr "إعادة إلى القائمة"
+
+msgid "drop"
+msgstr "إهمال"
+
+msgid "No capture job matches this filter."
+msgstr "لا توجد مهمة التقاط تطابق هذا التصفية."
+
+msgid "Page"
+msgstr "صفحة"
+
+msgid "of"
+msgstr "من"
+
+msgid "Action completed"
+msgstr "تم تنفيذ الإجراء"
+
+msgid "Purpose:"
+msgstr "الغرض:"
+
+msgid "Request rejected"
+msgstr "تم رفض الطلب"
+
+msgid "Link unavailable"
+msgstr "الرابط غير متاح"
+
+msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
+msgstr "الروابط المفوَّضة أحادية الاستعمال وتنتهي صلاحيتها سريعًا. اطلب رابطًا جديدًا."
+
+msgid "Confirm"
+msgstr "تأكيد"
+
+msgid "Confirm:"
+msgstr "تأكيد:"
+
+#, python-format
+msgid "Confirm: %(purpose)s"
+msgstr "تأكيد: %(purpose)s"
+
+msgid "This one-time link expires at"
+msgstr "تنتهي صلاحية هذا الرابط الأحادي الاستعمال في"
+
+msgid "Why this was requested"
+msgstr "سبب الطلب"
+
+msgid "credential_name"
+msgstr "اسم بيانات الاعتماد"
+
+msgid "Approve"
+msgstr "موافقة"
+
+msgid "Deny"
+msgstr "رفض"
+
+msgid "Approved"
+msgstr "تمت الموافقة"
+
+msgid "Denied"
+msgstr "تم الرفض"
+
+msgid "This one-time link is no longer open."
+msgstr "لم يعد هذا الرابط الأحادي الاستعمال مفتوحًا."
+
+msgid "The action was approved and is being executed now."
+msgstr "تمت الموافقة على الإجراء ويجري تنفيذه الآن."
+
+msgid "Nothing was executed."
+msgstr "لم يُنفَّذ أي شيء."
+
+msgid "Result"
+msgstr "النتيجة"
+
+msgid "This result could be read once. Reloading will not show it again."
+msgstr "لم يكن بالإمكان قراءة هذه النتيجة إلا مرة واحدة. إعادة تحميل الصفحة لن تُظهرها مرة أخرى."
+
+msgid "repository"
+msgstr "المستودع"
+
+msgid "New token"
+msgstr "رمز وصول جديد"
+
+msgid "Manage repository access"
+msgstr "إدارة الوصول إلى المستودعات"
+
+msgid "Your repositories"
+msgstr "مستودعاتك"
+
+msgid "unregister"
+msgstr "إلغاء التسجيل"
+
+msgid "Remove access"
+msgstr "إزالة الوصول"
+
+msgid "You have not registered any repository yet."
+msgstr "لم تسجّل أي مستودع بعد."
+
+msgid "Register a repository"
+msgstr "تسجيل مستودع"
+
+msgid "Repository"
+msgstr "المستودع"
+
+msgid "Register"
+msgstr "تسجيل"
+
+#, python-format
+msgid "Page %(start)s..%(end)s of %(total)s"
+msgstr "صفحة %(start)s..%(end)s من %(total)s"
+
+msgid "Capture"
+msgstr "الالتقاط"
+
+msgid "user"
+msgstr "المستخدم"
+
+msgid "name"
+msgstr "الاسم"
+
+msgid "Forbidden"
+msgstr "ممنوع الوصول"
+
+msgid "The capture queue is admin-only."
+msgstr "قائمة الالتقاط مخصّصة للمسؤولين فقط."
+
+msgid "Unavailable"
+msgstr "غير متاح"
+
+msgid "The capture queue is not configured."
+msgstr "قائمة الالتقاط غير مُهيّأة."
+
+msgid "CSRF check failed: reload the page."
+msgstr "فشل التحقق من CSRF: أعد تحميل الصفحة."
+
+msgid "Not found"
+msgstr "غير موجود"
+
+msgid "Unsupported language"
+msgstr "لغة غير مدعومة"
+
+msgid "unsupported language"
+msgstr "لغة غير مدعومة"
+
+msgid "Back to capture queue"
+msgstr "العودة إلى قائمة الالتقاط"
+
+msgid "Back"
+msgstr "رجوع"
+
+msgid "This link is invalid, expired or already used."
+msgstr "هذا الرابط غير صالح أو منتهي الصلاحية أو مستعمل من قبل."
+
+msgid "active"
+msgstr "مُفعّل"
+
+msgid "disabled"
+msgstr "مُعطّل"
+
+msgid "allow"
+msgstr "السماح"
+
+msgid "deny"
+msgstr "الرفض"
+
+#, python-format
+msgid "Capture job %(job_id)s is not in a state to %(action)s."
+msgstr "مهمة الالتقاط %(job_id)s ليست في حالة تسمح بـ %(action)s."
+
+#, python-format
+msgid "An internal error occurred. Reference: %(request_id)s."
+msgstr "حدث خطأ داخلي. المرجع: %(request_id)s."
+
+msgid "Unsupported language."
+msgstr "لغة غير مدعومة."
