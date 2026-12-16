@@ -31,11 +31,11 @@ from rhosocial.activerecord.backend.expression.types import (
 )
 from rhosocial.activerecord.base import UseSqlType
 from rhosocial.activerecord.base.field_proxy import FieldProxy
-from rhosocial.activerecord.field import DefaultTimestampMixin, IntegerPKMixin
+from rhosocial.activerecord.field import IntegerPKMixin
 from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
 
 
-class DelegationEvent(IntegerPKMixin, DefaultTimestampMixin, ActiveRecord):
+class DelegationEvent(IntegerPKMixin, ActiveRecord):
     """One event in a delegated link's life, synchronous twin."""
 
     __table_name__ = "ghat_delegation_events"
@@ -61,7 +61,7 @@ class DelegationEvent(IntegerPKMixin, DefaultTimestampMixin, ActiveRecord):
     detail: Annotated[dict[str, Any] | None, UseSqlType(JsonBType())] = None
 
 
-class AsyncDelegationEvent(IntegerPKMixin, DefaultTimestampMixin, AsyncActiveRecord):
+class AsyncDelegationEvent(IntegerPKMixin, AsyncActiveRecord):
     """One event in a delegated link's life, asynchronous twin.
 
     Behavior-identical to :class:`DelegationEvent`; the service uses this twin.

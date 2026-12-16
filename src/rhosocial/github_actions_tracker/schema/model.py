@@ -902,8 +902,6 @@ CORE_SCHEMA = Schema(
                 Column("actor", ColumnType.VARCHAR, length=255),
                 Column("subject", ColumnType.VARCHAR, length=255),
                 Column("detail", ColumnType.JSONB),
-                _TIMESTAMP_CREATED,
-                _TIMESTAMP_UPDATED,
             ),
             indexes=(
                 # One link's history, oldest first.
