@@ -23,24 +23,47 @@ link is issued and read by the Web page that redeems it.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from rhosocial.agentplane.errors import StateConflict, ValidationError
 from rhosocial.agentplane.security.delegated.base import (
+    DECISION_APPROVE,
+    DECISIONS,
+    EVENT_CANCELLED,
+    EVENT_COMPLETED,
+    EVENT_CREATED,
+    EVENT_DECIDED,
+    EVENT_EXECUTED,
+    EVENT_FAILED,
+    RESULT_PAYLOAD,
+    DecisionOutcome,
     DelegatedLink,
     Delegation,
+    DelegationEvent,
     DelegationReasons,
+    ExecutionOutcome,
+    LinkStatus,
     UsageEntry,
+    params_digest,
+    params_match,
     resolve_reasons,
 )
 
 from ..models.delegated_link import (
+    STATE_APPROVED,
+    STATE_CANCELLED,
+    STATE_COMPLETED,
+    STATE_DENIED,
+    STATE_EXECUTED,
     STATE_EXPIRED,
+    STATE_FAILED,
     STATE_PENDING,
     STATE_REDEEMED,
     AsyncDelegatedLinkRecord,
 )
+from ..models.delegation_event import AsyncDelegationEvent
 from .mixins import DatabaseConnectionMixin
 
 
@@ -91,6 +114,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         purpose: str,
         ttl_seconds: int | None = None,
         subject: str | None = None,
+        requester: str | None = None,
         reason_codes: Sequence[str] | None = None,
         **fields: Any,
     ) -> DelegatedLink:
@@ -114,7 +138,10 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 token=token,
                 purpose=purpose,
                 subject=subject,
+                requester=requester,
                 payload=dict(fields),
+                result_mode=entry.result_mode,
+                max_executions=entry.max_executions,
                 reasons=(
                     {
                         "codes": list(reasons.codes),
@@ -128,6 +155,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 expires_at=expires,
             )
             await record.save()
+        await self._event(token, EVENT_CREATED, actor=requester)
         return DelegatedLink(
             uuid=token,
             url=f"{self._base_url}{self._endpoint}/{token}",
@@ -168,6 +196,363 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 query = query.where(AsyncDelegatedLinkRecord.c.subject == subject)
             affected = await query.update_all({"state": STATE_REDEEMED, "redeemed_at": now})
         return delegation if affected == 1 else None
+
+    async def decide(
+        self,
+        token: str,
+        *,
+        decision: str,
+        subject: str | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> DecisionOutcome | None:
+        """Record the one decision this link allows.
+
+        Read first (purpose, binding, window), then one conditional update that
+        repeats every condition. ``affected == 1`` is the win; a link settled by
+        someone else between the two statements raises ``StateConflict`` rather
+        than answering like an expired one.
+        """
+        if decision not in DECISIONS:
+            raise ValidationError(
+                "decision must be approve or deny", details={"field": "decision"}
+            )
+        now = _now()
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+            if record is None:
+                return None
+            entry = self._usages.get(str(record.purpose))
+            if entry is None:
+                return None
+            if entry.subject_binding and (subject is None or subject != record.subject):
+                return None
+            effective = record.effective_state(now)
+            if effective == STATE_EXPIRED:
+                return None
+            if effective != STATE_PENDING:
+                raise StateConflict(
+                    "this link was already decided",
+                    details={"state": effective, "reason": "decided"},
+                )
+            covered = dict(params if params is not None else (record.payload or {}))
+            grant = (
+                now + timedelta(seconds=entry.grant_ttl_seconds)
+                if decision == DECISION_APPROVE
+                else None
+            )
+            query = AsyncDelegatedLinkRecord.query().where(
+                (AsyncDelegatedLinkRecord.c.token == token)
+                & (AsyncDelegatedLinkRecord.c.state == STATE_PENDING)
+                & (AsyncDelegatedLinkRecord.c.expires_at > now)
+            )
+            if entry.subject_binding:
+                query = query.where(AsyncDelegatedLinkRecord.c.subject == subject)
+            affected = await query.update_all(
+                {
+                    "state": STATE_APPROVED if decision == DECISION_APPROVE else STATE_DENIED,
+                    "decision": decision,
+                    "decided_at": now,
+                    "decided_subject": subject,
+                    "approved_params": covered if decision == DECISION_APPROVE else None,
+                    "approved_params_digest": (
+                        params_digest(covered) if decision == DECISION_APPROVE else None
+                    ),
+                    "grant_expires_at": grant,
+                }
+            )
+            if affected != 1:
+                raise StateConflict(
+                    "this link changed while the decision was being recorded",
+                    details={"reason": "raced"},
+                )
+        await self._event(
+            token, EVENT_DECIDED, subject=subject, detail={"decision": decision}
+        )
+        return DecisionOutcome(
+            token=token,
+            state=STATE_APPROVED if decision == DECISION_APPROVE else STATE_DENIED,
+            decision=decision,
+            decided_at=now,
+            grant_expires_at=grant,
+        )
+
+    async def execute(
+        self,
+        token: str,
+        *,
+        subject: str | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> ExecutionOutcome | None:
+        """Run an approved grant, at most as many times as it was granted.
+
+        The execution count is read and then used as an update condition, so
+        two racing executors cannot both increment it from the same value.
+        """
+        now = _now()
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+            if record is None:
+                return None
+            entry = self._usages.get(str(record.purpose))
+            if entry is None:
+                return None
+            if entry.subject_binding and (subject is None or subject != record.subject):
+                return None
+            effective = record.effective_state(now)
+            if effective == STATE_EXPIRED:
+                return None
+            if effective != STATE_APPROVED:
+                raise StateConflict(
+                    "this link is not approved for execution",
+                    details={"state": effective},
+                )
+            if record.executions >= record.max_executions:
+                raise StateConflict(
+                    "this link has used every execution it was granted",
+                    details={"state": effective, "executions": record.executions},
+                )
+            covered = dict(params if params is not None else (record.payload or {}))
+            if not params_match(record.approved_params, covered):
+                raise StateConflict(
+                    "the parameters differ from what was approved",
+                    details={"reason": "params_mismatch"},
+                )
+            query = AsyncDelegatedLinkRecord.query().where(
+                (AsyncDelegatedLinkRecord.c.token == token)
+                & (AsyncDelegatedLinkRecord.c.state == STATE_APPROVED)
+                & (AsyncDelegatedLinkRecord.c.grant_expires_at > now)
+                & (AsyncDelegatedLinkRecord.c.executions == record.executions)
+            )
+            affected = await query.update_all(
+                {
+                    "state": STATE_EXECUTED,
+                    "executions": record.executions + 1,
+                    "executed_at": now,
+                }
+            )
+            if affected != 1:
+                raise StateConflict(
+                    "this link changed while the execution was starting",
+                    details={"reason": "raced"},
+                )
+        await self._event(token, EVENT_EXECUTED, subject=subject)
+        return ExecutionOutcome(
+            token=token,
+            state=STATE_EXECUTED,
+            executions=record.executions + 1,
+            started_at=now,
+        )
+
+    async def finish(
+        self,
+        token: str,
+        *,
+        ok: bool,
+        result: Any = None,
+        error_code: str | None = None,
+    ) -> LinkStatus | None:
+        """Close an execution as completed or failed.
+
+        A payload result is stored only when the purpose declares that mode;
+        the event row never carries it.
+        """
+        now = _now()
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+            if record is None:
+                return None
+            entry = self._usages.get(str(record.purpose))
+            if record.state != STATE_EXECUTED:
+                raise StateConflict(
+                    "only an executed link can be finished",
+                    details={"state": record.effective_state(now)},
+                )
+            values: dict[str, Any] = {
+                "state": STATE_COMPLETED if ok else STATE_FAILED,
+                "finished_at": now,
+                "error_code": error_code if not ok else None,
+            }
+            if ok and record.result_mode == RESULT_PAYLOAD and entry is not None:
+                values["result_payload"] = result
+                values["result_expires_at"] = now + timedelta(
+                    seconds=entry.result_ttl_seconds
+                )
+            affected = await (
+                AsyncDelegatedLinkRecord.query()
+                .where(
+                    (AsyncDelegatedLinkRecord.c.token == token)
+                    & (AsyncDelegatedLinkRecord.c.state == STATE_EXECUTED)
+                )
+                .update_all(values)
+            )
+            if affected != 1:
+                raise StateConflict(
+                    "this link changed while the execution was finishing",
+                    details={"reason": "raced"},
+                )
+        await self._event(
+            token,
+            EVENT_COMPLETED if ok else EVENT_FAILED,
+            detail={"error_code": error_code} if error_code else None,
+        )
+        return await self.status(token, requester=record.requester)
+
+    async def status(
+        self, token: str, *, requester: str | None = None
+    ) -> LinkStatus | None:
+        """The requester's view, bounded by the declared result mode."""
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+        if record is None:
+            return None
+        now = _now()
+        is_requester = record.requester in (None, requester)
+        available = False
+        result = None
+        if record.result_mode == RESULT_PAYLOAD and is_requester:
+            expires = record.result_expires_at
+            available = (
+                record.result_payload is not None
+                and record.result_viewed_at is None
+                and (expires is None or now < expires)
+            )
+            if available:
+                result = record.result_payload
+        return LinkStatus(
+            token=str(record.token),
+            state=record.effective_state(now),
+            purpose=str(record.purpose),
+            requester=record.requester,
+            decision=record.decision,
+            link_expires_at=record.expires_at,
+            grant_expires_at=record.grant_expires_at,
+            executions=record.executions,
+            max_executions=record.max_executions,
+            result_mode=str(record.result_mode or "none"),
+            result_available=available,
+            result=result,
+        )
+
+    async def view_result(self, token: str, *, subject: str | None = None) -> Any:
+        """Read a payload result once, then clear it."""
+        now = _now()
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+            if record is None:
+                return None
+            entry = self._usages.get(str(record.purpose))
+            if entry is not None and entry.subject_binding:
+                if subject is None or subject != record.subject:
+                    return None
+            expires = record.result_expires_at
+            if (
+                record.result_mode != RESULT_PAYLOAD
+                or record.result_payload is None
+                or record.result_viewed_at is not None
+                or (expires is not None and now >= expires)
+            ):
+                return None
+            affected = await (
+                AsyncDelegatedLinkRecord.query()
+                .where(
+                    (AsyncDelegatedLinkRecord.c.token == token)
+                    & (AsyncDelegatedLinkRecord.c.result_viewed_at.is_null())
+                )
+                .update_all({"result_viewed_at": now})
+            )
+            return record.result_payload if affected == 1 else None
+
+    async def cancel(
+        self, token: str, *, subject: str | None = None, reason: str = ""
+    ) -> LinkStatus | None:
+        """Withdraw a link that has not executed yet."""
+        now = _now()
+        async with self.connection():
+            record = await AsyncDelegatedLinkRecord.find_one(
+                AsyncDelegatedLinkRecord.c.token == token
+            )
+            if record is None:
+                return None
+            effective = record.effective_state(now)
+            if effective not in (STATE_PENDING, STATE_APPROVED):
+                raise StateConflict(
+                    "only a pending or approved link can be cancelled",
+                    details={"state": effective},
+                )
+            affected = await (
+                AsyncDelegatedLinkRecord.query()
+                .where(
+                    (AsyncDelegatedLinkRecord.c.token == token)
+                    & (
+                        (AsyncDelegatedLinkRecord.c.state == STATE_PENDING)
+                        | (AsyncDelegatedLinkRecord.c.state == STATE_APPROVED)
+                    )
+                )
+                .update_all({"state": STATE_CANCELLED, "cancelled_at": now})
+            )
+            if affected != 1:
+                raise StateConflict(
+                    "this link changed while it was being cancelled",
+                    details={"reason": "raced"},
+                )
+        await self._event(
+            token,
+            EVENT_CANCELLED,
+            subject=subject,
+            detail={"reason": reason} if reason else None,
+        )
+        return await self.status(token, requester=record.requester)
+
+    async def events(self, token: str) -> tuple[DelegationEvent, ...]:
+        """The link's history, oldest first."""
+        async with self.connection():
+            rows = await (
+                AsyncDelegationEvent.query()
+                .where(AsyncDelegationEvent.c.token == token)
+                .order_by(AsyncDelegationEvent.c.at)
+                .all()
+            )
+        return tuple(
+            DelegationEvent(
+                token=str(row.token),
+                event=str(row.event),
+                at=row.at,
+                actor=row.actor,
+                subject=row.subject,
+                detail=dict(row.detail) if isinstance(row.detail, dict) else None,
+            )
+            for row in rows
+        )
+
+    async def _event(
+        self,
+        token: str,
+        event: str,
+        *,
+        actor: str | None = None,
+        subject: str | None = None,
+        detail: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Append one audit row; separate from the transition's UPDATE."""
+        async with self.connection():
+            await AsyncDelegationEvent(
+                token=token,
+                event=event,
+                at=_now(),
+                actor=actor,
+                subject=subject,
+                detail=dict(detail) if detail else None,
+            ).save()
 
     async def state(self, token: str) -> str | None:
         """``pending`` / ``redeemed`` / ``expired``, or ``None`` when unknown."""
@@ -281,6 +666,7 @@ class LateBoundDelegatedLinkStore:
         purpose: str,
         ttl_seconds: int | None = None,
         subject: str | None = None,
+        requester: str | None = None,
         reason_codes: Sequence[str] | None = None,
         **fields: Any,
     ) -> DelegatedLink:
@@ -288,12 +674,60 @@ class LateBoundDelegatedLinkStore:
             purpose=purpose,
             ttl_seconds=ttl_seconds,
             subject=subject,
+            requester=requester,
             reason_codes=reason_codes,
             **fields,
         )
 
     async def check(self, token: str, *, subject: str | None = None) -> Delegation | None:
         return await self._store().check(token, subject=subject)
+
+    async def decide(
+        self,
+        token: str,
+        *,
+        decision: str,
+        subject: str | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> DecisionOutcome | None:
+        return await self._store().decide(
+            token, decision=decision, subject=subject, params=params
+        )
+
+    async def execute(
+        self,
+        token: str,
+        *,
+        subject: str | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> ExecutionOutcome | None:
+        return await self._store().execute(token, subject=subject, params=params)
+
+    async def finish(
+        self,
+        token: str,
+        *,
+        ok: bool,
+        result: Any = None,
+        error_code: str | None = None,
+    ) -> LinkStatus | None:
+        return await self._store().finish(
+            token, ok=ok, result=result, error_code=error_code
+        )
+
+    async def status(self, token: str, *, requester: str | None = None) -> LinkStatus | None:
+        return await self._store().status(token, requester=requester)
+
+    async def view_result(self, token: str, *, subject: str | None = None) -> Any:
+        return await self._store().view_result(token, subject=subject)
+
+    async def cancel(
+        self, token: str, *, subject: str | None = None, reason: str = ""
+    ) -> LinkStatus | None:
+        return await self._store().cancel(token, subject=subject, reason=reason)
+
+    async def events(self, token: str) -> tuple[DelegationEvent, ...]:
+        return await self._store().events(token)
 
     async def redeem(self, token: str, *, subject: str | None = None) -> Delegation | None:
         return await self._store().redeem(token, subject=subject)

@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from rhosocial.agentplane.errors import ValidationError
+from rhosocial.agentplane.errors import StateConflict, ValidationError
 from rhosocial.agentplane.security.delegated.base import (
     EXACTLY_ONE,
     ReasonCode,
@@ -208,3 +208,117 @@ async def test_an_unknown_reason_is_refused_before_a_row_exists(bound) -> None:
         await store.issue(purpose=REASONED_PURPOSE, reason_codes=["because I said so"])
 
     assert await AsyncDelegatedLinkRecord.query().count() == before
+
+
+RESULT_PURPOSE = "manage-with-result"
+
+
+def _result_usage() -> UsageEntry:
+    """A subject-bound purpose that returns a one-time payload."""
+    return UsageEntry(
+        purpose=RESULT_PURPOSE,
+        ttl_seconds=300,
+        target="repo.manage",
+        param_mapping={"user": "user"},
+        subject_binding=True,
+        result_mode="payload",
+        result_ttl_seconds=30,
+        grant_ttl_seconds=60,
+        max_executions=1,
+    )
+
+
+async def test_a_decision_is_single_and_opens_a_grant(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=BOUND_PURPOSE, subject="alice", repository="acme/demo")
+
+    outcome = await store.decide(link.uuid, decision="approve", subject="alice")
+    assert outcome is not None
+    assert outcome.state == "approved"
+    assert outcome.grant_expires_at is not None
+
+    status = await store.status(link.uuid, requester="alice")
+    assert status is not None and status.state == "approved"
+
+    with pytest.raises(StateConflict):
+        await store.decide(link.uuid, decision="deny", subject="alice")
+
+
+async def test_execution_needs_an_approval_and_happens_once(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=BOUND_PURPOSE, subject="alice", repository="acme/demo")
+
+    with pytest.raises(StateConflict):
+        await store.execute(link.uuid, subject="alice")
+
+    await store.decide(link.uuid, decision="approve", subject="alice")
+    first = await store.execute(link.uuid, subject="alice")
+    assert first is not None and first.executions == 1
+
+    with pytest.raises(StateConflict):
+        await store.execute(link.uuid, subject="alice")
+
+
+async def test_a_closed_grant_window_blocks_execution(bound) -> None:
+    usage = UsageEntry(
+        purpose=BOUND_PURPOSE,
+        target="repo.manage",
+        subject_binding=True,
+        grant_ttl_seconds=1,
+    )
+    store = _store(usage)
+    link = await store.issue(purpose=BOUND_PURPOSE, subject="alice", repository="acme/demo")
+    await store.decide(link.uuid, decision="approve", subject="alice")
+
+    record = await _record(link.uuid)
+    assert record is not None
+    record.grant_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await record.save()
+
+    assert await store.execute(link.uuid, subject="alice") is None
+    status = await store.status(link.uuid)
+    assert status is not None and status.state == "expired"
+
+
+async def test_finishing_holds_the_payload_for_one_read(bound) -> None:
+    store = _store(_result_usage())
+    link = await store.issue(purpose=RESULT_PURPOSE, subject="alice", repository="acme/demo")
+    await store.decide(link.uuid, decision="approve", subject="alice")
+    await store.execute(link.uuid, subject="alice")
+
+    finished = await store.finish(link.uuid, ok=True, result={"repos": ["acme/demo"]})
+
+    assert finished is not None
+    assert finished.state == "completed"
+    assert finished.result_available is True
+    assert await store.view_result(link.uuid, subject="alice") == {"repos": ["acme/demo"]}
+    assert await store.view_result(link.uuid, subject="alice") is None
+
+
+async def test_a_failed_execution_is_terminal(bound) -> None:
+    store = _store(_result_usage())
+    link = await store.issue(purpose=RESULT_PURPOSE, subject="alice")
+    await store.decide(link.uuid, decision="approve", subject="alice")
+    await store.execute(link.uuid, subject="alice")
+
+    finished = await store.finish(link.uuid, ok=False, error_code="github_timeout")
+
+    assert finished is not None
+    assert finished.state == "failed"
+    record = await _record(link.uuid)
+    assert record is not None and record.error_code == "github_timeout"
+
+
+async def test_the_trail_records_each_winning_transition(bound) -> None:
+    store = _store(_result_usage())
+    link = await store.issue(purpose=RESULT_PURPOSE, subject="alice")
+    await store.decide(link.uuid, decision="approve", subject="alice")
+    await store.execute(link.uuid, subject="alice")
+    await store.finish(link.uuid, ok=True, result={"ok": True})
+
+    assert [event.event for event in await store.events(link.uuid)] == [
+        "created",
+        "decided",
+        "executed",
+        "completed",
+    ]
