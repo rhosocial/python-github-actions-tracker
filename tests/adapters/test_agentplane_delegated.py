@@ -23,6 +23,7 @@ from rhosocial.agentplane import (
     ActionContext,
     DelegatedIssueInput,
     DelegatedPurposesInput,
+    DelegatedStateInput,
     PermissionDenied,
     Principal,
 )
@@ -523,3 +524,26 @@ async def test_a_client_without_url_elicitation_just_gets_the_link(bound) -> Non
 
     assert "elicitation" not in link
     assert link["url"].startswith("http")
+
+
+async def test_the_status_tool_follows_the_link_without_waiting(bound) -> None:
+    """A model can poll a decision and its grant instead of blocking on wait."""
+    await _seed()
+    slice_ = _slice()
+    link = await _issue(slice_.mcp)
+    ctx = ActionContext(
+        identity=_principal("alice"),
+        input=DelegatedStateInput(link["uuid"]),
+    )
+
+    pending = await slice_.mcp.dispatch("delegated.status", ctx)
+    assert pending["state"] == "pending"
+    assert pending["result_available"] is False
+
+    await slice_.store.decide(link["uuid"], decision="approve", subject="alice")
+    approved = await slice_.mcp.dispatch("delegated.status", ctx)
+
+    assert approved["state"] == "approved"
+    assert approved["decision"] == "approve"
+    assert approved["grant_expires_at"] is not None
+    assert approved["executions"] == 0

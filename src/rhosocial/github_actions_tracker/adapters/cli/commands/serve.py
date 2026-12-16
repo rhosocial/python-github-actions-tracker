@@ -311,7 +311,7 @@ def _serve_many(
         return host, port
 
     async def serve_all() -> None:
-        from ....agentplane_app import build_delegated_store
+        from ....agentplane_app import build_delegated_store, require_step_up
         from ....container import Container
         from ....database import Database
         from ...web.app import create_web_app
@@ -364,6 +364,7 @@ def _serve_many(
                                     authorize=_web_admin_check(),
                                     login_url=settings.login_url,
                                     directory_sync_token=settings.directory_sync_token,
+                                    step_up=require_step_up(login_url=settings.login_url),
                                 ),
                                 host=host,
                                 port=port,

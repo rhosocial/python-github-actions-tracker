@@ -20,6 +20,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
@@ -2883,7 +2885,7 @@ def delegated_link_specs(
     the requests, and the second request tool (repository management) that
     shares the same store and the same wait.
     """
-    request, wait, purposes = async_delegated_mcp_specs(store)
+    request, wait, purposes, status = async_delegated_mcp_specs(store)
     return (
         replace(
             request,
@@ -2892,6 +2894,7 @@ def delegated_link_specs(
         ),
         replace(wait, scopes=frozenset({wait_scope})),
         replace(purposes, scopes=frozenset({wait_scope})),
+        replace(status, scopes=frozenset({wait_scope})),
         repo_management_request_spec(store),
     )
 
@@ -3076,12 +3079,54 @@ class TrackerLinkForwarder:
 
 
 async def no_step_up(ctx: ActionContext) -> None:
-    """Placeholder for stronger authentication (TOTP / WebAuthn).
-
-    The hook is real -- a deployment replaces this function -- but this slice
-    has nothing stronger to ask for yet.
-    """
+    """Allow everything: the hook exists, the deployment supplies the policy."""
     return None
+
+
+def require_step_up(
+    *,
+    login_url: str = "",
+    max_age_seconds: int | None = None,
+    required_acr: str | None = None,
+    step_up_url: str = "",
+) -> Callable[[ActionContext], Awaitable[None]]:
+    """Build the step-up check the delegated pages run before deciding.
+
+    The evidence is carried by the access token the resource server already
+    verifies: ``auth_time`` says when the person actually authenticated, and
+    ``acr`` says which authentication context the issuer used. The local session
+    cookie does not answer either question, so a stale token cannot approve.
+    """
+    max_age = (
+        max_age_seconds
+        if max_age_seconds is not None
+        else int(os.getenv("GHAT_DELEGATED_STEP_UP_MAX_AGE", "300"))
+    )
+    acr = (
+        required_acr
+        if required_acr is not None
+        else os.getenv("GHAT_DELEGATED_STEP_UP_ACR", "")
+    )
+    target = step_up_url or os.getenv("GHAT_STEP_UP_URL", "") or (
+        login_url.replace("/auth/continue", "/auth/step-up") if login_url else ""
+    )
+
+    async def check(ctx: ActionContext) -> None:
+        claims = dict(getattr(ctx.identity, "claims", None) or {})
+        auth_time = claims.get("auth_time")
+        now = int(time.time())
+        if not isinstance(auth_time, (int, float)) or now - int(auth_time) > max_age:
+            raise PermissionDenied(
+                "this action needs a recent sign-in; "
+                f"authenticate again at {target or 'the identity provider'}"
+            )
+        if acr and str(claims.get("acr") or "") != acr:
+            raise PermissionDenied(
+                f"this action needs the {acr} authentication level; "
+                f"authenticate again at {target or 'the identity provider'}"
+            )
+
+    return check
 
 
 class TrackerDelegatedPages(AsyncDelegatedPages):

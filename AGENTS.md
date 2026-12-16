@@ -402,6 +402,19 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 > 而是库的兜底掩蔽缺陷：`AsyncBackendPool.transaction()` 的 `except` 会用 rollback 的
 > `TransactionError` 覆盖原始异常，真正的错误（例如重复插入的 `IntegrityError`）被藏起来了。
 
+### 敏感决定的 step-up
+
+换发 PAT 这类决定在提交前会检查令牌证据，而不是只信页面：
+
+- `auth_time` 必须在 `GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）之内；
+- 配置了 `GHAT_DELEGATED_STEP_UP_ACR` 时，令牌的 `acr` 必须等于该值（例如要求 MFA）；
+- 不满足时返回 403，并在消息里给出重新认证地址：`GHAT_STEP_UP_URL`，默认由
+  `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到。
+
+重新认证由 user-app 的 `/auth/step-up` 发起（`prompt=login`、`max_age=0`、
+`USER_STEP_UP_ACR`），完成后回到受信 `next`。决定与审计仍在资源服务器这一侧，客户端与
+MCP 通道都不参与。
+
 ## 国际化（Web 界面）
 
 界面语言固定为联合国六种工作语言：`en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，源语言 `en`。
