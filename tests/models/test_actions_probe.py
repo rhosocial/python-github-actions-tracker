@@ -88,7 +88,7 @@ def test_probe_reports_true_when_github_rejects_the_ref() -> None:
 
 def test_probe_reports_false_when_permission_is_denied() -> None:
     """403 is GitHub refusing the permission itself."""
-    dispatch = _Dispatch(TokenPermissionError("forbidden", 403))
+    dispatch = _Dispatch(TokenPermissionError("forbidden", status_code=403))
     assert _probe(dispatch) is False
 
 

@@ -387,7 +387,9 @@ async def test_the_link_is_bound_to_its_subject_and_is_one_time(bound) -> None:
     assert await slice_.store.state(link["uuid"]) == "pending"
     assert await AsyncUserRepository.query().count() == 0
 
-    # Alice redeems it, then the same link answers 410 to a second submit.
+    # Alice redeems it; the same link then answers its terminal state without
+    # executing again. 410 would send the browser away from a page whose
+    # outcome it still has to show, so a decided link reports what happened.
     async with _client(slice_.web) as client:
         view = await client.get(
             f"{DELEGATED_PREFIX}/{link['uuid']}", headers={"x-test-subject": "alice"}
@@ -406,7 +408,8 @@ async def test_the_link_is_bound_to_its_subject_and_is_one_time(bound) -> None:
             data={**form, "operation": "unregister"},
             headers={"x-test-subject": "alice"},
         )
-        assert second.status_code == 410
+        assert second.status_code == 200
+        assert await slice_.store.state(link["uuid"]) == "completed"
 
     assert await slice_.store.state(link["uuid"]) == "completed"
     stored = await AsyncRepository.find_by_full_name(REPO)

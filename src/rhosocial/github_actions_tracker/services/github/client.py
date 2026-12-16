@@ -294,7 +294,12 @@ def _required_permission(response: httpx2.Response) -> tuple[str, ...]:
     model: the token's authoritative capabilities are probed elsewhere. An
     unknown path returns an empty tuple rather than inventing a permission.
     """
-    request = getattr(response, "request", None)
+    try:
+        request = response.request
+    except RuntimeError:
+        # A response built without a request (a test double, or a replayed
+        # body) cannot say which endpoint was refused.
+        return ()
     url = str(getattr(request, "url", ""))
     if "/actions/workflows/" in url and url.rstrip("/").endswith("/dispatches"):
         return ("actions:write",)
