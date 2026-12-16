@@ -32,10 +32,15 @@
       {{ csrf_input(csrf_field, csrf_token) }}
       <label class="field">
         <span>{{ gettext("New token") }}</span>
-        <input type="password" name="token" autocomplete="off" required>
+        <input type="password" name="token" autocomplete="off">
       </label>
       <div class="form-actions">
-        <button class="button" type="submit">{{ gettext("Confirm") }}</button>
+        <button class="button" type="submit" name="decision" value="approve">
+          {{ gettext("Approve") }}
+        </button>
+        <button class="button button--ghost" type="submit" name="decision" value="deny">
+          {{ gettext("Deny") }}
+        </button>
       </div>
     </form>
   </div>

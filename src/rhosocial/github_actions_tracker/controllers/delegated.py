@@ -430,6 +430,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             token=str(record.token),
             state=record.effective_state(now),
             purpose=str(record.purpose),
+            subject=record.subject,
             requester=record.requester,
             decision=record.decision,
             link_expires_at=record.expires_at,
@@ -439,6 +440,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             result_mode=str(record.result_mode or "none"),
             result_available=available,
             result=result,
+            fields=dict(record.payload or {}),
         )
 
     async def view_result(self, token: str, *, subject: str | None = None) -> Any:

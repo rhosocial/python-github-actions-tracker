@@ -3320,24 +3320,52 @@ def build_delegated_web_app(
         )
         return _page_response(page)
 
+    def _deciding_context(request: Request, form: Mapping[str, str]) -> ActionContext:
+        ctx = ActionContext(identity=request.state.principal)
+        # The framework forwards only mapped fields; the forwarder reads the
+        # browser's input from here, so it never becomes part of the link.
+        ctx.transport["web_form"] = dict(form)
+        return ctx
+
     @web.post(f"{DELEGATED_PREFIX}/{{token}}", include_in_schema=False)
     async def delegated_submit(token: str, request: Request) -> Response:
         cookie = request.cookies.get(pages.csrf.cookie_name)
         form = {key: str(value) for key, value in (await request.form()).items()}
-        ctx = ActionContext(identity=request.state.principal)
-        # The framework forwards only mapped fields; the forwarder reads the
-        # browser's input from here, so it never becomes part of the link.
-        ctx.transport["web_form"] = form
         try:
-            page = await pages.submit(
+            page = await pages.decide(
                 token,
                 form=form,
                 csrf_cookie=cookie,
-                ctx=ctx,
+                ctx=_deciding_context(request, form),
                 locale=getattr(request.state, "locale", DEFAULT_LOCALE),
             )
         except AgentplaneError as exc:
             page = error_page(exc, status=status_for(exc))
+        return _page_response(page)
+
+    @web.post(f"{DELEGATED_PREFIX}/{{token}}/execute", include_in_schema=False)
+    async def delegated_execute(token: str, request: Request) -> Response:
+        cookie = request.cookies.get(pages.csrf.cookie_name)
+        form = {key: str(value) for key, value in (await request.form()).items()}
+        try:
+            page = await pages.execute(
+                token,
+                form=form,
+                csrf_cookie=cookie,
+                ctx=_deciding_context(request, form),
+                locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+            )
+        except AgentplaneError as exc:
+            page = error_page(exc, status=status_for(exc))
+        return _page_response(page)
+
+    @web.get(f"{DELEGATED_PREFIX}/{{token}}/result", include_in_schema=False)
+    async def delegated_result(token: str, request: Request) -> Response:
+        page = await pages.result(
+            token,
+            ctx=ActionContext(identity=request.state.principal),
+            locale=getattr(request.state, "locale", DEFAULT_LOCALE),
+        )
         return _page_response(page)
 
     return web

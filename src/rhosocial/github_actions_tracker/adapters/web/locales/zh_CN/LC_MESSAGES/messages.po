@@ -222,6 +222,33 @@ msgstr "申请事由"
 msgid "credential_name"
 msgstr "凭据名称"
 
+msgid "Approve"
+msgstr "同意"
+
+msgid "Deny"
+msgstr "拒绝"
+
+msgid "Approved"
+msgstr "已同意"
+
+msgid "Denied"
+msgstr "已拒绝"
+
+msgid "This one-time link is no longer open."
+msgstr "此一次性链接已关闭。"
+
+msgid "The action was approved and is being executed now."
+msgstr "操作已同意，正在执行。"
+
+msgid "Nothing was executed."
+msgstr "未执行任何操作。"
+
+msgid "Result"
+msgstr "结果"
+
+msgid "This result could be read once. Reloading will not show it again."
+msgstr "此结果只能读取一次，刷新后不再显示。"
+
 msgid "repository"
 msgstr "仓库"
 

@@ -226,7 +226,7 @@ async def test_a_redeems_the_link_and_the_credential_changes(bound) -> None:
         # The value went browser -> action -> credential row, never back out.
         assert NEW_TOKEN not in submit.text
         assert await _stored_token("alice-pat") == NEW_TOKEN
-        assert await slice_.store.state(link["uuid"]) == "redeemed"
+        assert await slice_.store.state(link["uuid"]) == "completed"
 
         # One-time: the same link (and the same CSRF) answers 410 afterwards.
         second = await client.post(
@@ -338,7 +338,7 @@ async def test_step_up_refusal_is_403_and_does_not_redeem(bound) -> None:
         assert accepted.status_code == 200, accepted.text
 
     assert len(attempts) == 2
-    assert await slice_.store.state(link["uuid"]) == "redeemed"
+    assert await slice_.store.state(link["uuid"]) == "completed"
     assert await _stored_token("alice-pat") == NEW_TOKEN
 
 
@@ -425,7 +425,7 @@ async def test_a_session_cookie_reaches_the_delegated_page_and_redeems(bound) ->
 
     assert submit.status_code == 200, submit.text
     assert await _stored_token("alice-pat") == NEW_TOKEN
-    assert await slice_.store.state(link["uuid"]) == "redeemed"
+    assert await slice_.store.state(link["uuid"]) == "completed"
 
 
 async def test_the_purpose_catalogue_lists_this_service_vocabulary(bound) -> None:

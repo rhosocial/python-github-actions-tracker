@@ -40,7 +40,7 @@ def test_the_token_field_and_confirm_button_share_one_spaced_form() -> None:
 
     assert 'class="stack"' in form
     assert 'name="token"' in form
-    assert "确认" in form
+    assert "同意" in form
     # Both live in the same form, and the card keeps its own rhythm around it.
     assert html.index('class="card card--narrow"') < html.index("<form")
     assert html.count('class="stack"') >= 2

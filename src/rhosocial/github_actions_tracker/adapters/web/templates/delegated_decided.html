@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}
+{% if decision == "approved" %}{{ gettext("Approved") }}{% else %}{{ gettext("Denied") }}{% endif %}
+· rhosocial tracker
+{% endblock %}
+{% block heading %}
+{% if decision == "approved" %}{{ gettext("Approved") }}{% else %}{{ gettext("Denied") }}{% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="card card--narrow">
+  <div class="stack">
+    <p class="notice">{{ gettext("This one-time link is no longer open.") }}</p>
+    {% if decision == "approved" %}
+    <p>{{ gettext("The action was approved and is being executed now.") }}</p>
+    {% else %}
+    <p>{{ gettext("Nothing was executed.") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

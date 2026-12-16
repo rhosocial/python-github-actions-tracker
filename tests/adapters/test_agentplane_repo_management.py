@@ -408,7 +408,7 @@ async def test_the_link_is_bound_to_its_subject_and_is_one_time(bound) -> None:
         )
         assert second.status_code == 410
 
-    assert await slice_.store.state(link["uuid"]) == "redeemed"
+    assert await slice_.store.state(link["uuid"]) == "completed"
     stored = await AsyncRepository.find_by_full_name(REPO)
     assert stored is not None
     assert await AsyncUserRepository.count_for_repository(stored.id or 0) == 1
