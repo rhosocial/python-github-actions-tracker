@@ -3091,8 +3091,9 @@ class AddPat(AsyncAction):
         except Exception as exc:  # noqa: BLE001 - the adapter's mapping, made semantic
             if type(exc).__name__ == "TokenAlreadyExistsError":
                 raise StateConflict(
-                    "This alias already exists. Use update_pat when the credential "
-                    "belongs to you, or choose a different alias.",
+                    "This credential cannot be added: the alias or token value is "
+                    "already stored. Use update_pat when the credential belongs to "
+                    "you, or choose a different alias/token.",
                     details={"token_name": data.name},
                 ) from exc
             raise _core_error(exc) from exc
