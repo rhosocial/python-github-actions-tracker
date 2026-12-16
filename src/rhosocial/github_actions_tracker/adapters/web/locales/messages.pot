@@ -216,6 +216,9 @@ msgstr ""
 msgid "credential_name"
 msgstr ""
 
+msgid "repository"
+msgstr ""
+
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:22
 msgid "New token"
 msgstr ""

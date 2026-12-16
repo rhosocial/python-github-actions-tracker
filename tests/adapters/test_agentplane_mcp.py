@@ -413,3 +413,5 @@ def test_delegated_tools_exist_only_with_a_store_and_wait_is_neutral() -> None:
     assert {"delegated.request", "delegated.wait", "repo.manage.request"} <= set(specs)
     assert specs["delegated.wait"].scopes == frozenset({DELEGATED_SCOPE})
     assert specs["delegated.request"].scopes == frozenset({"ghat.credentials:write"})
+    assert specs["delegated.purposes"].scopes == frozenset({DELEGATED_SCOPE})
+    assert specs["delegated.purposes"].mcp.tool == "delegated_purposes"

@@ -61,6 +61,9 @@ DELEGATED_INSTRUCTIONS = """
   request_repo_management, show the returned URL to the user, then call
   delegated_wait. Never ask the user for a token in chat: the value is typed
   into the one-time page.
+- Both calls require reason_codes. Read delegated_purposes first: it lists each
+  purpose's allowed codes with labels and cardinality. Free text, an empty
+  selection, or a code from another purpose is refused (delegation.reason_*).
 """
 
 

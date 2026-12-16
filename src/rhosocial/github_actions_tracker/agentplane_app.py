@@ -2582,18 +2582,18 @@ MANAGE_REPOS_REASONS = ReasonPolicy(
         "repository_not_registered": _reason(
             "repository_not_registered",
             "This repository is not registered yet",
-            "???????",
+            "该仓库尚未登记",
         ),
         "access_change": _reason(
             "access_change",
             "Repository access needs to change",
-            "??????????",
+            "仓库访问权限需要调整",
             risk="consent",
         ),
         "repository_retired": _reason(
             "repository_retired",
             "The repository is no longer used",
-            "??????",
+            "仓库不再使用",
         ),
     },
     cardinality=ONE_OR_MORE,
@@ -2791,7 +2791,7 @@ def delegated_link_specs(
     the requests, and the second request tool (repository management) that
     shares the same store and the same wait.
     """
-    request, wait = async_delegated_mcp_specs(store)
+    request, wait, purposes = async_delegated_mcp_specs(store)
     return (
         replace(
             request,
@@ -2799,6 +2799,7 @@ def delegated_link_specs(
             scopes=frozenset({issue_scope}),
         ),
         replace(wait, scopes=frozenset({wait_scope})),
+        replace(purposes, scopes=frozenset({wait_scope})),
         repo_management_request_spec(store),
     )
 

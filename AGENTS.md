@@ -29,6 +29,23 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 - Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
 - 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）。
 
+### 委托链接：事由必填，且只能从服务词表里选
+
+`delegated_request` 与 `repo.manage.request` 不直接执行动作，只签发一条一次性确认链接，
+因此"为什么"必须随链接落库。两者都要求 `reason_codes`：本服务注册的两个 purpose 都有词表，
+所以实际都必须给出事由；`repo.manage.request` 的字段声明为至少一条。
+
+- 事由是**服务拥有的封闭词表**，不是自由文本。空选取 → `delegation.reason_required`；
+  不在词表里的值（**包括任何自由文本句子**）→ `delegation.reason_unknown`；同一 code 给了
+  两次 → `delegation.reason_duplicate`；条数不符合该 purpose 的基数 →
+  `delegation.reason_cardinality`。四个码稳定，MCP / REST / Web 共用同一套判定。
+- **先读再写**：只读工具 `delegated_purposes` 回答每个已注册 purpose 的词表，含每个 code
+  的 label 与 risk、`reason_cardinality` / `reason_max_selected` 与 `reason_version`。
+  `purpose` 可省略（省略即全部 purpose），`locale` 可省略（默认 `en`，`zh_CN` 可用）。
+- **词表会变，所以必须在调用时读**：增加或退役 code 不触发工具 schema 变更，链接保留签发时
+  快照的 label 与 version。把 code 列表背进提示词或硬编码在脚本里，迟早会过期，表现为
+  `delegation.reason_unknown`——那不是权限问题，是读到了一份旧词表。
+
 ### 探针
 
 | 路径 | 问什么 | 检查 | 失败后果 |

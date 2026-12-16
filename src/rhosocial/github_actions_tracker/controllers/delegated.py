@@ -79,6 +79,10 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
         """The registered usage for ``purpose``, if any."""
         return self._usages.get(purpose)
 
+    async def list_usages(self) -> tuple[UsageEntry, ...]:
+        """Every registered purpose, for the catalogue read."""
+        return tuple(self._usages.values())
+
     # -- links ----------------------------------------------------------------
 
     async def issue(
@@ -267,6 +271,9 @@ class LateBoundDelegatedLinkStore:
 
     async def get_usage(self, purpose: str) -> UsageEntry | None:
         return self._usages.get(purpose)
+
+    async def list_usages(self) -> tuple[UsageEntry, ...]:
+        return tuple(self._usages.values())
 
     async def issue(
         self,

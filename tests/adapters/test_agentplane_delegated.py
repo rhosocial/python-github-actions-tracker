@@ -22,6 +22,7 @@ from pydantic import SecretStr
 from rhosocial.agentplane import (
     ActionContext,
     DelegatedIssueInput,
+    DelegatedPurposesInput,
     PermissionDenied,
     Principal,
 )
@@ -425,3 +426,24 @@ async def test_a_session_cookie_reaches_the_delegated_page_and_redeems(bound) ->
     assert submit.status_code == 200, submit.text
     assert await _stored_token("alice-pat") == NEW_TOKEN
     assert await slice_.store.state(link["uuid"]) == "redeemed"
+
+
+async def test_the_purpose_catalogue_lists_this_service_vocabulary(bound) -> None:
+    """The model reads the closed list at call time, in its own language."""
+    slice_ = _slice()
+    ctx = ActionContext(
+        identity=_principal("alice"),
+        input=DelegatedPurposesInput(locale="zh_CN"),
+    )
+
+    result = await slice_.mcp.dispatch("delegated.purposes", ctx)
+
+    by_purpose = {entry["purpose"]: entry for entry in result["purposes"]}
+    assert {code["code"] for code in by_purpose["update_pat"]["reasons"]} == {
+        "pat_expired",
+        "pat_compromised",
+        "scope_changed",
+    }
+    labels = {code["code"]: code["label"] for code in by_purpose["update_pat"]["reasons"]}
+    assert labels["pat_compromised"] == "令牌可能已泄露"
+    assert by_purpose["manage_repos"]["reason_cardinality"] == "one_or_more"

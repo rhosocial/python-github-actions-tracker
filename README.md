@@ -23,6 +23,7 @@ English | [简体中文](README.zh-CN.md)
 | | |
 |---|---|
 | **Ask once, in any protocol** | `ci_status`, `find_runs`, `get_run`, `get_job`, `get_job_log`, `search_job_log`, `get_run_failed_logs`, `wait_for_run`, `trigger_workflow` — over MCP (Streamable HTTP), REST and a CLI. One flow, three shapes; a model or a script uses the same answers. |
+| **A delegated write states its reason** | `delegated_request` and `repo.manage.request` act through a one-time browser link, so both require `reason_codes` from a closed, service-owned vocabulary. Empty, unknown or free-text reasons are refused with `delegation.reason_required` / `delegation.reason_unknown`; a selection that does not fit adds `delegation.reason_duplicate` / `delegation.reason_cardinality`. The list is read at call time from `delegated_purposes`, because a vocabulary can change. |
 | **Three layers, one step each** | `get_run` names the job that failed, `get_job` names the step, `get_job_log` returns its text. No call answers two layers, so no caller has to know which one it is looking at. A failed job read without a scope starts at its failed steps; `whole_job=true` asks for everything. |
 | **One failure in twelve jobs, one group** | `get_run_failed_logs` groups a run's failed-step texts by byte equality: one copy plus the jobs that printed it. Same cause or twelve? One call, and no judgement about meaning. |
 | **Step-level logs, kept** | GitHub splits a run into per-step files for about an hour; after that the same endpoint returns one merged document. The service captures the split while it exists, stores it as ordinary rows, and reads it forever. Missed capture is reported honestly — never replaced by another step's text. |
@@ -86,6 +87,28 @@ cmd mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp   
 With `GHAT_API_KEY` set, add `--header "Authorization: Bearer <key>"`
 (Claude Code, Command Code), `bearer_token_env_var` (Codex) or an
 `Authorization` header with `oauth: false` (OpenCode).
+
+Two tools issue a link instead of acting: `delegated_request` (replace a stored
+PAT) and `repo.manage.request` (register or unregister repository access). Both
+take `reason_codes`, and a request without them is refused rather than issued
+with a blank reason. The codes come from a closed vocabulary the service owns —
+a free-text sentence is not a code and is rejected with
+`delegation.reason_unknown`; an empty selection is `delegation.reason_required`;
+a selection that does not fit the purpose's cardinality is
+`delegation.reason_cardinality`, and the same code given twice is
+`delegation.reason_duplicate`.
+
+Read that vocabulary with the `delegated_purposes` tool before issuing a link.
+It answers for every registered purpose, or for one when you pass `purpose`;
+`locale` picks the label language (`en` by default, `zh_CN` available). Each
+answer carries the purpose's codes with their labels and risk, its cardinality
+(`exactly_one` / `one_or_more`, with `reason_max_selected`), and
+`reason_version`.
+
+The vocabulary is data rather than part of a tool's input schema: codes can be
+added or retired without a schema change, and a link keeps the labels it was
+issued with. So read it at call time — a list memorised into a prompt goes stale
+silently, and then every request fails with `delegation.reason_unknown`.
 
 ## Where the details live
 
