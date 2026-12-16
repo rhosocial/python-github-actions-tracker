@@ -1,4 +1,4 @@
-# tests/controllers/test_wait_for_job.py
+# tests/controllers/test_query_controller_wait_for_job.py
 """``QueryController.wait_for_job``: the first verdict of a matrix, bounded.
 
 A matrix's jobs end independently, so the wait is on a roster, not a run. The
