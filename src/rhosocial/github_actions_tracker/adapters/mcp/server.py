@@ -208,6 +208,25 @@ def _transport_security(resource: str) -> Any | None:
     )
 
 
+def _oauth_verifier(issuer: str, resource: str, audience: str | None) -> Any:
+    """A JWKS-backed verifier for the configured issuer.
+
+    The MCP SDK verifies tokens itself; this adapter is what turns the central
+    issuer into that verification. The audience is the logical API id when the
+    deployment configures one, because Keycloak binds ``aud`` to a client
+    scope rather than to the endpoint URL.
+    """
+    from rhosocial.mcpserver import JwksCache, JwtTokenVerifier
+
+    jwks = JwksCache(issuer.rstrip("/") + "/protocol/openid-connect/certs")
+    return JwtTokenVerifier(
+        jwks,
+        issuer=issuer,
+        resource=resource,
+        audience=[audience] if audience else None,
+    )
+
+
 def create_mcp_app(
     verifier: Any | None = None,
     resource_url: str | None = None,
@@ -250,6 +269,14 @@ def create_mcp_app(
 
     configured_resource = resource_url or os.getenv("GHAT_RESOURCE_URL")
     issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
+    audience = os.getenv("GHAT_OAUTH_AUDIENCE", "")
+
+    if verifier is None and issuer:
+        verifier = _oauth_verifier(
+            issuer,
+            configured_resource or "https://tracker.example.com/mcp",
+            audience or None,
+        )
 
     if verifier is not None and issuer:
         resource = configured_resource or "https://tracker.example.com/mcp"
@@ -270,6 +297,7 @@ def create_mcp_app(
                 server,
                 config=config,
                 verifier=verifier,
+                resolve_projection=False,
                 transport_security=_transport_security(resource),
             ),
             services,
