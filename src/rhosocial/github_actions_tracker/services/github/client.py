@@ -287,6 +287,28 @@ def check_rate_limit(response: httpx2.Response) -> None:
         )
 
 
+def _required_permission(response: httpx2.Response) -> tuple[str, ...]:
+    """The GitHub permission a refused request most likely needed.
+
+    This is deliberately a small, endpoint-shaped hint, not a second permission
+    model: the token's authoritative capabilities are probed elsewhere. An
+    unknown path returns an empty tuple rather than inventing a permission.
+    """
+    request = getattr(response, "request", None)
+    url = str(getattr(request, "url", ""))
+    if "/actions/workflows/" in url and url.rstrip("/").endswith("/dispatches"):
+        return ("actions:write",)
+    if "/actions/runs/" in url and url.rstrip("/").endswith(("/rerun", "/cancel")):
+        return ("actions:write",)
+    if "/actions/" in url:
+        return ("actions:read",)
+    if "/contents/" in url:
+        return ("contents:read",)
+    if "/hooks" in url:
+        return ("admin:repo_hook",)
+    return ()
+
+
 def handle_error(response: httpx2.Response) -> None:
     """Map a >=400 response onto the typed exception hierarchy."""
     status_code = response.status_code
@@ -312,7 +334,12 @@ def handle_error(response: httpx2.Response) -> None:
             # "This workflow is already running" reached callers as "insufficient
             # token permissions, ask the user to re-authorize".
             raise RunInProgressError(message, status_code)
-        raise TokenPermissionError(f"Insufficient token permissions: {message}")
+        required = _required_permission(response)
+        raise TokenPermissionError(
+            f"Insufficient token permissions: {message}",
+            required=required,
+            missing=required,
+        )
     if status_code == 404:
         raise GithubAPIError(
             f"Resource not found: {message}",

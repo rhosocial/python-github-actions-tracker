@@ -184,9 +184,26 @@ class TokenAlreadyExistsError(GhatError):
 
 
 class TokenPermissionError(GhatError):
-    """GitHub token lacks required permissions."""
+    """GitHub token lacks required permissions.
 
-    pass
+    Attributes:
+        required: The GitHub permission names the operation needed.
+        missing: The subset the response shows is absent; equal to ``required``
+            unless a caller has a finer-grained probe.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        required: tuple[str, ...] = (),
+        missing: tuple[str, ...] = (),
+        status_code: int = 403,
+    ) -> None:
+        super().__init__(message)
+        self.required = tuple(required)
+        self.missing = tuple(missing) or tuple(required)
+        self.status_code = status_code
 
 
 class WebhookAlreadyExistsError(GhatError):

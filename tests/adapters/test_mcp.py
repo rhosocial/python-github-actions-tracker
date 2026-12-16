@@ -37,6 +37,7 @@ from rhosocial.github_actions_tracker.core.exceptions import (
     RepositoryNotFoundError,
     RunNotFoundError,
     TokenInvalidError,
+    TokenPermissionError,
     TriggerFailedError,
     WorkflowNotFoundError,
 )
@@ -217,6 +218,21 @@ def test_error_envelope_raises_for_the_transport() -> None:
 
     # Already-shaped errors are re-raised, not wrapped twice.
     assert error_envelope(error) is error
+
+
+def test_credential_insufficient_reports_required_and_missing() -> None:
+    payload = error_result(
+        TokenPermissionError(
+            "nope",
+            required=("actions:write",),
+            missing=("actions:write",),
+        )
+    )
+    assert payload["error"]["code"] == "credential_insufficient"
+    assert payload["error"]["details"] == {
+        "required": ["actions:write"],
+        "missing": ["actions:write"],
+    }
 
 
 def test_error_result_never_asks_for_a_token() -> None:

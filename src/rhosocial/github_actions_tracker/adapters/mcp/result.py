@@ -359,6 +359,13 @@ def error_result(exc: Exception) -> dict[str, Any]:
         message = f"{exc.__class__.__name__}: {exc}"
 
     error: dict[str, Any] = {"code": code, "message": message, "hint": hint}
+    required = getattr(exc, "required", None)
+    missing = getattr(exc, "missing", None)
+    if required:
+        error["details"] = {
+            "required": list(required),
+            "missing": list(missing or required),
+        }
     if action_url:
         error["action_url"] = _absolute(action_url)
     return {"error": error, "isError": True}
