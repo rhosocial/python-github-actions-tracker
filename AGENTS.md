@@ -413,6 +413,25 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 阿拉伯语为 RTL：`base.html` 必须输出 `dir="rtl"`，样式不得用物理左右承载布局关键规则。
 语言切换器列出六种语言的本语言名。界面文案与方向按静态渲染测试验证，不为此走登录流程。
 
+## 委托链接与 MCP URL Elicitation
+
+MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`），签发的链接会
+作为一次 elicitation 下发给宿主：服务器请求宿主把用户带到该 URL，返回的
+`accept` / `decline` / `cancel` 只表示「用户是否同意打开」，**不是**对操作的批准。
+
+- 两个 request 工具的返回都带 `display_origin`（scheme + host）与 `purpose_label`；
+  宿主必须展示来源域名，**不得自动打开**，模型也不得自行抓取。
+- elicitation 的 `elicitationId` 就是链接 uuid；`delegated_wait` 在任一终态发
+  `send_elicit_complete` 通知宿主「站外交互已结束」。
+- 决定与执行仍只发生在 `decide` / `execute`：subject 绑定、Keycloak 会话、参数摘要、
+  授权窗口、执行次数与 `delegation_events` 都不经过客户端。
+- `delegated_wait` 的终态词汇与 elicitation 对齐：`completed` / `declined` /
+  `cancelled` / `expired`（内部状态仍是 `denied`，对外报 `declined`）。
+- 不支持 URL elicitation 的客户端行为不变：返回 URL 由调用方展示。
+
+**不要**把委托链接改写成表单型 elicitation 的输入 schema：那会丢掉状态机、授权窗口与
+审计，也无法保证机密不经 MCP 通道回到模型。
+
 ## 技术栈
 
 - **ORM**: rhosocial-activerecord（PostgreSQL 后端）
