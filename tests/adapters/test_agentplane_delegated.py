@@ -547,3 +547,37 @@ async def test_the_status_tool_follows_the_link_without_waiting(bound) -> None:
     assert approved["decision"] == "approve"
     assert approved["grant_expires_at"] is not None
     assert approved["executions"] == 0
+
+
+async def test_a_step_up_requirement_redirects_the_browser(bound) -> None:
+    """The person is sent to re-authenticate, then back to this page."""
+    from urllib.parse import quote
+
+    from rhosocial.agentplane import ReauthenticationRequired
+
+    async def step_up(ctx: ActionContext) -> None:
+        raise ReauthenticationRequired(
+            "fresh sign-in required",
+            redirect_url="https://app.example/auth/step-up",
+        )
+
+    await _seed()
+    slice_ = _slice(step_up=step_up)
+    link = await _issue(slice_.mcp)
+
+    async with _client(slice_.web) as client:
+        view = await client.get(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            headers={"x-test-subject": "alice"},
+        )
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link['uuid']}",
+            data={"csrf_token": _csrf(view.text)},
+            headers={"x-test-subject": "alice"},
+        )
+
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("https://app.example/auth/step-up?next=")
+    assert quote(f"{DELEGATED_PREFIX}/{link['uuid']}", safe="") in location
+    assert await slice_.store.state(link["uuid"]) == "pending"

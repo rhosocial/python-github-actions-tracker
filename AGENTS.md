@@ -408,8 +408,9 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 
 - `auth_time` 必须在 `GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）之内；
 - 配置了 `GHAT_DELEGATED_STEP_UP_ACR` 时，令牌的 `acr` 必须等于该值（例如要求 MFA）；
-- 不满足时返回 403，并在消息里给出重新认证地址：`GHAT_STEP_UP_URL`，默认由
-  `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到。
+- 不满足时以 303 跳到重新认证地址：`GHAT_STEP_UP_URL`，默认由
+  `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到；`next` 指回当前
+  链接页面，认证完成后回到这里重新提交（决定尚未记录，链接仍是 `pending`）。
 
 重新认证由 user-app 的 `/auth/step-up` 发起（`prompt=login`、`max_age=0`、
 `USER_STEP_UP_ACR`），完成后回到受信 `next`。决定与审计仍在资源服务器这一侧，客户端与

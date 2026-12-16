@@ -28,7 +28,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -53,6 +53,7 @@ from rhosocial.agentplane import (
     PermissionDenied,
     Principal,
     RateLimited,
+    ReauthenticationRequired,
     RestBinding,
     SchemaState,
     ServiceUnavailable,
@@ -3116,14 +3117,13 @@ def require_step_up(
         auth_time = claims.get("auth_time")
         now = int(time.time())
         if not isinstance(auth_time, (int, float)) or now - int(auth_time) > max_age:
-            raise PermissionDenied(
-                "this action needs a recent sign-in; "
-                f"authenticate again at {target or 'the identity provider'}"
+            raise ReauthenticationRequired(
+                "this action needs a recent sign-in", redirect_url=target
             )
         if acr and str(claims.get("acr") or "") != acr:
-            raise PermissionDenied(
-                f"this action needs the {acr} authentication level; "
-                f"authenticate again at {target or 'the identity provider'}"
+            raise ReauthenticationRequired(
+                f"this action needs the {acr} authentication level",
+                redirect_url=target,
             )
 
     return check
@@ -3254,6 +3254,18 @@ def _web_environment(locale: str = "en") -> Any:
     environment.add_extension("jinja2.ext.i18n")
     environment.install_gettext_translations(translations(locale), newstyle=True)
     return environment
+
+
+def _step_up_redirect(exc: Any, request: Any) -> Any:
+    """Send the browser to re-authenticate, returning to the same page."""
+    target = str((getattr(exc, "details", None) or {}).get("redirect_url") or "")
+    if not target:
+        return None
+    separator = "&" if "?" in target else "?"
+    return RedirectResponse(
+        f"{target}{separator}next={quote(str(request.url), safe='')}",
+        status_code=303,
+    )
 
 
 def build_delegated_web_app(
@@ -3476,6 +3488,11 @@ def build_delegated_web_app(
                 ctx=_deciding_context(request, form),
                 locale=getattr(request.state, "locale", DEFAULT_LOCALE),
             )
+        except ReauthenticationRequired as exc:
+            redirect = _step_up_redirect(exc, request)
+            if redirect is not None:
+                return redirect
+            page = error_page(exc, status=status_for(exc))
         except AgentplaneError as exc:
             page = error_page(exc, status=status_for(exc))
         return _page_response(page)
@@ -3492,6 +3509,11 @@ def build_delegated_web_app(
                 ctx=_deciding_context(request, form),
                 locale=getattr(request.state, "locale", DEFAULT_LOCALE),
             )
+        except ReauthenticationRequired as exc:
+            redirect = _step_up_redirect(exc, request)
+            if redirect is not None:
+                return redirect
+            page = error_page(exc, status=status_for(exc))
         except AgentplaneError as exc:
             page = error_page(exc, status=status_for(exc))
         return _page_response(page)
