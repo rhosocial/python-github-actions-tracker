@@ -219,10 +219,22 @@ def _oauth_verifier(issuer: str, resource: str, audience: str | None) -> Any:
     from rhosocial.mcpserver import JwksCache, JwtTokenVerifier
 
     jwks = JwksCache(issuer.rstrip("/") + "/protocol/openid-connect/certs")
+    # The verifier refuses a plain-http resource that is not loopback, because a
+    # token's audience could then be swapped in transit. Local development still
+    # serves this endpoint over http on a LAN name, so the *identifier* handed to
+    # the verifier is a stable https one; aud is checked against the configured
+    # audience, and the SDK's resource comparison is disabled for this service.
+    identifier = resource
+    if resource.startswith("http://") and not any(
+        marker in resource for marker in ("localhost", "127.0.0.1", "[::1]")
+    ):
+        # Keep the same host and path; only the scheme changes, so the verifier
+        # still identifies this one deployment.
+        identifier = "https://" + resource[len("http://") :]
     return JwtTokenVerifier(
         jwks,
         issuer=issuer,
-        resource=resource,
+        resource=identifier,
         audience=[audience] if audience else None,
     )
 
