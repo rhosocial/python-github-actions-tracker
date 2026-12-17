@@ -202,9 +202,7 @@ async def test_the_delegated_page_states_its_response_policy() -> None:
         )
 
     assert response.status_code == 200
-    assert response.headers["content-security-policy-report-only"] == (
-        SecurityHeaders.CSP_REPORT_ONLY
-    )
+    assert response.headers["content-security-policy"] == SecurityHeaders.CSP
 
 
 async def test_the_page_asks_for_json_and_answers_in_place() -> None:

@@ -251,9 +251,7 @@ def test_the_capture_page_states_its_response_policy() -> None:
         response = client.get("/capture")
 
     assert response.status_code == 200
-    assert response.headers["content-security-policy-report-only"] == (
-        SecurityHeaders.CSP_REPORT_ONLY
-    )
+    assert response.headers["content-security-policy"] == SecurityHeaders.CSP
 
 
 # -- Web deployment shape: probes and admin authorization ---------------------

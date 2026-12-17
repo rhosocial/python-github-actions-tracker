@@ -3,9 +3,8 @@
 
 The two web applications in this adapter (the delegated-link pages and the
 capture-queue console) load only their own scripts, stylesheets and fonts, so
-the policy can be stated once and asserted by name. It is published as
-``Content-Security-Policy-Report-Only``: a violation is reported, not blocked,
-which is how the policy is proven against the real pages before it is enforced.
+the policy can be stated once and asserted by name. It is enforced: the pages
+carry no inline script, style or event handler, and every asset is same-origin.
 
 The middleware is a plain ASGI callable class so it wraps a mounted
 sub-application and a streamed response the same way, and so the policy is a
@@ -23,7 +22,7 @@ Message = dict[str, Any]
 
 
 class SecurityHeaders:
-    """Add the report-only content policy to every HTTP response that lacks one.
+    """Add the content policy to every HTTP response that lacks one.
 
     Only ``http.response.start`` is touched: a response that already states a
     policy (an application-specific one) keeps it, and a websocket or lifespan
@@ -32,15 +31,15 @@ class SecurityHeaders:
 
     #: The policy: same-origin for everything, no framing, no base rewriting,
     #: forms only back to this origin, no plugins.
-    CSP_REPORT_ONLY = (
+    CSP = (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
         "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
         "object-src 'none'"
     )
 
-    #: The header name browsers read a report-only policy from.
-    HEADER = "Content-Security-Policy-Report-Only"
+    #: The header name browsers enforce.
+    HEADER = "Content-Security-Policy"
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -54,7 +53,7 @@ class SecurityHeaders:
         async def send_with_header(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.setdefault(self.HEADER, self.CSP_REPORT_ONLY)
+                headers.setdefault(self.HEADER, self.CSP)
             await send(message)
 
         await self.app(scope, receive, send_with_header)

@@ -75,9 +75,7 @@ async def test_the_manifest_is_served_without_a_session() -> None:
     assert response.headers["content-type"].startswith("application/json")
     # The web policy covers this path like every other one, including the
     # redirect-free answer to a caller that holds no session.
-    assert response.headers["content-security-policy-report-only"] == (
-        SecurityHeaders.CSP_REPORT_ONLY
-    )
+    assert response.headers["content-security-policy"] == SecurityHeaders.CSP
 
 
 async def test_a_configured_login_does_not_gate_the_manifest() -> None:
