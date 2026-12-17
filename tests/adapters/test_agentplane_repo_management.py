@@ -358,18 +358,17 @@ async def test_the_agent_loop_sees_timeout_then_completion_then_the_new_listing(
     response = await _manage(slice_.web, link["uuid"], "alice", operation="register")
     assert response.status_code == 200, response.text
 
-    # Redeemed: the loop is told, and the next listing reflects the change.
-    assert await _wait(slice_.mcp, link["uuid"]) == {
-        "status": "completed",
-        "data": {"uuid": link["uuid"]},
-    }
+    # The link is a session window: a use completed, but the link itself
+    # stays pending, so a wait is not how an agent learns the outcome. The
+    # listing reflects the change.
+    assert await _wait(slice_.mcp, link["uuid"]) == {"status": "timeout", "data": None}
     assert _names(await _list_repos(slice_.container, "alice")) == [REPO]
 
 
 # --- who may redeem, and once -------------------------------------------------
 
 
-async def test_the_link_is_bound_to_its_subject_and_is_one_time(bound) -> None:
+async def test_the_link_is_bound_to_its_subject_and_is_reusable(bound) -> None:
     await _repository()
     slice_ = _slice()
     link = await _request_link(slice_.mcp, subject="alice")
@@ -387,9 +386,7 @@ async def test_the_link_is_bound_to_its_subject_and_is_one_time(bound) -> None:
     assert await slice_.store.state(link["uuid"]) == "pending"
     assert await AsyncUserRepository.query().count() == 0
 
-    # Alice redeems it; the same link then answers its terminal state without
-    # executing again. 410 would send the browser away from a page whose
-    # outcome it still has to show, so a decided link reports what happened.
+    # Alice uses it twice: a session window is reusable until it expires.
     async with _client(slice_.web) as client:
         view = await client.get(
             f"{DELEGATED_PREFIX}/{link['uuid']}", headers={"x-test-subject": "alice"}
@@ -409,9 +406,10 @@ async def test_the_link_is_bound_to_its_subject_and_is_one_time(bound) -> None:
             headers={"x-test-subject": "alice"},
         )
         assert second.status_code == 200
-        assert await slice_.store.state(link["uuid"]) == "completed"
+        assert await slice_.store.state(link["uuid"]) == "pending"
 
-    assert await slice_.store.state(link["uuid"]) == "completed"
+    assert await slice_.store.state(link["uuid"]) == "pending"
+    assert len(await slice_.store.uses(link["uuid"])) == 2
     stored = await AsyncRepository.find_by_full_name(REPO)
     assert stored is not None
-    assert await AsyncUserRepository.count_for_repository(stored.id or 0) == 1
+    assert await AsyncUserRepository.count_for_repository(stored.id or 0) == 0

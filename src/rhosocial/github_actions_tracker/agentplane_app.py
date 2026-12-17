@@ -77,6 +77,7 @@ from rhosocial.agentplane.security.delegated.actions.async_ import (
 )
 from rhosocial.agentplane.security.delegated.base import (
     EXACTLY_ONE,
+    MODE_SESSION_WINDOW,
     ONE_OR_MORE,
     ReasonCode,
     ReasonPolicy,
@@ -2763,12 +2764,15 @@ ADD_PAT_USAGE = UsageEntry(
 
 #: The registered use of a repository-management link. Same binding and same
 #: one identity parameter; the operation and repository come from the form.
+#: The link is a session window: the page lists the registered repositories and
+#: lets the holder register or remove more than one before it expires.
 MANAGE_REPOS_USAGE = UsageEntry(
     purpose=MANAGE_REPOS_PURPOSE,
     ttl_seconds=300,
     target=MANAGE_REPOS_TARGET,
     param_mapping={"user": "user"},
     subject_binding=True,
+    mode=MODE_SESSION_WINDOW,
     reasons=MANAGE_REPOS_REASONS,
     label="Manage repository access",
 )
@@ -3374,11 +3378,36 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         }
         if delegation.purpose == MANAGE_REPOS_PURPOSE:
             fields = dict(delegation.fields)
+            window_mode = (
+                delegation.usage is not None and delegation.usage.mode == MODE_SESSION_WINDOW
+            )
+            remaining = (
+                None
+                if delegation.max_uses is None
+                else max(0, delegation.max_uses - delegation.uses)
+            )
             return render_page(
                 environment,
                 "manage_repos.html",
                 registered=await self._registered_for(identity),
                 repository_prefill=str(fields.get("repository") or ""),
+                window_mode=window_mode,
+                note=None if remaining is None else f"{remaining} uses left",
+                **common,
+            )
+        if delegation.usage is not None and delegation.usage.mode == MODE_SESSION_WINDOW:
+            remaining = (
+                None
+                if delegation.max_uses is None
+                else max(0, delegation.max_uses - delegation.uses)
+            )
+            return render_page(
+                environment,
+                "delegated_window.html",
+                fields=dict(delegation.fields),
+                remaining=remaining,
+                uses=delegation.uses,
+                max_uses=delegation.max_uses,
                 **common,
             )
         return render_page(

@@ -812,6 +812,8 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             subject=record.subject,
             usage=entry,
             expires_at=record.expires_at,
+            uses=int(record.uses or 0),
+            max_uses=record.max_uses,
             reasons=_reasons(record),
         )
 

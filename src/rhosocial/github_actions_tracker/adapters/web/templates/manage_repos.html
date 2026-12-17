@@ -7,7 +7,14 @@
 {% block content %}
 <div class="stack">
   <section class="card">
-    <p class="notice">{{ gettext("This one-time link expires at") }} <bdi>{{ expires_at }}</bdi>.</p>
+    <p class="notice">
+      {% if window_mode %}
+      {{ gettext("This link stays usable until") }} <bdi>{{ expires_at }}</bdi>.
+      {{ gettext("You can register or remove access more than once.") }}
+      {% else %}
+      {{ gettext("This one-time link expires at") }} <bdi>{{ expires_at }}</bdi>.
+      {% endif %}
+    </p>
     {% if reason_labels %}
     <h2>{{ gettext("Why this was requested") }}</h2>
     <ul class="plain-list">
@@ -23,7 +30,7 @@
       <li class="repo-item">
         <span class="mono">{{ name }}</span>
         <form method="post" action="{{ form_path }}" class="repo-item__actions"
-              data-delegated-form>
+              data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
           {{ csrf_input(csrf_field, csrf_token) }}
           <input type="hidden" name="operation" value="unregister">
           <input type="hidden" name="repository" value="{{ name }}">
@@ -47,7 +54,7 @@
     <noscript>
       <p class="notice">{{ gettext("JavaScript is disabled. The answer stays on this page when JavaScript is enabled; the form below still works.") }}</p>
     </noscript>
-    <form method="post" action="{{ form_path }}" class="toolbar" data-delegated-form>
+    <form method="post" action="{{ form_path }}" class="toolbar" data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
       {{ csrf_input(csrf_field, csrf_token) }}
       <input type="hidden" name="operation" value="register">
       <label class="field grow">
@@ -56,6 +63,7 @@
       </label>
       <button class="button" type="submit">{{ gettext("Register") }}</button>
       <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
+      {% if window_mode %}<p class="notice" data-delegated-remaining>{{ note or "" }}</p>{% endif %}
     </form>
   </section>
 </div>

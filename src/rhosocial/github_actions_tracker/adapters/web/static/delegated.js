@@ -21,6 +21,9 @@
   "use strict";
 
   var TERMINAL = ["approved", "denied", "completed", "failed", "expired", "invalid"];
+  /* A session_window form is reusable: a completed use leaves it enabled,
+   * and only expiry/invalidity ends the page. */
+  var WINDOW_TERMINAL = ["expired", "invalid"];
   var KIND = {
     approved: "ok",
     completed: "ok",
@@ -69,7 +72,11 @@
   function settle(form, data) {
     show(form, data.error_message || messages[data.state] || messages.failed, KIND[data.state] || "danger");
     showResult(form, data.result);
-    if (TERMINAL.indexOf(data.state) === -1) {
+    var windowForm = form.hasAttribute("data-window");
+    var terminal = windowForm ? WINDOW_TERMINAL : TERMINAL;
+    if (terminal.indexOf(data.state) === -1) {
+      var note = form.querySelector("[data-delegated-remaining]");
+      if (note && data.note) { note.textContent = data.note; }
       setBusy(form, false);
       return;
     }

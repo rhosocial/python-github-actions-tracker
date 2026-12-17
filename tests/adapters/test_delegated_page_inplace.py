@@ -366,7 +366,8 @@ async def test_the_repository_page_submits_one_operation_in_place() -> None:
     assert answer["state"] == "completed"
     assert answer["purpose"] == MANAGE_REPOS_PURPOSE
     assert slice_.container.directory.changes == [("register", 1, "alice/two")]
-    assert await slice_.store.state(link.uuid) == "completed"
+    assert await slice_.store.state(link.uuid) == "pending"
+    assert len(await slice_.store.uses(link.uuid)) == 1
 
 
 async def test_the_add_pat_page_collects_alias_and_token_in_place() -> None:
