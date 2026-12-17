@@ -305,6 +305,8 @@ def _boot_server(db: dict[str, Any], seed: _Seed) -> _Server:
             "GHAT_DB_USER": db["username"],
             "GHAT_DB_PASSWORD": db["password"],
             "GHAT_DB_NAME": db["database"],
+            # The suite builds its schema in public; the server must look there too.
+            "GHAT_DB_SCHEMA": os.environ.get("GHAT_DB_SCHEMA", "public"),
             "GHAT_API_KEY": API_KEY,
             "GHAT_REST_HOST": "127.0.0.1",
             "GHAT_REST_PORT": str(rest_port),

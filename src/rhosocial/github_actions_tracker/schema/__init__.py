@@ -75,7 +75,10 @@ async def ensure_extensions(backend) -> tuple[str, ...]:
     enabled: list[str] = []
     for name in REQUIRED_EXTENSIONS:
         try:
-            await backend.execute(f"CREATE EXTENSION IF NOT EXISTS {name}")
+            # Pin the extension to public: the application's tables live in its own
+            # schema, and an extension installed there would be invisible to a
+            # connection whose search_path does not include it.
+            await backend.execute(f"CREATE EXTENSION IF NOT EXISTS {name} SCHEMA public")
         except Exception as exc:  # noqa: BLE001 - boot must not hang on a feature
             logger.warning("extension %s could not be enabled: %s", name, exc)
             continue

@@ -228,6 +228,8 @@ jobs:
           GHAT_DB_USER: github_actions_tracker
           GHAT_DB_PASSWORD: github_actions_tracker
           GHAT_DB_NAME: test_db
+          # The integration suite rebuilds public; the bootstrap must agree.
+          GHAT_DB_SCHEMA: public
 
       - name: Run the channel tests
         run: pytest tests/integration -q
