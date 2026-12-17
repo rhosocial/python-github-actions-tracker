@@ -122,13 +122,15 @@ async def _request_link(
     mcp: AsyncApplication,
     *,
     subject: str = "alice",
-    repository: str | None = None,
+    operation: str = "register",
+    repository: str = REPO,
     reason_codes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Request a repository-management link through the MCP tool."""
     ctx = ActionContext(
         identity=_principal(subject),
         input=RequestRepoManagementInput(
+            operation=operation,
             repository=repository,
             reason_codes=reason_codes or ["repository_not_registered"],
         ),
@@ -190,14 +192,14 @@ async def _manage(
     token: str,
     subject: str,
     *,
-    operation: str,
-    repository: str = REPO,
+    confirm: bool = False,
 ) -> httpx.Response:
-    """Submit one register/unregister through the confirmation page."""
-    data = {"operation": operation, "repository": repository}
-    if operation == "unregister":
-        # The page asks for the confirmation box, and the server enforces it.
-        data["confirm"] = "yes"
+    """Submit the page's one action; the link already names what it is.
+
+    A removal asks for the confirmation box, and the server enforces it; a
+    registration carries nothing but the CSRF field.
+    """
+    data = {"confirm": "yes"} if confirm else {}
     return await _submit(
         web,
         token,
@@ -218,7 +220,11 @@ def test_manage_repos_is_the_registered_subject_bound_purpose() -> None:
     assert usage.purpose == MANAGE_REPOS_PURPOSE
     assert usage.ttl_seconds == 300
     assert usage.target == "repo.manage"
-    assert usage.param_mapping == {"user": "user"}
+    assert usage.param_mapping == {
+        "user": "user",
+        "operation": "operation",
+        "repository": "repository",
+    }
     assert usage.subject_binding is True
 
 
@@ -232,7 +238,7 @@ async def test_a_registered_repository_is_visible_to_a_only(bound) -> None:
     # The MCP channel sees only the public projection.
     assert set(link) >= {"uuid", "url", "expires_at", "display_origin", "purpose_label"}
 
-    response = await _manage(slice_.web, link["uuid"], "alice", operation="register")
+    response = await _manage(slice_.web, link["uuid"], "alice")
     assert response.status_code == 200, response.text
 
     assert _names(await _list_repos(slice_.container, "alice")) == [REPO]
@@ -261,7 +267,7 @@ async def test_the_repository_row_is_shared_between_registrants(bound) -> None:
 
     for subject in ("alice", "bob"):
         link = await _request_link(slice_.mcp, subject=subject)
-        response = await _manage(slice_.web, link["uuid"], subject, operation="register")
+        response = await _manage(slice_.web, link["uuid"], subject)
         assert response.status_code == 200, response.text
 
     rows = await AsyncRepository.query().where(AsyncRepository.c.full_name == REPO).all()
@@ -277,12 +283,10 @@ async def test_unregistering_removes_only_that_users_access_and_reregistering_re
 
     for subject in ("alice", "bob"):
         link = await _request_link(slice_.mcp, subject=subject)
-        assert (
-            await _manage(slice_.web, link["uuid"], subject, operation="register")
-        ).status_code == 200
+        assert (await _manage(slice_.web, link["uuid"], subject)).status_code == 200
 
-    unregister = await _request_link(slice_.mcp)
-    response = await _manage(slice_.web, unregister["uuid"], "alice", operation="unregister")
+    unregister = await _request_link(slice_.mcp, operation="unregister")
+    response = await _manage(slice_.web, unregister["uuid"], "alice", confirm=True)
     assert response.status_code == 200, response.text
 
     assert _names(await _list_repos(slice_.container, "alice")) == []
@@ -291,9 +295,7 @@ async def test_unregistering_removes_only_that_users_access_and_reregistering_re
     assert await AsyncRepository.find_one(repo.id) is not None
 
     again = await _request_link(slice_.mcp)
-    assert (
-        await _manage(slice_.web, again["uuid"], "alice", operation="register")
-    ).status_code == 200
+    assert (await _manage(slice_.web, again["uuid"], "alice")).status_code == 200
 
     assert _names(await _list_repos(slice_.container, "alice")) == [REPO]
     stored = await AsyncRepository.find_by_full_name(REPO)
@@ -359,7 +361,7 @@ async def test_the_agent_loop_sees_timeout_then_completion_then_the_new_listing(
     # The user has not opened the link yet: the wait gives up at its deadline.
     assert await _wait(slice_.mcp, link["uuid"]) == {"status": "timeout", "data": None}
 
-    response = await _manage(slice_.web, link["uuid"], "alice", operation="register")
+    response = await _manage(slice_.web, link["uuid"], "alice")
     assert response.status_code == 200, response.text
 
     # The link is a session window: a use completed, but the link itself

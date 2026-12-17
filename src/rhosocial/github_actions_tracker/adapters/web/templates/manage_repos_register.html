@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+
+{% block title %}{{ gettext("Register this repository") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Register this repository") }}{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="card">
+    {% include "_manage_intro.html" %}
+  </section>
+
+  {# One region: after an operation the script re-reads this URL and replaces
+     its contents, so the action disappears once it is no longer possible and
+     the list is what the server holds now. No navigation, no reload. #}
+  <div class="stack" data-repo-region>
+    <section class="card">
+      <h2>{{ gettext("Register access") }}</h2>
+      <p class="mono"><bdi>{{ target }}</bdi></p>
+      {% if already_registered %}
+      <p class="empty">{{ gettext("You already have access to this repository.") }}</p>
+      {% else %}
+      <p class="notice">{{ gettext("This link registers this repository for you.") }}</p>
+      <form method="post" action="{{ form_path }}" class="toolbar"
+            data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
+        {{ csrf_input(csrf_field, csrf_token) }}
+        <button class="button" type="submit">{{ gettext("Register") }}</button>
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>{{ gettext("Your repositories") }}</h2>
+      {% include "_manage_repo_list.html" %}
+    </section>
+  </div>
+</div>
+{% include "_delegated_messages.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ static_prefix|default('') }}/static/delegated.js"></script>
+{% endblock %}

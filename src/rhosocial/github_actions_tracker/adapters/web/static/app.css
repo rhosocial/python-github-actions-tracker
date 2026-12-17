@@ -556,8 +556,6 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   margin: 0;
   max-width: 100%;
 }
-.repo-item__actions > .form-status { grid-column: 1 / -1; margin: 0; }
-
 .check {
   display: flex;
   align-items: center;
@@ -603,10 +601,6 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 }
 .form-status[data-kind="muted"] { color: var(--muted); }
 
-/* The register form's answer and note share one full-width row below the
- * input and button, so neither one lands beside the button. */
-.form-footer { flex-basis: 100%; display: grid; gap: 0.5rem; }
-.form-footer .notice { margin: 0; }
 /* A toolbar that ends a card has no next row to keep its distance from. */
 .card > .toolbar:last-child { margin-bottom: 0; }
 

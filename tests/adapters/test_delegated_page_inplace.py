@@ -354,29 +354,29 @@ async def test_the_result_read_is_json_and_repeatable() -> None:
 
 
 async def test_the_repository_page_submits_one_operation_in_place() -> None:
-    """Two forms, one link: whichever is submitted answers on the page."""
+    """One link, one operation: the form cannot name another destination."""
     slice_ = _Slice()
     link = await slice_.store.issue(
         purpose=MANAGE_REPOS_PURPOSE,
         subject="alice",
         requester="mcp",
         reason_codes=["access_change"],
-        repository="alice/one",
+        operation="register",
+        repository="alice/two",
     )
 
     async with _client(slice_.web) as client:
         html = await _page(client, link.uuid)
-        # The page lists one unregister form and one register form.
-        assert html.count("data-delegated-form") == 2
-        assert html.count("data-delegated-status") == 2
+        # Exactly one form, and it carries no destination to choose: the
+        # operation and the repository came in the link.
+        assert html.count("data-delegated-form") == 1
+        assert 'name="operation"' not in html
+        assert 'name="repository"' not in html
+        assert "alice/two" in html
 
         response = await client.post(
             f"{DELEGATED_PREFIX}/{link.uuid}",
-            data={
-                "csrf_token": _csrf(html),
-                "operation": "register",
-                "repository": "alice/two",
-            },
+            data={"csrf_token": _csrf(html), "repository": "alice/three"},
             headers={"x-test-subject": "alice", **JSON_HEADERS},
         )
 
@@ -384,6 +384,7 @@ async def test_the_repository_page_submits_one_operation_in_place() -> None:
     answer = response.json()
     assert answer["state"] == "completed"
     assert answer["purpose"] == MANAGE_REPOS_PURPOSE
+    # The destination the form tried to add was ignored: the link's own won.
     assert slice_.container.directory.changes == [("register", 1, "alice/two")]
     assert await slice_.store.state(link.uuid) == "pending"
     assert len(await slice_.store.uses(link.uuid)) == 1
@@ -422,14 +423,17 @@ async def test_the_add_pat_page_collects_alias_and_token_in_place() -> None:
 # --- the reusable window answers with the state it left behind ----------------
 
 
-async def _window_slice() -> tuple[_Slice, Any]:
+async def _window_slice(
+    *, operation: str = "unregister", repository: str = "alice/one"
+) -> tuple[_Slice, Any]:
     slice_ = _Slice()
     link = await slice_.store.issue(
         purpose=MANAGE_REPOS_PURPOSE,
         subject="alice",
         requester="mcp",
         reason_codes=["access_change"],
-        repository="alice/one",
+        operation=operation,
+        repository=repository,
     )
     return slice_, link
 
@@ -442,11 +446,7 @@ async def test_a_removal_without_its_confirmation_is_refused_and_spends_nothing(
         csrf = _csrf(await _page(client, link.uuid))
         response = await client.post(
             f"{DELEGATED_PREFIX}/{link.uuid}",
-            data={
-                "csrf_token": csrf,
-                "operation": "unregister",
-                "repository": "alice/one",
-            },
+            data={"csrf_token": csrf},
             headers={"x-test-subject": "alice", **JSON_HEADERS},
         )
 
@@ -470,7 +470,7 @@ async def test_a_forged_removal_is_refused_as_forged_before_the_missing_tick() -
         await _page(client, link.uuid)  # issues the cookie
         response = await client.post(
             f"{DELEGATED_PREFIX}/{link.uuid}",
-            data={"operation": "unregister", "repository": "alice/one"},
+            data={},
             headers={"x-test-subject": "alice", **JSON_HEADERS},
         )
 
@@ -487,7 +487,7 @@ async def test_the_refusal_without_script_is_a_page_with_its_own_sentence() -> N
         csrf = _csrf(await _page(client, link.uuid))
         response = await client.post(
             f"{DELEGATED_PREFIX}/{link.uuid}",
-            data={"csrf_token": csrf, "operation": "unregister", "repository": "alice/one"},
+            data={"csrf_token": csrf},
             headers={"x-test-subject": "alice"},
         )
 
@@ -504,12 +504,7 @@ async def test_a_confirmed_removal_answers_with_the_row_and_the_new_list() -> No
         csrf = _csrf(await _page(client, link.uuid))
         response = await client.post(
             f"{DELEGATED_PREFIX}/{link.uuid}",
-            data={
-                "csrf_token": csrf,
-                "operation": "unregister",
-                "repository": "alice/one",
-                "confirm": "yes",
-            },
+            data={"csrf_token": csrf, "confirm": "yes"},
             headers={"x-test-subject": "alice", **JSON_HEADERS},
         )
         after = await _page(client, link.uuid)
@@ -532,13 +527,13 @@ async def test_a_confirmed_removal_answers_with_the_row_and_the_new_list() -> No
 
 
 async def test_a_registration_answers_with_the_grown_list() -> None:
-    slice_, link = await _window_slice()
+    slice_, link = await _window_slice(operation="register", repository="alice/two")
 
     async with _client(slice_.web) as client:
         csrf = _csrf(await _page(client, link.uuid))
         response = await client.post(
             f"{DELEGATED_PREFIX}/{link.uuid}",
-            data={"csrf_token": csrf, "operation": "register", "repository": "alice/two"},
+            data={"csrf_token": csrf},
             headers={"x-test-subject": "alice", **JSON_HEADERS},
         )
 

@@ -1,0 +1,11 @@
+{# src/rhosocial/github_actions_tracker/adapters/web/templates/_manage_repo_list.html
+   The viewer's registered repositories, as context. No forms: the link names
+   the one repository it may act on, so nothing here is actionable. #}
+<ul class="plain-list repo-list" data-repo-list>
+  {% for name in registered %}
+  <li class="repo-item" data-repo-item data-repo-name="{{ name }}">
+    <span class="mono">{{ name }}</span>
+  </li>
+  {% endfor %}
+</ul>
+<p class="empty" data-repo-empty{% if registered %} hidden{% endif %}>{{ gettext("You have not registered any repository yet.") }}</p>

@@ -353,3 +353,33 @@ msgstr "Se requiere confirmación"
 
 msgid "Tick the confirmation box before removing access."
 msgstr "Marque la casilla de confirmación antes de retirar el acceso."
+
+msgid "Register this repository"
+msgstr "Registrar este repositorio"
+
+msgid "Remove this repository"
+msgstr "Quitar este repositorio"
+
+msgid "Register access"
+msgstr "Registrar el acceso"
+
+msgid "This link registers this repository for you."
+msgstr "Este enlace registra este repositorio para usted."
+
+msgid "This link removes your access to this repository."
+msgstr "Este enlace quita su acceso a este repositorio."
+
+msgid "You already have access to this repository."
+msgstr "Ya tiene acceso a este repositorio."
+
+msgid "You do not have access to this repository."
+msgstr "No tiene acceso a este repositorio."
+
+msgid "You can use this link more than once."
+msgstr "Puede usar este enlace más de una vez."
+
+msgid "Incomplete link"
+msgstr "Enlace incompleto"
+
+msgid "This link does not name a repository and an operation. Ask for a new one."
+msgstr "Este enlace no indica un repositorio ni una operación. Solicite uno nuevo."

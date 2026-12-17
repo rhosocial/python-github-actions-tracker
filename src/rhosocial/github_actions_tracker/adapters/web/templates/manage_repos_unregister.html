@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+
+{% block title %}{{ gettext("Remove this repository") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Remove this repository") }}{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="card">
+    {% include "_manage_intro.html" %}
+  </section>
+
+  {# The registration form does not exist on this page: the link is about
+     losing access, and offering the opposite here would make the page
+     ambiguous. The list underneath is context only. #}
+  <div class="stack" data-repo-region>
+    <section class="card">
+      <h2>{{ gettext("Remove access") }}</h2>
+      <p class="mono"><bdi>{{ target }}</bdi></p>
+      {% if target_registered %}
+      <p class="notice">{{ gettext("This link removes your access to this repository.") }}</p>
+      <form method="post" action="{{ form_path }}" class="repo-item__actions"
+            data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
+        {{ csrf_input(csrf_field, csrf_token) }}
+        <label class="check">
+          <input type="checkbox" name="confirm" value="yes" required>
+          <span>{{ gettext("I confirm I want to remove access to this repository.") }}</span>
+        </label>
+        <button class="button button--danger button--small" type="submit">{{ gettext("Remove access") }}</button>
+      </form>
+      {% else %}
+      <p class="empty">{{ gettext("You do not have access to this repository.") }}</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>{{ gettext("Your repositories") }}</h2>
+      {% include "_manage_repo_list.html" %}
+    </section>
+  </div>
+</div>
+{% include "_delegated_messages.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ static_prefix|default('') }}/static/delegated.js"></script>
+{% endblock %}

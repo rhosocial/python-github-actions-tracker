@@ -31,7 +31,7 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 | `wait_for_job` | `run_id`；可选 `repository`、`job_id`、`job_name_prefix`、`failed_first`、`timeout_seconds`、`poll_interval_seconds`、`from_job_id` | 单个 job 的状态、结论、attempt、`timings`、`cursor`；超时则给出候选名册、`observed` 与 `suggested_timeout_seconds` | `ghat.jobs:read` |
 | `delegated_purposes` | `purpose`（可选）、`locale`（默认 `en`） | `purposes[]`：`ttl_seconds`、每个用途的事由码及其 `label`、`risk`，以及 `reason_cardinality`、`reason_max_selected`、`reason_version` | `ghat.delegated:read` |
 | `delegated_request` | `purpose`、`reason_codes[]`，以及该用途的字段（PAT 链接为 `credential_name`） | `uuid`、`url`、`display_origin`、`purpose_label`、`expires_at`；只有客户端能呈现 URL 时才有 `elicitation` | `ghat.credentials:write` |
-| `request_repo_management` | `repository`（可选，用于预填页面）、`reason_codes[]`（至少一条） | 与 `delegated_request` 相同的链接投影 | `ghat.repos:write` |
+| `request_repo_management` | `operation`（`register` / `unregister`）、`repository`、`reason_codes[]`（至少一条） | 与 `delegated_request` 相同的链接投影 | `ghat.repos:write` |
 | `delegated_status` | `token`（链接 uuid） | `state`、`decision`、`error_code`、`error_message`、`link_expires_at`、`grant_expires_at`、`executions`、`max_executions`、`result_mode`、`result_available`、`result` | `ghat.delegated:read` |
 | `delegated_wait` | `token`、`timeout`（秒，默认 300） | `status`（`completed` / `declined` / `cancelled` / `failed` / `expired` / `timeout` / `invalid`）、`data`，失败时带 `error_code` / `error_message` | `ghat.delegated:read` |
 | `trigger_workflow` | `repository`、`workflow`、`ref`、`inputs`、`if_absent`、`commit_sha` | `run_id`、`dispatched`、`attempt`、`typical_duration_seconds`、`hint` | `ghat.runs:write` |
@@ -88,7 +88,7 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与静态运营者
 |---|---|---|
 | `update_pat` | `delegated_request(purpose="update_pat", credential_name=…)` | 替换已存的令牌；新值在页面上输入 |
 | `add_pat` | `delegated_request(purpose="add_pat", credential_name=…)` | 以某个 alias 绑定第一个令牌 |
-| `manage_repos` | `request_repo_management(repository=…)` | 登记或注销本人对某个仓库的访问 |
+| `manage_repos` | `request_repo_management(operation="register", repository=…)` | 登记或注销本人对链接所指仓库的访问 |
 
 三个用途共用这些规则：
 

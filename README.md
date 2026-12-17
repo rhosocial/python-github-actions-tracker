@@ -90,7 +90,7 @@ With `GHAT_API_KEY` set, add `--header "Authorization: Bearer <key>"`
 
 Two tools issue a link instead of acting: `delegated_request` (bind a first PAT with purpose
 `add_pat`, or replace a stored one with `update_pat`) and `request_repo_management` (register or
-unregister repository access, purpose `manage_repos`). All three purposes take `reason_codes`, and a
+unregister access to one named repository, purpose `manage_repos`). All three purposes take `reason_codes`, and a
 request without them is refused rather than issued with a blank reason. The codes come from a closed
 vocabulary the service owns — a free-text sentence is not a code and is rejected with
 `delegation.reason_unknown`; an empty selection is `delegation.reason_required`; a selection that

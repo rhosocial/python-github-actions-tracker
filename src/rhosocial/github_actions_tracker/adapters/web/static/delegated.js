@@ -148,7 +148,7 @@
     var windowForm = form.hasAttribute("data-window");
     var terminal = windowForm ? WINDOW_TERMINAL : TERMINAL;
     if (terminal.indexOf(data.state) === -1) {
-      var note = form.querySelector("[data-delegated-remaining]");
+      var note = document.querySelector("[data-delegated-remaining]");
       if (note) {
         note.textContent = data.note || "";
         note.hidden = !data.note;

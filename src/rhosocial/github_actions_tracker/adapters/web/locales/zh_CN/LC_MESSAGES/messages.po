@@ -416,3 +416,33 @@ msgstr "需要确认"
 
 msgid "Tick the confirmation box before removing access."
 msgstr "移除访问权限前请勾选确认框。"
+
+msgid "Register this repository"
+msgstr "登记此仓库"
+
+msgid "Remove this repository"
+msgstr "移除此仓库"
+
+msgid "Register access"
+msgstr "登记访问权限"
+
+msgid "This link registers this repository for you."
+msgstr "此链接将为你登记该仓库。"
+
+msgid "This link removes your access to this repository."
+msgstr "此链接将移除你对该仓库的访问权限。"
+
+msgid "You already have access to this repository."
+msgstr "你已拥有该仓库的访问权限。"
+
+msgid "You do not have access to this repository."
+msgstr "你对该仓库没有访问权限。"
+
+msgid "You can use this link more than once."
+msgstr "该链接可多次使用。"
+
+msgid "Incomplete link"
+msgstr "链接不完整"
+
+msgid "This link does not name a repository and an operation. Ask for a new one."
+msgstr "此链接没有指明仓库与操作。请重新获取一个。"

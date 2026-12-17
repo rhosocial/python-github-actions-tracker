@@ -2770,7 +2770,7 @@ MANAGE_REPOS_USAGE = UsageEntry(
     purpose=MANAGE_REPOS_PURPOSE,
     ttl_seconds=300,
     target=MANAGE_REPOS_TARGET,
-    param_mapping={"user": "user"},
+    param_mapping={"user": "user", "operation": "operation", "repository": "repository"},
     subject_binding=True,
     mode=MODE_SESSION_WINDOW,
     reasons=MANAGE_REPOS_REASONS,
@@ -2850,17 +2850,19 @@ class RequestDelegatedLink(AsyncAction):
 
 
 class RequestRepoManagementInput(PydanticInput):
-    """Input of ``request_repo_management``: an optional repository to prefill.
+    """Input of ``request_repo_management``: one operation on one repository.
 
-    The link itself is bound to the caller, not to this field -- the page lets
-    the user register or unregister any of their repositories. Naming one just
-    fills in the form they land on.
+    Both travel in the link. The page the person opens exists for that one
+    operation and that one repository, so it cannot be talked into touching
+    another one: what the browser submits is a decision, never a destination.
     """
 
-    repository: str | None = Field(
-        default=None,
+    operation: Literal["register", "unregister"] = Field(
+        description="whether the person gains or loses access",
+    )
+    repository: str = Field(
         pattern=r"^[^/\s]+/[^/\s]+$",
-        description="owner/repo to prefill on the management page",
+        description="the one repository this link is about (owner/repo)",
     )
     reason_codes: list[str] = Field(
         min_length=1,
@@ -2886,15 +2888,13 @@ class RequestRepoManagement(AsyncAction):
         data: RequestRepoManagementInput = ctx.input
         if ctx.identity is None:
             raise Unauthenticated("requesting a delegated link requires an identity")
-        fields: dict[str, Any] = {}
-        if data.repository:
-            fields["repository"] = data.repository
         link = await self._store.issue(
             purpose=MANAGE_REPOS_PURPOSE,
             subject=ctx.identity.subject,
             requester=actor_requester(ctx),
             reason_codes=data.reason_codes,
-            **fields,
+            operation=data.operation,
+            repository=data.repository,
         )
         body = _link_projection(link, await self._store.get_usage(MANAGE_REPOS_PURPOSE))
         elicitation = await _elicit_link(self._store, ctx, link, body["purpose_label"])
@@ -2920,10 +2920,12 @@ def repo_management_request_spec(store: AsyncDelegatedLinkStore) -> ActionSpec:
             tool="request_repo_management",
             description=(
                 "Request a one-time browser link where the user registers or "
-                "unregisters their own access to tracked repositories. Returns "
-                "only uuid, url and expires_at: show the url to the user, then "
-                "call delegated_wait and, when it completes, call list_repos "
-                "again."
+                "unregisters their own access to one repository. Name the "
+                "operation and the repository: the page that opens is for that "
+                "one operation only, so it cannot be aimed at another "
+                "repository. Returns only uuid, url and expires_at: show the "
+                "url to the user, then call delegated_wait and, when it "
+                "completes, call list_repos again."
             ),
             read_only_hint=False,
             destructive_hint=False,
@@ -3143,9 +3145,10 @@ def add_pat_spec(container: Any) -> ActionSpec:
 class ManageRepositoriesInput(PydanticInput):
     """Input of ``repo.manage``: one operation on one repository.
 
-    The form supplies ``operation`` and ``repository``; ``user`` is the subject
-    the link was issued to (mapped from the link, never typed). Pydantic is the
-    only validator: the operation is a closed set and the name is owner/name.
+    All three come from the link: ``user`` is the subject it was issued to,
+    ``operation`` and ``repository`` are the destination it named. The page
+    submits a decision (and, for a removal, its confirmation), never a
+    destination -- Pydantic is still the only validator.
     """
 
     user: str = Field(description="Subject the link was issued to")
@@ -3234,9 +3237,9 @@ class TrackerLinkForwarder:
         form = dict(ctx.transport.get("web_form") or {})
         raw = dict(params)
         if target == MANAGE_REPOS_TARGET:
-            for name in ("operation", "repository"):
-                if name in form:
-                    raw[name] = form[name]
+            # The operation and the repository travel in the link, mapped into
+            # ``params``. The form is not consulted for them: a page that could
+            # name a destination would be the ambiguity this link removes.
             payload: Any = ManageRepositoriesInput.from_protocol_data(raw)
         elif target == ADD_PAT_TARGET:
             for name in ("credential_name", "token", "expires_at"):
@@ -3315,6 +3318,10 @@ def require_step_up(
 CONFIRM_FIELD = "confirm"
 CONFIRM_VALUE = "yes"
 
+#: The operations a repository-management link may name. The link carries one
+#: of them, and the page it opens exists for that one only.
+MANAGE_REPOS_OPERATIONS = frozenset({"register", "unregister"})
+
 #: Operations that destroy something and therefore need the confirmation. A
 #: registration is additive and does not ask for one.
 CONFIRM_REQUIRED_OPERATIONS = frozenset({"unregister"})
@@ -3333,13 +3340,15 @@ CONFIRMATION_ERROR_CODE = "delegation.confirmation_required"
 WINDOW_ROW_KEYS = ("operation", "repository", "registered", "changed")
 
 
-def confirmation_missing(form: Mapping[str, str]) -> bool:
+def confirmation_missing(form: Mapping[str, str], *, operation: str) -> bool:
     """Whether a removal arrived without its confirmation box ticked.
 
-    Pure predicate over the submitted form: the page, the JSON answer and the
-    tests all ask the same question of the same fields.
+    The operation is the link's, not the form's: a page cannot talk itself out
+    of the confirmation by claiming to be a registration. Pure predicate over
+    the submitted form, so the page, the JSON answer and the tests all ask the
+    same question of the same fields.
     """
-    if str(form.get("operation") or "") not in CONFIRM_REQUIRED_OPERATIONS:
+    if operation not in CONFIRM_REQUIRED_OPERATIONS:
         return False
     return str(form.get(CONFIRM_FIELD) or "").strip().lower() != CONFIRM_VALUE
 
@@ -3433,23 +3442,12 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
             "next_path": next_path,
         }
         if delegation.purpose == MANAGE_REPOS_PURPOSE:
-            fields = dict(delegation.fields)
-            window_mode = (
-                delegation.usage is not None and delegation.usage.mode == MODE_SESSION_WINDOW
-            )
-            remaining = (
-                None
-                if delegation.max_uses is None
-                else max(0, delegation.max_uses - delegation.uses)
-            )
-            return render_page(
-                environment,
-                "manage_repos.html",
-                registered=await self._registered_for(identity),
-                repository_prefill=str(fields.get("repository") or ""),
-                window_mode=window_mode,
-                note=None if remaining is None else f"{remaining} uses left",
-                **common,
+            return await self._manage_view(
+                token,
+                delegation,
+                identity=identity,
+                environment=environment,
+                common=common,
             )
         if delegation.usage is not None and delegation.usage.mode == MODE_SESSION_WINDOW:
             remaining = (
@@ -3473,6 +3471,70 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
             **common,
         )
 
+    async def _manage_view(
+        self,
+        token: str,
+        delegation: Any,
+        *,
+        identity: Any,
+        environment: Any,
+        common: Mapping[str, Any],
+    ) -> Page:
+        """Open the page for the one operation this link is about.
+
+        The link carries the operation and the repository, so the browser is
+        never offered the other operation or another repository: a registration
+        page has no removal form, a removal page has no registration form, and
+        neither has a field naming a destination. The list is context, not
+        control -- the only actionable element is the one the link named.
+        """
+        fields = dict(delegation.fields)
+        operation = str(fields.get("operation") or "")
+        repository = str(fields.get("repository") or "")
+        if operation not in MANAGE_REPOS_OPERATIONS or not repository:
+            from .adapters.web.i18n import translations
+
+            locale = str(common.get("locale") or "en")
+            messages = translations(locale)
+            return render_page(
+                environment,
+                "web_error.html",
+                status=400,
+                title=messages.gettext("Incomplete link"),
+                message=messages.gettext(
+                    "This link does not name a repository and an operation. Ask for a new one."
+                ),
+                error_code="delegation.link_incomplete",
+                locale=locale,
+                next_path=common.get("next_path", "/"),
+            )
+        registered = await self._registered_for(identity)
+        remaining = (
+            None if delegation.max_uses is None else max(0, delegation.max_uses - delegation.uses)
+        )
+        note = None if remaining is None else f"{remaining} uses left"
+        window_mode = delegation.usage is not None and delegation.usage.mode == MODE_SESSION_WINDOW
+        context = {
+            **dict(common),
+            "target": repository,
+            "registered": registered,
+            "window_mode": window_mode,
+            "note": note,
+        }
+        if operation == "register":
+            return render_page(
+                environment,
+                "manage_repos_register.html",
+                already_registered=repository in registered,
+                **context,
+            )
+        return render_page(
+            environment,
+            "manage_repos_unregister.html",
+            target_registered=repository in registered,
+            **context,
+        )
+
     async def decide(
         self,
         token: str,
@@ -3492,8 +3554,11 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         rather than as a missing tick. Both checks happen before
         ``super().decide`` claims a use, so a refused submission spends nothing.
         """
-        if confirmation_missing(form) and check(
-            self.csrf, method="POST", cookie=csrf_cookie, form=form
+        operation = await self._link_operation(token, ctx)
+        if (
+            operation
+            and confirmation_missing(form, operation=operation)
+            and check(self.csrf, method="POST", cookie=csrf_cookie, form=form)
         ):
             return self._confirmation_required(locale=locale, json_mode=json_mode)
         page = await super().decide(
@@ -3530,6 +3595,20 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
             locale=locale,
             next_path="/",
         )
+
+    async def _link_operation(self, token: str, ctx: ActionContext | None) -> str:
+        """The operation the link names, or ``""`` when it names none.
+
+        The page already loaded the link to render itself; a submission asks
+        the same question again because the answer decides whether a removal
+        needs its confirmation. Reading it from the form instead would let the
+        form choose, which is the ambiguity this page exists to remove.
+        """
+        subject = getattr(getattr(ctx, "identity", None), "subject", None)
+        delegation = await self.store.check(token, subject=subject)
+        if delegation is None:
+            return ""
+        return str(dict(delegation.fields).get("operation") or "")
 
     async def _with_window_state(
         self,

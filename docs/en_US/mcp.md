@@ -38,7 +38,7 @@ write tools that spend CI minutes.
 | `wait_for_job` | `run_id`; optional `repository`, `job_id`, `job_name_prefix`, `failed_first`, `timeout_seconds`, `poll_interval_seconds`, `from_job_id` | one job's state, conclusion, attempt, `timings`, `cursor`; or `timed_out` with the candidate roster plus `observed` and `suggested_timeout_seconds` | `ghat.jobs:read` |
 | `delegated_purposes` | `purpose` (optional), `locale` (default `en`) | `purposes[]`: `ttl_seconds`, each purpose's reason codes with `label` and `risk`, `reason_cardinality`, `reason_max_selected`, `reason_version` | `ghat.delegated:read` |
 | `delegated_request` | `purpose`, `reason_codes[]`, plus the purpose's fields (`credential_name` for a PAT link) | `uuid`, `url`, `display_origin`, `purpose_label`, `expires_at`; `elicitation` only when the client can present a URL | `ghat.credentials:write` |
-| `request_repo_management` | `repository` (optional, prefills the page), `reason_codes[]` (at least one) | the same link projection as `delegated_request` | `ghat.repos:write` |
+| `request_repo_management` | `operation` (`register` / `unregister`), `repository`, `reason_codes[]` (at least one) | the same link projection as `delegated_request`; the link carries the one operation and repository its page is about | `ghat.repos:write` |
 | `delegated_status` | `token` (the link uuid) | `state`, `decision`, `error_code`, `error_message`, `link_expires_at`, `grant_expires_at`, `executions`, `max_executions`, `result_mode`, `result_available`, `result` | `ghat.delegated:read` |
 | `delegated_wait` | `token`, `timeout` (seconds, default 300) | `status` (`completed` / `declined` / `cancelled` / `failed` / `expired` / `timeout` / `invalid`), `data`, and on failure `error_code` / `error_message` | `ghat.delegated:read` |
 | `trigger_workflow` | `repository`, `workflow`, `ref`, `inputs`, `if_absent`, `commit_sha` | `run_id`, `dispatched`, `attempt`, `typical_duration_seconds`, `hint` | `ghat.runs:write` |
@@ -113,7 +113,7 @@ waits for it and two observe it; the three purposes they cover are below.
 |---|---|---|
 | `update_pat` | `delegated_request(purpose="update_pat", credential_name=…)` | replaces an existing stored token; the value is typed on the page |
 | `add_pat` | `delegated_request(purpose="add_pat", credential_name=…)` | binds a first token under an alias |
-| `manage_repos` | `request_repo_management(repository=…)` | registers or unregisters the viewer's access to one repository |
+| `manage_repos` | `request_repo_management(operation="register", repository=…)` | registers or unregisters the viewer's access to the one repository the link named |
 
 Rules that hold for all three:
 
