@@ -386,20 +386,21 @@ async def test_the_link_is_bound_to_its_subject_and_is_reusable(bound) -> None:
         link["uuid"],
         view_as="alice",
         post_as="bob",
-        data={"operation": "register", "repository": REPO},
+        data={},
     )
     assert bob.status_code == 410
     assert await slice_.store.state(link["uuid"]) == "pending"
     assert await AsyncUserRepository.query().count() == 0
 
-    # Alice uses it twice: a session window is reusable until it expires.
+    # Alice uses the window twice: a session window is reusable until it
+    # expires, and every use is one operation -- the link's own.
     async with _client(slice_.web) as client:
         view = await client.get(
             f"{DELEGATED_PREFIX}/{link['uuid']}", headers={"x-test-subject": "alice"}
         )
         match = CSRF_RE.search(view.text)
         assert match is not None
-        form = {"csrf_token": match.group(1), "operation": "register", "repository": REPO}
+        form = {"csrf_token": match.group(1)}
         alice = await client.post(
             f"{DELEGATED_PREFIX}/{link['uuid']}",
             data=form,
@@ -408,7 +409,7 @@ async def test_the_link_is_bound_to_its_subject_and_is_reusable(bound) -> None:
         assert alice.status_code == 200, alice.text
         second = await client.post(
             f"{DELEGATED_PREFIX}/{link['uuid']}",
-            data={**form, "operation": "unregister", "confirm": "yes"},
+            data=form,
             headers={"x-test-subject": "alice"},
         )
         assert second.status_code == 200
@@ -418,4 +419,11 @@ async def test_the_link_is_bound_to_its_subject_and_is_reusable(bound) -> None:
     assert len(await slice_.store.uses(link["uuid"])) == 2
     stored = await AsyncRepository.find_by_full_name(REPO)
     assert stored is not None
+    # Registering twice is one access row: the second use changed nothing.
+    assert await AsyncUserRepository.count_for_repository(stored.id or 0) == 1
+
+    # Losing access is its own link: one link, one operation.
+    removal = await _request_link(slice_.mcp, operation="unregister")
+    removed = await _manage(slice_.web, removal["uuid"], "alice", confirm=True)
+    assert removed.status_code == 200, removed.text
     assert await AsyncUserRepository.count_for_repository(stored.id or 0) == 0
