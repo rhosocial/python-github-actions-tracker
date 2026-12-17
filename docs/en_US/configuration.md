@@ -10,6 +10,7 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_DB_HOST/PORT` | `localhost:5432` (in compose: `postgres:5432`) | PostgreSQL coordinates |
 | `GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | database account |
 | `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
+| `GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `GHAT_POOL_MIN/MAX` | `1` / `10` | pool; scoped **per database operation** — a controller wraps each SQL statement in `async with self.connection()`. `wait_for_run` holds no connection while waiting on GitHub; only concurrent SQL needs a slot |
 | `GHAT_API_KEY` | empty | Bearer for REST / MCP; empty means no auth (warns at startup) |
 | `GHAT_AUTH_CACHE_TTL_SECONDS` | `30` | lifetime of the auth snapshot. `0` disables the cache and falls back to the per-request lookup (a rollback switch); see the [probes section of operations](operations.md#probes) |

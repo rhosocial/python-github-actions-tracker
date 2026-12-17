@@ -273,6 +273,7 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_DB_HOST/PORT` | `localhost:5432`（compose 内为 `postgres:5432`） | PostgreSQL 坐标 |
 | `GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | 数据库账号与库名 |
 | `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
+| `GHAT_DB_SCHEMA` | `ghat` | 本服务拥有的 PostgreSQL schema；连接时作为会话 `search_path`（`<schema>,public`）一次性选定 |
 | `GHAT_POOL_MIN/MAX` | `1` / `10` | 连接池。作用域是每次数据库操作，长等待不占连接，见[连接池](operations.md#连接池一次数据库操作占用一条连接) |
 | `GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；空表示不鉴权（启动告警），公网必须设置 |
 | `GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听 |

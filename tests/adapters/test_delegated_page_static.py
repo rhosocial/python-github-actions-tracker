@@ -264,8 +264,10 @@ def test_every_expiry_is_a_time_element_with_a_utc_instant() -> None:
 
     # The server states the zone it knows; the browser may refine it.
     assert '<time datetime="2026-12-16T12:48:00+00:00">2026-12-16 12:48 UTC</time>' in html
-    # And the client half is loaded on every page that shows one.
-    assert 'src="/static/time_local.js"' in html
+    # The client half is the shared script's own time block, on every
+    # delegated page -- one implementation, not one per page.
+    assert "Intl.DateTimeFormat" in html
+    assert "time_local.js" not in html
 
 
 def test_the_note_is_written_above_the_region_and_hidden_when_absent() -> None:

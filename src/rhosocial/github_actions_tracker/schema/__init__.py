@@ -21,6 +21,7 @@ unaware of any provider's columns.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 
 from . import ddl_postgres, partitions
@@ -82,6 +83,24 @@ async def ensure_extensions(backend) -> tuple[str, ...]:
     return tuple(enabled)
 
 
+_SCHEMA_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+def schema_statement(name: str) -> str | None:
+    """The statement that makes ``name`` exist, or ``None`` for ``public``.
+
+    The name is an identifier, not a value: it comes from configuration and is
+    validated here rather than quoted blindly. ``public`` already exists in
+    every database, so it is not created.
+    """
+    name = str(name or "").strip()
+    if not name or name == "public":
+        return None
+    if not _SCHEMA_NAME.match(name):
+        raise ValueError(f"not a schema identifier: {name!r}")
+    return f'CREATE SCHEMA IF NOT EXISTS "{name}"'
+
+
 async def create_all(backend) -> None:
     """Create every extension, table and index, through the expression system.
 
@@ -104,7 +123,15 @@ async def create_all(backend) -> None:
     on every caller (CLI, first-boot script, tests) to remember it. The call is
     idempotent, so callers that already introspected pay only an extension recheck.
     """
+    from ..config import get_settings
+
     await backend.introspect_and_adapt()
+    statement = schema_statement(get_settings().database.schema_name)
+    if statement:
+        # Before anything else: the connection's search_path names this schema
+        # first, and a missing one would let unqualified DDL silently land in
+        # the next entry (public).
+        await backend.execute(statement)
     await ensure_extensions(backend)
     await ddl_postgres.create_all(backend, SCHEMA)
     await ensure_accelerator_indexes(backend)
@@ -216,6 +243,7 @@ __all__ = [
     "ddl_postgres",
     "drop_all",
     "missing_tables",
+    "schema_statement",
     "render_sql",
     "reset_all",
 ]

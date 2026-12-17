@@ -284,3 +284,8 @@ scrape_configs:
     static_configs:
       - targets: ["tracker-web:8000"]
 ```
+
+The service keeps to its own schema. `GHAT_DB_SCHEMA` (default `ghat`) is applied as a libpq startup option,
+`-c search_path=<schema>,public`, so every query, DDL statement and partition plan resolves there without
+naming it; `public` stays second so extension objects remain reachable. `db init` creates the schema when it is
+not `public`. A database that still keeps its tables in `public` sets `GHAT_DB_SCHEMA=public`.

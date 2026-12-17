@@ -58,6 +58,20 @@ from .models import (
 )
 
 
+def _startup_options(settings: Any) -> dict[str, str]:
+    """The libpq `options` this application connects with.
+
+    Pure function over settings, so the mapping is testable without a server.
+    ``public`` only joins the path when a private schema is configured -- a
+    database that still lives in ``public`` keeps the server's default.
+    """
+    options = {"timezone": "UTC"}
+    schema = str(getattr(settings.database, "schema_name", "") or "").strip()
+    if schema and schema != "public":
+        options["search_path"] = f"{schema},public"
+    return options
+
+
 class TrackerConnectionConfig(PostgresConnectionConfig):
     """A config whose libpq `options` survive the library's own `clone()`.
 
@@ -171,13 +185,20 @@ class Database:
             password=db.password,
             database=db.database,
             sslmode=db.sslmode,
-            # Pin the session zone at connect time, as a libpq startup option.
-            # `timestamptz` values come back in the session's zone, so leaving
-            # this to the server hands callers Asia/Shanghai on an unconfigured
-            # database. libpq forwards `options` as `-c timezone=UTC`, which
-            # applies once per physical connection instead of a SET on every
-            # borrowed one -- the pool's reset never issues SQL, so it persists.
-            options={"timezone": "UTC"},
+            # Pin the session zone and the schema at connect time, as libpq
+            # startup options. `timestamptz` values come back in the session's
+            # zone, so leaving this to the server hands callers Asia/Shanghai on
+            # an unconfigured database. libpq forwards `options` as
+            # `-c key=value`, which applies once per physical connection instead
+            # of a SET on every borrowed one -- the pool's reset never issues
+            # SQL, so it persists.
+            #
+            # `search_path` is how one application keeps to its own schema:
+            # unqualified names in a query, a DDL statement or a partition
+            # plan resolve there, so neither the models nor the schema builder
+            # has to name it. `public` stays second so extension objects
+            # (``gin_trgm_ops``, ``gen_random_uuid``) remain reachable.
+            options=_startup_options(settings),
         )
 
     @property

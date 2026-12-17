@@ -92,6 +92,10 @@ class DatabaseSettings:
     password: str = "password"
     database: str = "test_db"
     sslmode: str = "prefer"
+    #: The PostgreSQL schema this application owns. Applications are isolated
+    #: by schema, not by table-name prefix; ``"public"`` keeps the legacy
+    #: layout for a database that has not been migrated yet.
+    schema_name: str = "ghat"
 
     @classmethod
     def from_env(cls) -> DatabaseSettings:
@@ -103,6 +107,7 @@ class DatabaseSettings:
             password=os.getenv("GHAT_DB_PASSWORD", "password"),
             database=os.getenv("GHAT_DB_NAME", "test_db"),
             sslmode=os.getenv("GHAT_DB_SSLMODE", "prefer"),
+            schema_name=os.getenv("GHAT_DB_SCHEMA", "ghat"),
         )
 
 

@@ -8,6 +8,7 @@
 | `GHAT_DB_HOST/PORT` | `localhost:5432`（compose 内为 `postgres:5432`） | PostgreSQL 地址与端口 |
 | `GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | 数据库账号 |
 | `GHAT_DB_SSLMODE` | `prefer` | libpq 的 sslmode |
+| `GHAT_DB_SCHEMA` | `ghat` | 本服务拥有的 PostgreSQL schema；连接时作为会话 `search_path`（`<schema>,public`）一次性选定 |
 | `GHAT_POOL_MIN/MAX` | `1` / `10` | 连接池。作用域是**每次数据库操作**：控制器只在数据库语句外套 `async with self.connection()`，出块即还；`wait_for_run` 等 GitHub 时不占连接，只需覆盖并发 SQL 数 |
 | `GHAT_API_KEY` | 空 | REST / MCP 的 Bearer 凭据。为空表示不鉴权，启动时会告警；面向公网时必须设置 |
 | `GHAT_AUTH_CACHE_TTL_SECONDS` | `30` | 认证快照的缓存时长。`0` 关闭缓存、回退到按请求短查询（回滚开关）；见[运维文档的探针一节](operations.md#探针livez-与-readyz) |

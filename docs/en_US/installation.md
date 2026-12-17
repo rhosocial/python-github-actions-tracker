@@ -291,6 +291,7 @@ default prefix for the webhook callback URL.
 | `GHAT_DB_HOST/PORT` | `localhost:5432` (`postgres:5432` in compose) | PostgreSQL coordinates |
 | `GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | database account and name |
 | `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
+| `GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `GHAT_POOL_MIN/MAX` | `1` / `10` | pool scoped per database operation; long waits hold none; see [the pool](operations.md#connections-and-webhook-capture) |
 | `GHAT_API_KEY` | empty | Bearer for REST / MCP; empty means no auth (warns at startup), mandatory on the public internet |
 | `GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST listener |

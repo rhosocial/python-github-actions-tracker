@@ -244,3 +244,8 @@ scrape_configs:
     static_configs:
       - targets: ["tracker-web:8000"]
 ```
+
+服务只写自己的 schema。`GHAT_DB_SCHEMA`（默认 `ghat`）作为 libpq 启动参数 `-c search_path=<schema>,public`
+在连接时一次性设定：查询、DDL、分区计划里的未限定名都在该 schema 下解析，不需要在代码里写 schema 名；
+`public` 保留在第二位，以便扩展对象（`gin_trgm_ops`、`gen_random_uuid`）仍可解析。`db init` 在该值不是 `public` 时
+创建 schema。仍把表放在 `public` 的库把 `GHAT_DB_SCHEMA` 设为 `public`。

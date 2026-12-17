@@ -20,6 +20,7 @@ The sync twins stay unbound: the behavior under test is the async pair.
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import warnings
 from collections.abc import AsyncIterator
@@ -28,6 +29,11 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+
+# The test database keeps the legacy layout: the fixtures rebuild ``public`` and
+# truncate unqualified names there. Production selects its own schema at connect
+# time (``GHAT_DB_SCHEMA``), which is a deployment decision, not a test one.
+os.environ.setdefault("GHAT_DB_SCHEMA", "public")
 from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBackend
 from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
 
