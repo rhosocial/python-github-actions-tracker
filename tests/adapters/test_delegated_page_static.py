@@ -14,6 +14,7 @@ that could name a different repository.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from rhosocial.github_actions_tracker.adapters.web.format import (
@@ -22,6 +23,7 @@ from rhosocial.github_actions_tracker.adapters.web.format import (
 )
 from rhosocial.github_actions_tracker.agentplane_app import (
     WEB_STATIC_DIR,
+    WEB_TEMPLATES_DIR,
     _web_environment,
     confirmation_missing,
     window_answer_payload,
@@ -148,16 +150,18 @@ def test_each_management_page_carries_exactly_one_form() -> None:
 
     for html in (register, removal):
         # The script names the selector too; the markup carries the form once.
-        markup = html.split("<script>")[0]
+        markup = html.split("<script src=")[0]
         assert markup.count("data-delegated-form") == 1
         assert html.count('name="csrf_token" value="token"') == 1
         assert "<noscript>" in html
         # No destination travels in the form: the link named it.
         assert 'name="operation"' not in html
         assert 'name="repository"' not in html
-        # One shared submission script, plus this application's list redraw.
-        assert 'document.addEventListener("submit"' in html
+        # One shared submission script (the framework's), plus this
+        # application's list script; neither is copied inline.
+        assert 'src="/static/agentplane/delegated.js"' in html
         assert 'src="/static/repo_list.js"' in html
+        assert "<script>" not in html
         # The markup never navigates; only the shared script may, on step-up.
         assert "data.redirect" not in markup
 
@@ -194,14 +198,18 @@ def test_an_already_registered_target_has_nothing_to_do() -> None:
     html = _render_manage(operation="register", target="alice/one")
 
     assert "You already have access to this repository." in html
-    assert "data-delegated-form" not in html.split("<script>")[0]
+    # The form block stays in the document so the script can bring it back if a
+    # later use removes the registration, but it is not shown.
+    assert "data-action-form hidden" in html
+    assert not re.search(r"data-action-empty hidden", html)
 
 
 def test_an_unregistered_target_has_nothing_to_remove() -> None:
     html = _render_manage(operation="unregister", target="alice/none")
 
     assert "You do not have access to this repository." in html
-    assert "data-delegated-form" not in html.split("<script>")[0]
+    assert "data-action-form hidden" in html
+    assert not re.search(r"data-action-empty hidden", html)
 
 
 def test_the_removal_requires_the_confirmation_box() -> None:
@@ -219,7 +227,7 @@ def test_the_answer_line_sits_outside_the_redrawn_region() -> None:
     for operation in ("register", "unregister"):
         html = _render_manage(operation=operation, target="alice/one")
 
-        # The region is replaced after an operation; the answer must not be in
+        # The region is redrawn after an operation; the answer must not be in
         # it, or it would vanish with the row it answered.
         assert html.count("data-repo-status") == 1
         assert html.index("data-repo-status") < html.index("data-repo-region")
@@ -238,15 +246,19 @@ def test_the_window_page_renders_a_list_the_script_can_rewrite() -> None:
     # applied to these nodes, not to a second copy of the list.
     assert html.count("data-repo-region") == 1
     assert html.count("data-repo-list") == 1
-    assert html.count("data-repo-item") == 1
+    # One rendered row, plus the one-row template the script clones per name.
+    assert html.count("data-repo-item-template") == 1
+    assert html.count("data-repo-item data-repo-name") == 1
     assert 'data-repo-name="alice/one"' in html
+    assert "data-repo-item-template" in html
+    assert 'data-window-mode="register"' in html
     assert html.count('data-window="yes"') == 1
 
 
 def test_an_empty_list_offers_its_own_sentence_instead_of_a_bare_ul() -> None:
     html = _render_manage(operation="register", target="alice/two", registered=[])
 
-    assert "data-repo-item" not in html
+    assert "data-repo-name" not in html
     # The empty message lives in the same region, so a redraw swaps both.
     region = html[html.index("data-repo-region") :]
     assert 'class="empty" data-repo-empty>' in region
@@ -266,7 +278,7 @@ def test_every_expiry_is_a_time_element_with_a_utc_instant() -> None:
     assert '<time datetime="2026-12-16T12:48:00+00:00">2026-12-16 12:48 UTC</time>' in html
     # The client half is the shared script's own time block, on every
     # delegated page -- one implementation, not one per page.
-    assert "Intl.DateTimeFormat" in html
+    assert 'src="/static/agentplane/delegated.js"' in html
     assert "time_local.js" not in html
 
 
@@ -303,25 +315,32 @@ def test_the_style_sheet_marks_nothing_invalid_before_interaction() -> None:
     assert "input:invalid" not in css
 
 
-def test_the_script_refreshes_the_list_without_leaving_the_url() -> None:
+def test_the_script_draws_the_list_from_the_answer_instead_of_a_reread() -> None:
     script = (WEB_STATIC_DIR / "repo_list.js").read_text(encoding="utf-8")
 
     assert "data-repo-region" in script
     assert "data-repo-item" in script
     assert "data-repo-empty" in script
-    # The answer's own list drops what the server no longer reports...
+    assert "data-repo-item-template" in script
+    assert "data-action-form" in script
+    assert "data-action-empty" in script
+    assert "data-window-mode" in script
+    # The answer carries both the row and the list the caller now has...
     assert "detail.answer.repositories" in script
-    # ...and the same URL is re-read for the markup only the server renders.
-    assert 'form.getAttribute("action")' in script
-    assert "DOMParser" in script
-    assert 'headers: {"Accept": "text/html"}' in script
-    # The answer goes to a line outside the swapped region, in the shared
+    assert "detail.answer.row" in script
+    # ...so rows are cloned from the template and filled with text, and
+    # nothing re-reads the page or composes markup.
+    assert "textContent" in script
+    assert "innerHTML" not in script
+    assert "insertAdjacentHTML" not in script
+    assert "DOMParser" not in script
+    assert "fetch(" not in script
+    # The answer goes to a line outside the redrawn region, in the shared
     # script's own words -- this file never composes a sentence.
     assert "data-repo-status" in script
     assert "detail.message" in script
     assert "delegated:settled" in script
     # Nothing here submits: the shared script owns that.
-    assert "fetch(" in script
     assert 'method: "POST"' not in script
     assert "location.reload" not in script
     assert "location.href" not in script
@@ -440,25 +459,75 @@ def test_the_arabic_window_page_is_right_to_left() -> None:
     assert 'dir="ltr"' not in html
 
 
-def test_the_script_submits_with_fetch_and_never_reloads() -> None:
+def test_the_page_loads_the_framework_script_and_carries_no_inline_copy() -> None:
     html = _render_manage(operation="register")
-    start = html.index("<script>")
-    script = html[start : html.index("</script>", start)]
 
-    assert 'method: "POST"' in script
-    assert '"Accept": "application/json"' in script
-    assert '"X-Requested-With": "XMLHttpRequest"' in script
-    assert "new FormData(form)" in script
-    assert "event.preventDefault()" in script
-    assert "event.submitter" in script  # the decision button's name/value
-    # The only navigation the page performs is the server's step-up redirect.
-    assert script.count("location.assign") == 1
-    assert "window.location.assign(data.redirect)" in script
-    assert "location.reload" not in script
-    assert "location.href" not in script
-    # A failed execution is terminal too: its form must not be resubmitted.
-    terminal = script.split("var TERMINAL =", 1)[1].split(";", 1)[0]
-    assert '"failed"' in terminal
+    assert html.count('src="/static/agentplane/delegated.js"') == 1
+    assert html.count('src="/static/repo_list.js"') == 1
+    # Nothing is inlined: the policy forbids it and the copy would drift.
+    assert "<script>" not in html
+    # The one navigation a page may perform (step-up) lives in the shared
+    # script, not here.
+    assert "location.assign" not in html
+    assert "location.reload" not in html
+    assert "location.href" not in html
+
+
+def test_no_template_carries_an_inline_script_or_an_event_attribute() -> None:
+    for path in sorted(WEB_TEMPLATES_DIR.glob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        for tag in re.findall(r"<script\b[^>]*>", text):
+            assert "src=" in tag, path.name
+        assert not re.search(r"\son[a-z]+\s*=", text, re.IGNORECASE), path.name
+
+
+def test_the_management_pages_carry_the_hooks_the_script_needs() -> None:
+    for operation in ("register", "unregister"):
+        html = _render_manage(operation=operation, target="alice/two")
+
+        assert "data-repo-item-template" in html
+        assert f'data-window-mode="{operation}"' in html
+        assert "data-action-form" in html
+        assert "data-action-empty" in html
+
+
+def test_every_rendered_page_loads_the_framework_script() -> None:
+    pages = [_render(), _render_manage(operation="register")]
+    pages.append(_render_manage(operation="unregister", target="alice/one"))
+
+    for html in pages:
+        assert 'src="/static/agentplane/delegated.js"' in html
+
+
+def test_the_reusable_window_page_uses_the_shared_contract() -> None:
+    html = (
+        _web_environment("en")
+        .get_template("delegated_window.html")
+        .render(
+            purpose="manage_repos",
+            expires_at=datetime(2026, 12, 16, 12, 48, tzinfo=timezone.utc),
+            fields={"repository": "alice/one"},
+            form_path="/auth/delegated/abc",
+            csrf_field="csrf_token",
+            csrf_token="token",
+            locale="en",
+            next_path="/",
+            max_uses=5,
+            uses=1,
+        )
+    )
+
+    # The window keeps its in-place answer, now through the framework's own
+    # hooks: the form is the shared one, reusable, and the copy is the shipped
+    # catalogue rather than strings this file invents.
+    assert html.count("data-delegated-form") == 1
+    assert 'data-window="yes"' in html
+    assert "data-delegated-status" in html
+    assert "data-delegated-result" in html
+    assert "data-delegated-remaining" in html
+    assert "data-delegated-messages" in html
+    assert 'src="/static/agentplane/delegated.js"' in html
+    assert "<script>" not in html
 
 
 def test_the_stylesheet_styles_the_inline_status() -> None:

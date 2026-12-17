@@ -48,6 +48,7 @@ from .i18n import (
     resolve_locale,
     translations,
 )
+from .security import SecurityHeaders
 
 #: Where this adapter's templates live; the same directory the delegated pages use.
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -138,6 +139,10 @@ def build_capture_web_app(
             request.cookies.get(LOCALE_COOKIE), request.headers.get("accept-language")
         )
         return await call_next(request)
+
+    # Outermost: every response, including a short-circuiting redirect, carries
+    # the policy. Registered last because add_middleware prepends.
+    app.add_middleware(SecurityHeaders)
 
     shell = {
         "static_prefix": prefix,

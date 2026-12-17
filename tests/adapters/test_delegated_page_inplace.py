@@ -26,6 +26,7 @@ from rhosocial.agentplane.security.delegated.store.async_ import (
 )
 
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import CREDENTIAL_SCOPE
+from rhosocial.github_actions_tracker.adapters.web.security import SecurityHeaders
 from rhosocial.github_actions_tracker.agentplane_app import (
     ADD_PAT_PURPOSE,
     ADD_PAT_USAGE,
@@ -191,6 +192,21 @@ async def _page(client: httpx.AsyncClient, token: str, subject: str = "alice") -
     return view.text
 
 
+async def test_the_delegated_page_states_its_response_policy() -> None:
+    slice_ = _Slice()
+    link = await slice_.open()
+
+    async with _client(slice_.web) as client:
+        response = await client.get(
+            f"{DELEGATED_PREFIX}/{link.uuid}", headers={"x-test-subject": "alice"}
+        )
+
+    assert response.status_code == 200
+    assert response.headers["content-security-policy-report-only"] == (
+        SecurityHeaders.CSP_REPORT_ONLY
+    )
+
+
 async def test_the_page_asks_for_json_and_answers_in_place() -> None:
     slice_ = _Slice()
     link = await slice_.open()
@@ -201,7 +217,8 @@ async def test_the_page_asks_for_json_and_answers_in_place() -> None:
         # fallback that keeps the plain form working.
         assert "data-delegated-form" in html
         assert "data-delegated-status" in html
-        assert 'document.addEventListener("submit"' in html
+        # The submission script is the framework's shared file, not a copy.
+        assert 'src="/static/agentplane/delegated.js"' in html
         assert "<noscript>" in html
         csrf = _csrf(html)
 

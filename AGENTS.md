@@ -442,17 +442,19 @@ MCP 通道都不参与。
 的结果页会让刷新、后退或重新打开落到一个已消费的 URL 上，把已经成功的操作显示成
 "链接已过期"。
 
-- 页面脚本是**框架的那一份**（`agentplane` 的
-  `shell/web/templates/_delegated_form_script.html`），本仓库不再维护自己的提交脚本：
+- 页面脚本是**框架的那一份**（`agentplane` 的 `shell/web/static/delegated.js`，
+  经 `AgentplaneAssets` 挂载在 `/static/agentplane`），本仓库不再维护自己的提交脚本：
   它发送 `Accept: application/json` 与 `X-Requested-With: XMLHttpRequest`，
   `build_delegated_web_app` 的路由按内容协商回答 JSON（框架的
   `shell/web/delegated_json.py` 契约）：`state` / `decision` / `error_code` /
   `error_message` / `purpose` / `redirect` / `csrf_token` / `note`，执行有返回值时
   再加 `result`。提交监听挂在 document 上，页面重绘换掉表单后无需重新绑定。
 - **本仓库只加一件东西**：`static/repo_list.js`。它监听共享脚本派发的
-  `delegated:settled`，把 `detail.message` 写到列表上方的固定状态行、按
-  `detail.answer.repositories` 删掉过期行，并对同一 URL 后台 GET 重绘
-  `[data-repo-region]`。它不提交、不判定、不自己编文案。
+  `delegated:settled`，把 `detail.message` 写到列表上方的固定状态行，按
+  `detail.answer.repositories` 用页面里的 `<template>` 重建列表（`textContent`，
+  无 `innerHTML`），按 `detail.answer.row.registered` 与页面的 `data-window-mode`
+  切换动作区。它不提交、不判定、不自己编文案，**也不发第二次请求**——答案里已经
+  带着行与当前列表。
 - 请求期间按钮与输入禁用；终态（completed / approved / denied / expired / invalid）
   之后整页的表单都不再提交。失败直接显示服务端的 `error_message`，页面不自行编造原因；
   成功与拒绝的文案来自 `_delegated_messages.html`（`<template data-delegated-messages>`
@@ -463,6 +465,10 @@ MCP 通道都不参与。
   `window.location.assign`；HTML 回退仍是 303。
 - 语言切换器与 CSRF 隐藏字段不变；`<noscript>` 说明无 JS 时答案会留在页面上、下方
   表单仍按原方式提交（HTML 回退）。阿拉伯语页面仍输出 `dir="rtl"`。
+- **CSP**：两个 Web 应用（委托页与 capture 页）都带
+  `Content-Security-Policy-Report-Only`（`adapters/web/security.py`），策略以
+  `script-src 'self'` 起头；页面里不允许内联 `<script>` 或 `on*=`，因此脚本一律是
+  静态文件、语言切换用 `locale.js` 的 `change` 监听。观察期结束后把同一策略切成强制头。
 
 ### 时间显示：存储 UTC、协议带偏移、页面本地并标时区
 

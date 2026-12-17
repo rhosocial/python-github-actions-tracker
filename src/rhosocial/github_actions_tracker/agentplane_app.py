@@ -88,6 +88,7 @@ from rhosocial.agentplane.security.delegated.store.async_ import (
     AsyncInMemoryDelegatedLinkStore,
 )
 from rhosocial.agentplane.shell.rest.errors import status_for
+from rhosocial.agentplane.shell.web.assets import AgentplaneAssets
 from rhosocial.agentplane.shell.web.base import (
     TEMPLATES_DIR,
     error_page,
@@ -127,6 +128,7 @@ from .adapters.rest.routes.runs import (
 )
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
+from .adapters.web.security import SecurityHeaders
 from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
 from .build import build_info
@@ -3752,6 +3754,16 @@ def build_delegated_web_app(
     )
 
     web = FastAPI(title="GitHub Actions Tracker Web")
+    # The framework ships the one delegated-page script; the application only
+    # decides where it is served. It is mounted before the broader /static
+    # mount, because Starlette matches routes in order and /static would
+    # otherwise swallow /static/agentplane. The directory must exist: a
+    # framework too old to ship it is a deployment error, and a missing script
+    # would otherwise fail silently in the browser rather than at startup.
+    web.mount(
+        AgentplaneAssets.PREFIX,
+        StaticFiles(directory=str(AgentplaneAssets.DIRECTORY)),
+    )
     web.mount("/static", StaticFiles(directory=str(WEB_STATIC_DIR)), name="static")
 
     @web.middleware("http")
@@ -3971,6 +3983,9 @@ def build_delegated_web_app(
         )
         return _page_response(page)
 
+    # Outermost: a redirect another middleware short-circuits with must still
+    # carry the policy. Registered last because add_middleware prepends.
+    web.add_middleware(SecurityHeaders)
     return web
 
 

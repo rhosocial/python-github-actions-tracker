@@ -27,6 +27,7 @@ from rhosocial.github_actions_tracker.adapters.mcp.tools.status import _capture_
 from rhosocial.github_actions_tracker.adapters.rest.routes import capture as capture_routes
 from rhosocial.github_actions_tracker.adapters.web.app import create_web_app
 from rhosocial.github_actions_tracker.adapters.web.capture import build_capture_web_app
+from rhosocial.github_actions_tracker.adapters.web.security import SecurityHeaders
 from rhosocial.github_actions_tracker.agentplane_app import (
     build_application,
     build_delegated_web_app,
@@ -239,6 +240,20 @@ def test_web_page_defaults_to_denying_everyone() -> None:
 
     assert response.status_code == 403
     assert "capture.forbidden" in response.text
+
+
+def test_the_capture_page_states_its_response_policy() -> None:
+    app = build_capture_web_app(
+        SimpleNamespace(capture_queue=_Queue(_summary(), _job())), authorize=lambda _: True
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/capture")
+
+    assert response.status_code == 200
+    assert response.headers["content-security-policy-report-only"] == (
+        SecurityHeaders.CSP_REPORT_ONLY
+    )
 
 
 # -- Web deployment shape: probes and admin authorization ---------------------

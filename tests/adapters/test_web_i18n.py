@@ -300,7 +300,10 @@ def test_the_switcher_is_a_dropdown_in_the_top_bar() -> None:
     topbar = html.split("</header>", 1)[0]
     assert 'class="locale-switch__select"' in topbar
     assert "<select" in topbar
-    assert "onchange=" in topbar
+    # The navigation is a script with the policy's blessing, not an inline
+    # handler: the top bar only names the hook.
+    assert "data-locale-switch" in topbar
+    assert "onchange=" not in topbar
     assert 'class="footer__lang"' not in html
 
 

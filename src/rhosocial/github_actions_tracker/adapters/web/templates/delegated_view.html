@@ -67,5 +67,5 @@
 
 {% block scripts %}
 {# The framework's one submission script; this page adds nothing to it. #}
-{% include "_delegated_form_script.html" %}
+<script src="{{ agentplane_assets|default('/static/agentplane') }}/delegated.js" defer></script>
 {% endblock %}

@@ -10,29 +10,34 @@
     {% include "_manage_intro.html" %}
   </section>
 
-  {# One region: after an operation the script re-reads this URL and replaces
-     its contents, so the action disappears once it is no longer possible and
-     the list is what the server holds now. No navigation, no reload. #}
-  <div class="stack" data-repo-region>
+  {# One region: after an operation the script draws the list and the action
+     from the answer the server already sent, so the page never re-reads this
+     URL. The action is two elements -- the form and the sentence that says
+     why there is nothing to do -- and exactly one of them is visible. #}
+  <div class="stack" data-repo-region data-window-mode="register">
     <section class="card">
       <h2>{{ gettext("Register access") }}</h2>
       <p class="mono"><bdi>{{ target }}</bdi></p>
-      {% if already_registered %}
-      <p class="empty">{{ gettext("You already have access to this repository.") }}</p>
-      {% else %}
-      <p class="notice">{{ gettext("This link registers this repository for you.") }}</p>
-      <form method="post" action="{{ form_path }}" class="toolbar"
-            data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
-        {{ csrf_input(csrf_field, csrf_token) }}
-        <button class="button" type="submit">{{ gettext("Register") }}</button>
-      </form>
-      {% endif %}
+      <div data-action-form{% if already_registered %} hidden{% endif %}>
+        <p class="notice">{{ gettext("This link registers this repository for you.") }}</p>
+        <form method="post" action="{{ form_path }}" class="toolbar"
+              data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
+          {{ csrf_input(csrf_field, csrf_token) }}
+          <button class="button" type="submit">{{ gettext("Register") }}</button>
+        </form>
+      </div>
+      <p class="empty" data-action-empty{% if not already_registered %} hidden{% endif %}>{{ gettext("You already have access to this repository.") }}</p>
     </section>
 
     <section class="card">
       <h2>{{ gettext("Your repositories") }}</h2>
       {% include "_manage_repo_list.html" %}
     </section>
+
+    {# One row, cloned per name: the script never composes markup. #}
+    <template data-repo-item-template>
+      <li class="repo-item" data-repo-item><span class="mono"></span></li>
+    </template>
   </div>
 </div>
 {% include "_delegated_messages.html" %}
@@ -41,6 +46,6 @@
 {% block scripts %}
 {# One submission script for every delegated page; the list is this
    application's own addition, driven by the event the shared script dispatches. #}
-{% include "_delegated_form_script.html" %}
+<script src="{{ agentplane_assets|default('/static/agentplane') }}/delegated.js" defer></script>
 <script defer src="{{ static_prefix|default('') }}/static/repo_list.js"></script>
 {% endblock %}

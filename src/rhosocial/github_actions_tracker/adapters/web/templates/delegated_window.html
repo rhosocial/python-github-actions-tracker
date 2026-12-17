@@ -26,73 +26,23 @@
       <p class="notice">{{ gettext("JavaScript is disabled. The form still submits; the answer navigates to a result page instead of staying here.") }}</p>
     </noscript>
 
-    <form method="post" action="{{ form_path }}" class="stack" data-window-form>
+    <form method="post" action="{{ form_path }}" class="stack"
+          data-delegated-form data-window="yes">
       {{ csrf_input(csrf_field, csrf_token) }}
       {% for name, value in fields.items() %}
       <label>{{ gettext(name) }} <input name="{{ name }}" value="{{ value }}"></label>
       {% endfor %}
       <button class="button" type="submit">{{ gettext("Continue") }}</button>
-      <p class="form-status" data-window-status role="status" aria-live="polite" hidden></p>
-      <pre class="mono" data-window-output hidden></pre>
-      <p class="notice" data-window-remaining>{{ note or "" }}</p>
+      <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
+      <pre class="mono" data-delegated-result hidden></pre>
+      <p class="notice" data-delegated-remaining>{{ note or "" }}</p>
     </form>
   </div>
 </section>
+{% include "_delegated_messages.html" %}
 {% endblock %}
 
 {% block scripts %}
-<script>
-  (function () {
-    "use strict";
-    var form = document.querySelector("form[data-window-form]");
-    if (!form || typeof window.fetch !== "function") { return; }
-    var status = form.querySelector("[data-window-status]");
-    var output = form.querySelector("[data-window-output]");
-    var remaining = form.querySelector("[data-window-remaining]");
-    var controls = form.querySelectorAll("button, input, select, textarea");
-    function setBusy(busy) {
-      Array.prototype.forEach.call(controls, function (control) { control.disabled = busy; });
-    }
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      setBusy(true);
-      if (status) { status.hidden = true; }
-      if (output) { output.hidden = true; }
-      fetch(form.action, {
-        method: "POST",
-        body: new FormData(form),
-        headers: {
-          "Accept": "application/json",
-          "X-Requested-With": "XMLHttpRequest"
-        },
-        credentials: "same-origin"
-      }).then(function (response) {
-        return response.json().then(function (data) {
-          return { ok: response.ok, data: data };
-        });
-      }).then(function (answer) {
-        var data = answer.data || {};
-        if (status) {
-          status.textContent = data.error_message ||
-            (data.state === "completed" ? "Done." : "");
-          status.hidden = !status.textContent;
-        }
-        if (output && data.result !== undefined && data.result !== null) {
-          output.textContent = typeof data.result === "string"
-            ? data.result : JSON.stringify(data.result, null, 2);
-          output.hidden = false;
-        }
-        if (remaining) { remaining.textContent = data.note || ""; }
-        var terminal = data.state === "expired" || data.state === "invalid";
-        if (!terminal) { setBusy(false); }
-      }).catch(function () {
-        if (status) {
-          status.textContent = "The request could not be completed.";
-          status.hidden = false;
-        }
-        setBusy(false);
-      });
-    });
-  })();
-</script>
+{# The framework's one submission script; this page adds nothing to it. #}
+<script src="{{ agentplane_assets|default('/static/agentplane') }}/delegated.js" defer></script>
 {% endblock %}
