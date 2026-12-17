@@ -70,6 +70,7 @@ from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.extras.pydantic import PydanticInput
+from rhosocial.agentplane.registry import AppManifest
 from rhosocial.agentplane.security.csrf.base import check, cookie_header
 from rhosocial.agentplane.security.delegated.actions.async_ import (
     async_delegated_mcp_specs,
@@ -128,6 +129,7 @@ from .adapters.rest.routes.runs import (
 )
 from .adapters.rest.routes.tokens import token_meta
 from .adapters.rest.routes.workflows import trigger_response, workflow_response
+from .adapters.web.manifest import TrackerManifest
 from .adapters.web.security import SecurityHeaders
 from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
@@ -3714,6 +3716,7 @@ def build_delegated_web_app(
     container: Any,
     *,
     store: AsyncDelegatedLinkStore,
+    manifest: AppManifest | None = None,
     step_up: Callable[[ActionContext], Awaitable[None]] | None = no_step_up,
     identity_resolver: Callable[[Any], Awaitable[Principal | None]] | None = None,
     login_url: str = "",
@@ -3726,6 +3729,11 @@ def build_delegated_web_app(
     calls the action directly. ``identity_resolver`` turns a request into the
     browser's principal; this project has no web login yet, so the default
     resolves nobody and a deployment (or a test) supplies one.
+
+    ``manifest`` is the document published at ``/.well-known/agent-app.json``.
+    It is built from the process settings when not supplied, once per
+    application rather than per request: the document only changes when those
+    settings do.
     """
     target_application = AsyncApplication(
         title="GitHub Actions Tracker delegated targets",
@@ -3746,6 +3754,9 @@ def build_delegated_web_app(
         container=container,
     )
     resolve = identity_resolver or _no_identity
+    #: Assembled once: the document is a function of the process settings, and
+    #: a per-request build would repeat the same work for the same answer.
+    document = manifest if manifest is not None else TrackerManifest().build()
     from .adapters.web.i18n import (
         DEFAULT_LOCALE,
         LOCALE_COOKIE,
@@ -3775,7 +3786,10 @@ def build_delegated_web_app(
 
     #: Probes are unauthenticated and must not resolve a session: an orchestrator
     #: holds no cookie, and a liveness check must not depend on a JWKS lookup.
-    probe_paths = frozenset({"/livez", "/readyz", "/health", "/healthz"})
+    #: The application manifest is equally anonymous -- the management plane
+    #: holds no session for this application -- and the ``login_url`` rule below
+    #: must not turn it into a redirect.
+    public_paths = frozenset({"/livez", "/readyz", "/health", "/healthz", TrackerManifest.PATH})
     directory_sync_path = "/internal/users/status"
 
     @web.middleware("http")
@@ -3786,7 +3800,7 @@ def build_delegated_web_app(
         here keeps one credential read and lets a synchronous ``authorize``
         callback read ``request.state.principal`` instead of re-verifying.
         """
-        if request.url.path not in probe_paths and request.url.path != directory_sync_path:
+        if request.url.path not in public_paths and request.url.path != directory_sync_path:
             principal = await resolve(request)
             if principal is not None:
                 key = identity_key(principal)
@@ -3839,6 +3853,15 @@ def build_delegated_web_app(
                 "checks": report["checks"],
             },
         )
+
+    @web.get(TrackerManifest.PATH, include_in_schema=False)
+    async def agent_app_manifest() -> JSONResponse:
+        """What the management plane may know about this application.
+
+        Unauthenticated by design, and answered from the document assembled at
+        startup: no session, no database, and nothing here is a secret.
+        """
+        return JSONResponse(document.to_mapping())
 
     @web.post(directory_sync_path, include_in_schema=False)
     async def sync_local_user_status(request: Request) -> Response:
