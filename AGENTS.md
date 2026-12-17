@@ -486,6 +486,19 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
   也不影响业务状态。这两列随本次 schema 变更新增；本项目无迁移，重建 schema 生效
   （存量链接 TTL 很短，重建不影响在办的业务数据）。
 
+- **两种链接模式**：`once`（一次性兑换，`update_pat` / `add_pat`）与
+  `session_window`（限时重复，`manage_repos`）。两者都强制绑定具体用户。
+  - `session_window` 的权威来自会话而不是 token：每次提交都要求本人登录、CSRF 与
+    权限判定；未登录先走 OIDC 并回到原链接。
+  - 窗口由 `expires_at` 限定，可选 `max_uses`；达到次数、过期或被撤销即失效。
+  - 每次使用写入 `ghat_delegated_link_uses`（subject、action、参数摘要、结果），
+    `uses` 计数用比较并交换的条件更新递增，跨进程不会超用。
+  - 它没有单一终态，**不参与** elicitation 完成通知；`delegated_wait` 对它只会等到超时。
+  - 页面在每个操作完成后保持可用，只有过期/撤销/次数用尽才锁定。
+- 运维入口：`delegated revoke <token>`、`delegated uses <token> [--json]`、
+  `delegated fail-stale <token> --older-than <seconds>`。
+- 这两组列与新表随 schema 变更提供；本项目无迁移，重建 schema 或手工 ALTER 后生效。
+
 **不要**把委托链接改写成表单型 elicitation 的输入 schema：那会丢掉状态机、授权窗口与
 审计，也无法保证机密不经 MCP 通道回到模型。
 

@@ -40,6 +40,7 @@ def _runners() -> dict[str, Runner]:
     from .commands import (
         cert,
         credential,
+        delegated,
         failures,
         jobs,
         latest,
@@ -71,6 +72,7 @@ def _runners() -> dict[str, Runner]:
         "repo": repo.run,
         "webhook": webhook.run,
         "user": user.run,
+        "delegated": delegated.run,
     }
 
 
@@ -460,6 +462,18 @@ def build_parser() -> argparse.ArgumentParser:
         user_cmd.add_argument("--subject", required=True)
         if verb == "disable":
             user_cmd.add_argument("--reason", default=None)
+
+    # delegated: inspect and revoke live delegated links
+    delegated_parser = subparsers.add_parser("delegated", help="Inspect or revoke delegated links")
+    delegated_sub = delegated_parser.add_subparsers(dest="delegated_command")
+    delegated_revoke = delegated_sub.add_parser("revoke")
+    delegated_revoke.add_argument("token")
+    delegated_uses = delegated_sub.add_parser("uses")
+    delegated_uses.add_argument("token")
+    delegated_uses.add_argument("--json", action="store_true")
+    delegated_stale = delegated_sub.add_parser("fail-stale")
+    delegated_stale.add_argument("token")
+    delegated_stale.add_argument("--older-than", type=float, default=3600.0)
 
     # serve
     serve_parser = subparsers.add_parser("serve", help="Start services")
