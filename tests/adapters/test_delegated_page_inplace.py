@@ -61,6 +61,8 @@ class _Directory:
 
     def __init__(self) -> None:
         self.changes: list[tuple[str, int, str]] = []
+        #: The names this user is registered to; the page reads them back.
+        self.repositories: set[str] = {"alice/one"}
 
     async def resolve(self, issuer: str, subject: str) -> Any:
         return SimpleNamespace(id=1, is_disabled=False)
@@ -70,12 +72,25 @@ class _Directory:
 
     async def register(self, user_id: int, repository: str) -> Any:
         self.changes.append(("register", user_id, repository))
+        self.repositories.add(repository)
         return SimpleNamespace(
             operation="register",
             repository=repository,
             registered=True,
             changed=True,
-            registered_repositories=1,
+            registered_repositories=len(self.repositories),
+        )
+
+    async def unregister(self, user_id: int, repository: str) -> Any:
+        self.changes.append(("unregister", user_id, repository))
+        removed = repository in self.repositories
+        self.repositories.discard(repository)
+        return SimpleNamespace(
+            operation="unregister",
+            repository=repository,
+            registered=False,
+            changed=removed,
+            registered_repositories=len(self.repositories),
         )
 
 
@@ -109,8 +124,11 @@ class _Tokens:
 
 
 class _Repositories:
+    def __init__(self, directory: _Directory) -> None:
+        self._directory = directory
+
     async def list_repositories_for_user(self, user_id: int) -> list[Any]:
-        return [SimpleNamespace(full_name="alice/one")]
+        return [SimpleNamespace(full_name=name) for name in sorted(self._directory.repositories)]
 
 
 class _Identity:
@@ -134,10 +152,11 @@ class _Slice:
             usages=(UPDATE_PAT_USAGE, ADD_PAT_USAGE, MANAGE_REPOS_USAGE),
         )
         self.tokens = _Tokens()
+        directory = _Directory()
         self.container = SimpleNamespace(
             token=self.tokens,
-            directory=_Directory(),
-            repository=_Repositories(),
+            directory=directory,
+            repository=_Repositories(directory),
         )
         self.web = build_delegated_web_app(
             self.container,
@@ -398,3 +417,153 @@ async def test_the_add_pat_page_collects_alias_and_token_in_place() -> None:
         {"op": "add", "name": "alice-new", "token": NEW_TOKEN, "user_id": 1}
     ]
     assert NEW_TOKEN not in response.text
+
+
+# --- the reusable window answers with the state it left behind ----------------
+
+
+async def _window_slice() -> tuple[_Slice, Any]:
+    slice_ = _Slice()
+    link = await slice_.store.issue(
+        purpose=MANAGE_REPOS_PURPOSE,
+        subject="alice",
+        requester="mcp",
+        reason_codes=["access_change"],
+        repository="alice/one",
+    )
+    return slice_, link
+
+
+async def test_a_removal_without_its_confirmation_is_refused_and_spends_nothing() -> None:
+    """`required` in the markup is a convenience; the adapter must also ask."""
+    slice_, link = await _window_slice()
+
+    async with _client(slice_.web) as client:
+        csrf = _csrf(await _page(client, link.uuid))
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={
+                "csrf_token": csrf,
+                "operation": "unregister",
+                "repository": "alice/one",
+            },
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 400, response.text
+    answer = response.json()
+    assert answer["state"] == "failed"
+    assert answer["error_code"] == "delegation.confirmation_required"
+    assert answer["error_message"] == "Tick the confirmation box before removing access."
+    # Nothing was written and the window still holds every use it had.
+    assert slice_.container.directory.changes == []
+    assert slice_.container.directory.repositories == {"alice/one"}
+    assert await slice_.store.state(link.uuid) == "pending"
+    assert len(await slice_.store.uses(link.uuid)) == 0
+
+
+async def test_a_forged_removal_is_refused_as_forged_before_the_missing_tick() -> None:
+    """CSRF is asked first: a request with neither is not told about the box."""
+    slice_, link = await _window_slice()
+
+    async with _client(slice_.web) as client:
+        await _page(client, link.uuid)  # issues the cookie
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={"operation": "unregister", "repository": "alice/one"},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["error_code"] == "forbidden"
+    assert slice_.container.directory.changes == []
+    assert len(await slice_.store.uses(link.uuid)) == 0
+
+
+async def test_the_refusal_without_script_is_a_page_with_its_own_sentence() -> None:
+    slice_, link = await _window_slice()
+
+    async with _client(slice_.web) as client:
+        csrf = _csrf(await _page(client, link.uuid))
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={"csrf_token": csrf, "operation": "unregister", "repository": "alice/one"},
+            headers={"x-test-subject": "alice"},
+        )
+
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Tick the confirmation box before removing access." in response.text
+    assert len(await slice_.store.uses(link.uuid)) == 0
+
+
+async def test_a_confirmed_removal_answers_with_the_row_and_the_new_list() -> None:
+    slice_, link = await _window_slice()
+
+    async with _client(slice_.web) as client:
+        csrf = _csrf(await _page(client, link.uuid))
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={
+                "csrf_token": csrf,
+                "operation": "unregister",
+                "repository": "alice/one",
+                "confirm": "yes",
+            },
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+        after = await _page(client, link.uuid)
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["state"] == "completed"
+    assert answer["row"] == {
+        "operation": "unregister",
+        "repository": "alice/one",
+        "registered": False,
+        "changed": True,
+    }
+    # The list the script draws from is the caller's list after the operation.
+    assert answer["repositories"] == []
+    assert len(await slice_.store.uses(link.uuid)) == 1
+    # And the page a re-read renders agrees with it.
+    assert 'data-repo-name="alice/one"' not in after
+    assert "data-repo-empty>" in after
+
+
+async def test_a_registration_answers_with_the_grown_list() -> None:
+    slice_, link = await _window_slice()
+
+    async with _client(slice_.web) as client:
+        csrf = _csrf(await _page(client, link.uuid))
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={"csrf_token": csrf, "operation": "register", "repository": "alice/two"},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["row"]["operation"] == "register"
+    assert answer["row"]["registered"] is True
+    assert answer["repositories"] == ["alice/one", "alice/two"]
+
+
+async def test_the_one_time_answer_carries_no_repository_list() -> None:
+    slice_ = _Slice()
+    link = await slice_.open()
+
+    async with _client(slice_.web) as client:
+        csrf = _csrf(await _page(client, link.uuid))
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={"csrf_token": csrf, "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    # The reusable page's redraw keys belong to the window; a spent link has
+    # nothing to redraw.
+    assert "repositories" not in answer
+    assert "row" not in answer

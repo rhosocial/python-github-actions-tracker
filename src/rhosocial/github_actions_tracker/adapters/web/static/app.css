@@ -544,13 +544,45 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   border-bottom: 1px solid var(--border);
 }
 .repo-item:last-child { border-bottom: 0; }
-.repo-item__actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0; }
+/* One row of controls, one row for the answer: the status occupies a fixed
+ * place under the buttons instead of moving them when text appears. Placement
+ * uses the inline axis only, so a right-to-left page keeps the same shape. */
+.repo-item__actions {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  align-items: center;
+  justify-content: end;
+  gap: 0.4rem 0.75rem;
+  margin: 0;
+  max-width: 100%;
+}
+.repo-item__actions > .form-status { grid-column: 1 / -1; margin: 0; }
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  min-width: 0;
+}
+.check span { overflow-wrap: anywhere; }
+/* A checkbox is not a text field: the global input padding/border would draw
+ * it as a stretched box. */
+.check input[type="checkbox"] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  inline-size: 1rem;
+  block-size: 1rem;
+  accent-color: var(--accent);
+}
 
 /* In-place submission: the delegated page shows the answer under the form it
  * answered, in the server's own wording. Nothing here changes layout direction,
  * so a right-to-left page only needs the logical properties above. */
 .form-status {
-  margin: 0.35rem 0 0;
+  margin: 0;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -570,8 +602,19 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   border-color: transparent;
 }
 .form-status[data-kind="muted"] { color: var(--muted); }
-.repo-item__actions .form-status,
-.toolbar .form-status { flex-basis: 100%; }
+
+/* The register form's answer and note share one full-width row below the
+ * input and button, so neither one lands beside the button. */
+.form-footer { flex-basis: 100%; display: grid; gap: 0.5rem; }
+.form-footer .notice { margin: 0; }
+/* A toolbar that ends a card has no next row to keep its distance from. */
+.card > .toolbar:last-child { margin-bottom: 0; }
+
+/* A required control is marked only after the person has touched it or tried
+ * to submit; on load nothing is drawn as invalid. `:user-invalid` is the
+ * interaction-aware selector (`:invalid` would flag a fresh checkbox). */
+input:user-invalid { border-color: var(--danger-text); }
+.check input:user-invalid { outline: 2px solid var(--danger-text); outline-offset: 1px; }
 
 button[disabled], .button[disabled] {
   opacity: 0.55;

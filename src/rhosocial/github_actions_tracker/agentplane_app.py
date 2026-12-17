@@ -70,7 +70,7 @@ from rhosocial.agentplane.action.async_ import AsyncAction
 from rhosocial.agentplane.core.container.async_ import AsyncContainer
 from rhosocial.agentplane.core.storage.async_ import AsyncStorageModule
 from rhosocial.agentplane.extras.pydantic import PydanticInput
-from rhosocial.agentplane.security.csrf.base import cookie_header
+from rhosocial.agentplane.security.csrf.base import check, cookie_header
 from rhosocial.agentplane.security.delegated.actions.async_ import (
     async_delegated_mcp_specs,
     request_elicitation,
@@ -3309,6 +3309,62 @@ def require_step_up(
     return check
 
 
+#: The form field a removal has to carry, and the value that confirms it. HTML
+#: ``required`` only helps a browser that runs the page script: the same
+#: requirement is enforced here, before the link's use is claimed.
+CONFIRM_FIELD = "confirm"
+CONFIRM_VALUE = "yes"
+
+#: Operations that destroy something and therefore need the confirmation. A
+#: registration is additive and does not ask for one.
+CONFIRM_REQUIRED_OPERATIONS = frozenset({"unregister"})
+
+#: Shown when a removal arrives without its confirmation. Source copy: the
+#: catalogs carry the translation.
+CONFIRMATION_MESSAGE = "Tick the confirmation box before removing access."
+
+#: The sentence above web_error.html, which sits on top of the same message.
+CONFIRMATION_TITLE = "Confirmation required"
+
+#: The error code a client reads to know why the removal was refused.
+CONFIRMATION_ERROR_CODE = "delegation.confirmation_required"
+
+#: What ``row`` answers about the repository one window operation touched.
+WINDOW_ROW_KEYS = ("operation", "repository", "registered", "changed")
+
+
+def confirmation_missing(form: Mapping[str, str]) -> bool:
+    """Whether a removal arrived without its confirmation box ticked.
+
+    Pure predicate over the submitted form: the page, the JSON answer and the
+    tests all ask the same question of the same fields.
+    """
+    if str(form.get("operation") or "") not in CONFIRM_REQUIRED_OPERATIONS:
+        return False
+    return str(form.get(CONFIRM_FIELD) or "").strip().lower() != CONFIRM_VALUE
+
+
+def window_answer_payload(
+    payload: dict[str, Any],
+    registered: list[str],
+) -> dict[str, Any]:
+    """Add the post-operation state a reusable page has to redraw.
+
+    A session-window page is never navigated away from, so the list on screen is
+    only as fresh as this answer says it is: ``row`` reports the repository the
+    operation touched, ``repositories`` the caller's registered names after it.
+    A one-time answer (no managed repository row) is returned untouched, so the
+    ``once`` pages keep their terminal behaviour.
+    """
+    result = payload.get("result")
+    if not isinstance(result, dict) or "operation" not in result:
+        return payload
+    answer = dict(payload)
+    answer["row"] = {key: result.get(key) for key in WINDOW_ROW_KEYS}
+    answer["repositories"] = list(registered)
+    return answer
+
+
 class TrackerDelegatedPages(AsyncDelegatedPages):
     """The framework pages, with the viewer's subject carried into the GET.
 
@@ -3416,6 +3472,83 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
             fields=dict(delegation.fields),
             **common,
         )
+
+    async def decide(
+        self,
+        token: str,
+        *,
+        form: Mapping[str, str],
+        csrf_cookie: str | None,
+        ctx: ActionContext | None = None,
+        locale: str = "en",
+        json_mode: bool = False,
+    ) -> Page:
+        """Answer one submission, refusing an unconfirmed removal first.
+
+        The confirmation box is a safety catch, not an authorization check, but
+        a form that is required in HTML and ignored here would be a bug: a
+        request that skips the browser's validation would still remove access.
+        The CSRF token is asked first, so a forged removal is refused as such
+        rather than as a missing tick. Both checks happen before
+        ``super().decide`` claims a use, so a refused submission spends nothing.
+        """
+        if confirmation_missing(form) and check(
+            self.csrf, method="POST", cookie=csrf_cookie, form=form
+        ):
+            return self._confirmation_required(locale=locale, json_mode=json_mode)
+        page = await super().decide(
+            token,
+            form=form,
+            csrf_cookie=csrf_cookie,
+            ctx=ctx,
+            locale=locale,
+            json_mode=json_mode,
+        )
+        return await self._with_window_state(page, ctx=ctx, json_mode=json_mode)
+
+    def _confirmation_required(self, *, locale: str, json_mode: bool) -> Page:
+        """The removal was refused: the link is untouched and still usable."""
+        from .adapters.web.i18n import translations
+
+        message = translations(locale).gettext(CONFIRMATION_MESSAGE)
+        if json_mode:
+            return json_page(
+                refused_payload(
+                    state="failed",
+                    error_code=CONFIRMATION_ERROR_CODE,
+                    error_message=message,
+                ),
+                status=400,
+            )
+        return render_page(
+            self._environment_for(locale),
+            "web_error.html",
+            status=400,
+            title=CONFIRMATION_TITLE,
+            message=CONFIRMATION_MESSAGE,
+            error_code=CONFIRMATION_ERROR_CODE,
+            locale=locale,
+            next_path="/",
+        )
+
+    async def _with_window_state(
+        self,
+        page: Page,
+        *,
+        ctx: ActionContext | None,
+        json_mode: bool,
+    ) -> Page:
+        """Add the redrawn list to a window answer; leave every other answer be."""
+        if not json_mode or page.content_type != "application/json":
+            return page
+        payload = json.loads(page.body)
+        if not isinstance(payload, dict):
+            return page
+        identity = getattr(ctx, "identity", None)
+        enriched = window_answer_payload(payload, await self._registered_for(identity))
+        if enriched is payload:
+            return page
+        return json_page(enriched, status=page.status, headers=page.headers)
 
     async def _registered_for(self, identity: Any) -> list[str]:
         """The viewer's registered repository names, or none when unknown."""

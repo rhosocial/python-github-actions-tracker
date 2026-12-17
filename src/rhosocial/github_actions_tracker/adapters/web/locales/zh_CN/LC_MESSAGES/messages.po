@@ -408,3 +408,11 @@ msgstr "此结果只能读取一次，现已不可用。"
 msgid "CSRF token missing or mismatched."
 msgstr "CSRF 令牌缺失或不匹配。"
 
+msgid "I confirm I want to remove access to this repository."
+msgstr "我确认要移除对该仓库的访问权限。"
+
+msgid "Confirmation required"
+msgstr "需要确认"
+
+msgid "Tick the confirmation box before removing access."
+msgstr "移除访问权限前请勾选确认框。"

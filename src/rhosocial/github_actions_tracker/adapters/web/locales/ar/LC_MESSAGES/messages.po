@@ -344,3 +344,12 @@ msgstr "كانت هذه النتيجة قابلة للقراءة مرة واحد
 
 msgid "CSRF token missing or mismatched."
 msgstr "رمز CSRF مفقود أو غير مطابق."
+
+msgid "I confirm I want to remove access to this repository."
+msgstr "أؤكّد أنني أريد إزالة صلاحية الوصول إلى هذا المستودع."
+
+msgid "Confirmation required"
+msgstr "التأكيد مطلوب"
+
+msgid "Tick the confirmation box before removing access."
+msgstr "حدّد مربّع التأكيد قبل إزالة صلاحية الوصول."

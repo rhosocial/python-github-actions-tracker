@@ -194,11 +194,15 @@ async def _manage(
     repository: str = REPO,
 ) -> httpx.Response:
     """Submit one register/unregister through the confirmation page."""
+    data = {"operation": operation, "repository": repository}
+    if operation == "unregister":
+        # The page asks for the confirmation box, and the server enforces it.
+        data["confirm"] = "yes"
     return await _submit(
         web,
         token,
         view_as=subject,
-        data={"operation": operation, "repository": repository},
+        data=data,
     )
 
 
@@ -402,7 +406,7 @@ async def test_the_link_is_bound_to_its_subject_and_is_reusable(bound) -> None:
         assert alice.status_code == 200, alice.text
         second = await client.post(
             f"{DELEGATED_PREFIX}/{link['uuid']}",
-            data={**form, "operation": "unregister"},
+            data={**form, "operation": "unregister", "confirm": "yes"},
             headers={"x-test-subject": "alice"},
         )
         assert second.status_code == 200

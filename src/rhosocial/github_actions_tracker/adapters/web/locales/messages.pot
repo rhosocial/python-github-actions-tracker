@@ -335,3 +335,14 @@ msgstr ""
 msgid "CSRF token missing or mismatched."
 msgstr ""
 
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html
+msgid "I confirm I want to remove access to this repository."
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html
+msgid "Confirmation required"
+msgstr ""
+
+#: src/rhosocial/github_actions_tracker/adapters/web/templates/manage_repos.html
+msgid "Tick the confirmation box before removing access."
+msgstr ""

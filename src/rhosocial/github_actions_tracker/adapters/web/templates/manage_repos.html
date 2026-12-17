@@ -24,29 +24,31 @@
     </ul>
     {% endif %}
     <h2>{{ gettext("Your repositories") }}</h2>
-    {% if registered %}
-    <ul class="plain-list repo-list">
-      {% for name in registered %}
-      <li class="repo-item">
-        <span class="mono">{{ name }}</span>
-        <form method="post" action="{{ form_path }}" class="repo-item__actions"
-              data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
-          {{ csrf_input(csrf_field, csrf_token) }}
-          <input type="hidden" name="operation" value="unregister">
-          <input type="hidden" name="repository" value="{{ name }}">
-          <label class="muted">
-            <input type="checkbox" name="confirm" value="yes" required>
-            {{ gettext("unregister") }}
-          </label>
-          <button class="button button--danger button--small" type="submit">{{ gettext("Remove access") }}</button>
-          <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
-        </form>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="empty">{{ gettext("You have not registered any repository yet.") }}</p>
-    {% endif %}
+    {# One region: a window operation is answered in place, and the script
+       replaces this region from the same URL so the list is what the server
+       holds now, without leaving the window. #}
+    <div data-repo-region>
+      <ul class="plain-list repo-list" data-repo-list>
+        {% for name in registered %}
+        <li class="repo-item" data-repo-item data-repo-name="{{ name }}">
+          <span class="mono">{{ name }}</span>
+          <form method="post" action="{{ form_path }}" class="repo-item__actions"
+                data-delegated-form{% if window_mode %} data-window="yes"{% endif %}>
+            {{ csrf_input(csrf_field, csrf_token) }}
+            <input type="hidden" name="operation" value="unregister">
+            <input type="hidden" name="repository" value="{{ name }}">
+            <label class="check">
+              <input type="checkbox" name="confirm" value="yes" required>
+              <span>{{ gettext("I confirm I want to remove access to this repository.") }}</span>
+            </label>
+            <button class="button button--danger button--small" type="submit">{{ gettext("Remove access") }}</button>
+            <p class="form-status" data-delegated-status role="status" aria-live="polite" aria-atomic="true" hidden></p>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="empty" data-repo-empty{% if registered %} hidden{% endif %}>{{ gettext("You have not registered any repository yet.") }}</p>
+    </div>
   </section>
 
   <section class="card">
@@ -62,8 +64,12 @@
         <input name="repository" value="{{ repository_prefill }}" placeholder="owner/repo" required>
       </label>
       <button class="button" type="submit">{{ gettext("Register") }}</button>
-      <p class="form-status" data-delegated-status role="status" aria-live="polite" hidden></p>
-      {% if window_mode %}<p class="notice" data-delegated-remaining>{{ note or "" }}</p>{% endif %}
+      {# The answer and the remaining-uses note stack under the input row, so
+         neither one pushes the button around as text appears. #}
+      <div class="form-footer">
+        <p class="form-status" data-delegated-status role="status" aria-live="polite" aria-atomic="true" hidden></p>
+        {% if window_mode %}<p class="notice" data-delegated-remaining{% if not note %} hidden{% endif %}>{{ note or "" }}</p>{% endif %}
+      </div>
     </form>
   </section>
 </div>

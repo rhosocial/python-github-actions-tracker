@@ -15,7 +15,7 @@ from typing import Any
 
 
 def _store(container: Any) -> Any:
-    from ...controllers.delegated import DatabaseDelegatedLinkStore
+    from ....controllers.delegated import DatabaseDelegatedLinkStore
 
     database = getattr(container, "database", None)
     if database is None:

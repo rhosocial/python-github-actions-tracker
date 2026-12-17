@@ -348,3 +348,12 @@ msgstr "Ce résultat ne pouvait être lu qu'une fois ; il n'est plus disponible.
 
 msgid "CSRF token missing or mismatched."
 msgstr "Jeton CSRF manquant ou non concordant."
+
+msgid "I confirm I want to remove access to this repository."
+msgstr "Je confirme vouloir retirer l'accès à ce dépôt."
+
+msgid "Confirmation required"
+msgstr "Confirmation requise"
+
+msgid "Tick the confirmation box before removing access."
+msgstr "Cochez la case de confirmation avant de retirer l'accès."

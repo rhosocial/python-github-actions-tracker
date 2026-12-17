@@ -346,3 +346,12 @@ msgstr "Этот результат можно было прочитать од�
 
 msgid "CSRF token missing or mismatched."
 msgstr "Токен CSRF отсутствует или не совпадает."
+
+msgid "I confirm I want to remove access to this repository."
+msgstr "Я подтверждаю, что хочу отозвать доступ к этому репозиторию."
+
+msgid "Confirmation required"
+msgstr "Требуется подтверждение"
+
+msgid "Tick the confirmation box before removing access."
+msgstr "Отметьте поле подтверждения, прежде чем отзывать доступ."
