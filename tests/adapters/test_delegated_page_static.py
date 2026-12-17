@@ -127,15 +127,19 @@ def test_each_management_page_carries_exactly_one_form() -> None:
     removal = _render_manage(operation="unregister", target="alice/one")
 
     for html in (register, removal):
-        assert html.count("data-delegated-form") == 1
+        # The script names the selector too; the markup carries the form once.
+        markup = html.split("<script>")[0]
+        assert markup.count("data-delegated-form") == 1
         assert html.count('name="csrf_token" value="token"') == 1
         assert "<noscript>" in html
         # No destination travels in the form: the link named it.
         assert 'name="operation"' not in html
         assert 'name="repository"' not in html
-        # The form is claimed by the script, and the answer stays on the page.
-        assert 'src="/static/delegated.js"' in html
-        assert "data.redirect" not in html
+        # One shared submission script, plus this application's list redraw.
+        assert 'document.addEventListener("submit"' in html
+        assert 'src="/static/repo_list.js"' in html
+        # The markup never navigates; only the shared script may, on step-up.
+        assert "data.redirect" not in markup
 
 
 def test_the_register_page_offers_no_way_to_remove() -> None:
@@ -170,14 +174,14 @@ def test_an_already_registered_target_has_nothing_to_do() -> None:
     html = _render_manage(operation="register", target="alice/one")
 
     assert "You already have access to this repository." in html
-    assert "data-delegated-form" not in html
+    assert "data-delegated-form" not in html.split("<script>")[0]
 
 
 def test_an_unregistered_target_has_nothing_to_remove() -> None:
     html = _render_manage(operation="unregister", target="alice/none")
 
     assert "You do not have access to this repository." in html
-    assert "data-delegated-form" not in html
+    assert "data-delegated-form" not in html.split("<script>")[0]
 
 
 def test_the_removal_requires_the_confirmation_box() -> None:
@@ -269,22 +273,25 @@ def test_the_style_sheet_marks_nothing_invalid_before_interaction() -> None:
 
 
 def test_the_script_refreshes_the_list_without_leaving_the_url() -> None:
-    script = (WEB_STATIC_DIR / "delegated.js").read_text(encoding="utf-8")
+    script = (WEB_STATIC_DIR / "repo_list.js").read_text(encoding="utf-8")
 
     assert "data-repo-region" in script
     assert "data-repo-item" in script
     assert "data-repo-empty" in script
     # The answer's own list drops what the server no longer reports...
-    assert "data.repositories" in script
+    assert "detail.answer.repositories" in script
     # ...and the same URL is re-read for the markup only the server renders.
-    assert "form.action" in script
+    assert 'form.getAttribute("action")' in script
     assert "DOMParser" in script
     assert 'headers: {"Accept": "text/html"}' in script
-    # A form swapped in from the re-read is wired like the original ones.
-    assert 'region.querySelectorAll("form[data-delegated-form]"), bind' in script
-    # The answer goes to a line outside the swapped region.
+    # The answer goes to a line outside the swapped region, in the shared
+    # script's own words -- this file never composes a sentence.
     assert "data-repo-status" in script
-    assert "showRegion" in script
+    assert "detail.message" in script
+    assert "delegated:settled" in script
+    # Nothing here submits: the shared script owns that.
+    assert "fetch(" in script
+    assert 'method: "POST"' not in script
     assert "location.reload" not in script
     assert "location.href" not in script
 
@@ -403,7 +410,9 @@ def test_the_arabic_window_page_is_right_to_left() -> None:
 
 
 def test_the_script_submits_with_fetch_and_never_reloads() -> None:
-    script = (WEB_STATIC_DIR / "delegated.js").read_text(encoding="utf-8")
+    html = _render_manage(operation="register")
+    start = html.index("<script>")
+    script = html[start : html.index("</script>", start)]
 
     assert 'method: "POST"' in script
     assert '"Accept": "application/json"' in script

@@ -201,7 +201,7 @@ async def test_the_page_asks_for_json_and_answers_in_place() -> None:
         # fallback that keeps the plain form working.
         assert "data-delegated-form" in html
         assert "data-delegated-status" in html
-        assert "/static/delegated.js" in html
+        assert 'document.addEventListener("submit"' in html
         assert "<noscript>" in html
         csrf = _csrf(html)
 
@@ -369,7 +369,8 @@ async def test_the_repository_page_submits_one_operation_in_place() -> None:
         html = await _page(client, link.uuid)
         # Exactly one form, and it carries no destination to choose: the
         # operation and the repository came in the link.
-        assert html.count("data-delegated-form") == 1
+        # The shared script names the selector; the markup carries the form once.
+        assert html.split("<script>")[0].count("data-delegated-form") == 1
         assert 'name="operation"' not in html
         assert 'name="repository"' not in html
         assert "alice/two" in html

@@ -442,14 +442,21 @@ MCP 通道都不参与。
 的结果页会让刷新、后退或重新打开落到一个已消费的 URL 上，把已经成功的操作显示成
 "链接已过期"。
 
-- 页面脚本（`static/delegated.js`）发送 `Accept: application/json` 与
-  `X-Requested-With: XMLHttpRequest`；`build_delegated_web_app` 的路由按内容协商回答
-  JSON（框架的 `shell/web/delegated_json.py` 契约）：`state` / `decision` /
-  `error_code` / `error_message` / `purpose` / `redirect` / `csrf_token` / `note`，
-  执行有返回值时再加 `result`。
+- 页面脚本是**框架的那一份**（`agentplane` 的
+  `shell/web/templates/_delegated_form_script.html`），本仓库不再维护自己的提交脚本：
+  它发送 `Accept: application/json` 与 `X-Requested-With: XMLHttpRequest`，
+  `build_delegated_web_app` 的路由按内容协商回答 JSON（框架的
+  `shell/web/delegated_json.py` 契约）：`state` / `decision` / `error_code` /
+  `error_message` / `purpose` / `redirect` / `csrf_token` / `note`，执行有返回值时
+  再加 `result`。提交监听挂在 document 上，页面重绘换掉表单后无需重新绑定。
+- **本仓库只加一件东西**：`static/repo_list.js`。它监听共享脚本派发的
+  `delegated:settled`，把 `detail.message` 写到列表上方的固定状态行、按
+  `detail.answer.repositories` 删掉过期行，并对同一 URL 后台 GET 重绘
+  `[data-repo-region]`。它不提交、不判定、不自己编文案。
 - 请求期间按钮与输入禁用；终态（completed / approved / denied / expired / invalid）
   之后整页的表单都不再提交。失败直接显示服务端的 `error_message`，页面不自行编造原因；
-  成功与拒绝的文案来自 `_delegated_messages.html`，六种语言齐全。
+  成功与拒绝的文案来自 `_delegated_messages.html`（`<template data-delegated-messages>`
+  里的 `data-state` 节点），六种语言齐全。
 - 已消费的链接再次 POST 返回当前终态（幂等读取），不重新决定、不重复执行；`/result`
   的 payload 仍由 store 只发放一次，第二次读取回答状态与解释而不是 410。
 - **step-up 是唯一允许的跳转**：JSON 回答带 `redirect` 时脚本才

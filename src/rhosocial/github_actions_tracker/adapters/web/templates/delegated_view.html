@@ -66,5 +66,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="{{ static_prefix|default('') }}/static/delegated.js"></script>
+{# The framework's one submission script; this page adds nothing to it. #}
+{% include "_delegated_form_script.html" %}
 {% endblock %}
