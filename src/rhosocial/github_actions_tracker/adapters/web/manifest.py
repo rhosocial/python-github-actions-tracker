@@ -34,7 +34,7 @@ from rhosocial.agentplane.registry import (
 
 from ... import __version__
 from ...config import get_settings
-from ..mcp.scopes import SCOPES, TOOL_SCOPES
+from ..mcp.scopes import SCOPES, WEBHOOK_SCOPE
 
 
 class TrackerManifest:
@@ -83,6 +83,7 @@ class TrackerManifest:
         "ghat.logs:read": {"en": "Read logs", "zh_CN": "读取日志"},
         "ghat.credentials:write": {"en": "Rotate stored credentials", "zh_CN": "轮换存储的凭据"},
         "ghat.delegated:read": {"en": "Observe delegated links", "zh_CN": "查看委托链接"},
+        "ghat.admin:admin": {"en": "Administer the service", "zh_CN": "管理服务"},
     }
 
     def __init__(
@@ -174,10 +175,16 @@ class TrackerManifest:
         return dict(label)
 
     def permissions(self) -> tuple[PermissionDescriptor, ...]:
-        """One permission per scope the tools are registered under, in table order."""
+        """The permissions a person may hold, in the scope vocabulary's order.
+
+        The webhook scope is a machine credential, not something a role grants,
+        so it is not offered as a permission. ``ghat.admin:admin`` is: an
+        operator role holds it like any other.
+        """
+        scopes = (scope for scope in dict.fromkeys(SCOPES) if scope != WEBHOOK_SCOPE)
         return tuple(
             PermissionDescriptor(name=scope, label=self.permission_label(scope))
-            for scope in dict.fromkeys(TOOL_SCOPES.values())
+            for scope in scopes
         )
 
     def widgets(self) -> tuple[WidgetDescriptor, ...]:
