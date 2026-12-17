@@ -152,6 +152,21 @@ def test_the_window_page_renders_a_list_the_script_can_rewrite() -> None:
     assert html.count('data-window="yes"') == 2
 
 
+def test_the_removal_answer_outlives_the_row_it_answered() -> None:
+    html = _render_manage(window_mode=True)
+
+    # The row is swapped out with the re-read list, so the answer to a removal
+    # is written to a line that sits above the region and is never replaced.
+    assert html.count("data-repo-status") == 1
+    assert html.index("data-repo-status") < html.index("data-repo-region")
+    start = html.rindex("<p", 0, html.index("data-repo-status"))
+    end = html.index(">", html.index("data-repo-status"))
+    line = html[start:end]
+    assert 'role="status"' in line
+    assert 'aria-live="polite"' in line
+    assert "hidden" in line
+
+
 def test_an_empty_list_offers_its_own_sentence_instead_of_a_bare_ul() -> None:
     html = _render_manage(registered=[], window_mode=True)
 
@@ -248,6 +263,9 @@ def test_the_script_refreshes_the_list_without_leaving_the_url() -> None:
     assert 'headers: {"Accept": "text/html"}' in script
     # A row swapped in from the re-read is wired like the original ones.
     assert 'region.querySelectorAll("form[data-delegated-form]"), bind' in script
+    # The answer to a removal goes to a line outside the swapped region.
+    assert "data-repo-status" in script
+    assert "showRegion" in script
     assert "location.reload" not in script
     assert "location.href" not in script
 

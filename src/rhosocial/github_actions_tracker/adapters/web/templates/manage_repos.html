@@ -24,6 +24,10 @@
     </ul>
     {% endif %}
     <h2>{{ gettext("Your repositories") }}</h2>
+    {# The answer to a removal sits above the region, not inside the row it
+       answered: that row is swapped out with the re-read list, and an answer
+       that vanishes a moment after it is read is no answer at all. #}
+    <p class="form-status" data-repo-status role="status" aria-live="polite" aria-atomic="true" hidden></p>
     {# One region: a window operation is answered in place, and the script
        replaces this region from the same URL so the list is what the server
        holds now, without leaving the window. #}

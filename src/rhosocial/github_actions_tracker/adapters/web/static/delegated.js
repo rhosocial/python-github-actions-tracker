@@ -119,8 +119,31 @@
     });
   }
 
+  /* A removal's answer cannot live in the row's own status slot: the row is
+   * replaced with the re-read list, taking its status paragraph with it. The
+   * region's own line outlives that swap. */
+  function showRegion(form, text, kind) {
+    if (!form.closest("[data-repo-region]")) { return false; }
+    var slot = document.querySelector("[data-repo-status]");
+    if (!slot) { return false; }
+    slot.textContent = text || "";
+    if (kind) {
+      slot.setAttribute("data-kind", kind);
+    } else {
+      slot.removeAttribute("data-kind");
+    }
+    slot.hidden = !text;
+    return true;
+  }
+
   function settle(form, data) {
-    show(form, data.error_message || messages[data.state] || messages.failed, KIND[data.state] || "danger");
+    var message = data.error_message || messages[data.state] || messages.failed;
+    var kind = KIND[data.state] || "danger";
+    if (showRegion(form, message, kind)) {
+      show(form, "", null);
+    } else {
+      show(form, message, kind);
+    }
     showResult(form, data.result);
     var windowForm = form.hasAttribute("data-window");
     var terminal = windowForm ? WINDOW_TERMINAL : TERMINAL;
