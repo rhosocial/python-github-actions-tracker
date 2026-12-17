@@ -19,9 +19,16 @@ import pytest
 from rhosocial.agentplane.errors import StateConflict, ValidationError
 from rhosocial.agentplane.security.delegated.base import (
     EXACTLY_ONE,
+    MODE_SESSION_WINDOW,
+    USE_COMPLETED,
+    USE_EXHAUSTED,
+    USE_EXPIRED,
+    USE_REVOKED,
+    USE_SUBJECT_MISMATCH,
     ReasonCode,
     ReasonPolicy,
     UsageEntry,
+    params_digest,
 )
 
 from rhosocial.github_actions_tracker.controllers.delegated import (
@@ -31,6 +38,7 @@ from rhosocial.github_actions_tracker.controllers.delegated import (
 BASE_URL = "https://web.example"
 PURPOSE = "rotate-credential"
 BOUND_PURPOSE = "manage-repositories"
+WINDOW_PURPOSE = "register-repositories"
 
 
 def _store(*usages: UsageEntry) -> DatabaseDelegatedLinkStore:
@@ -49,13 +57,26 @@ def _store(*usages: UsageEntry) -> DatabaseDelegatedLinkStore:
 
 def _usages() -> tuple[UsageEntry, UsageEntry]:
     return (
-        UsageEntry(purpose=PURPOSE, ttl_seconds=300, target="credential.update"),
+        UsageEntry(
+            purpose=PURPOSE,
+            ttl_seconds=300,
+            target="credential.update",
+            subject_binding=False,
+        ),
         UsageEntry(
             purpose=BOUND_PURPOSE,
             ttl_seconds=300,
             target="repo.manage",
             param_mapping={"user": "user"},
             subject_binding=True,
+        ),
+        UsageEntry(
+            purpose=WINDOW_PURPOSE,
+            ttl_seconds=300,
+            target="repo.manage",
+            param_mapping={"user": "user"},
+            mode=MODE_SESSION_WINDOW,
+            max_uses=2,
         ),
     )
 
@@ -160,6 +181,7 @@ def _reasoned_usage() -> UsageEntry:
     return UsageEntry(
         purpose=REASONED_PURPOSE,
         target="repo.manage",
+        subject_binding=False,
         reasons=ReasonPolicy(
             codes={
                 "repository_not_registered": ReasonCode(
@@ -364,3 +386,150 @@ async def test_an_unknown_token_records_and_claims_nothing(bound) -> None:
     await store.record_elicitation("nope", session="conversation-1")
 
     assert await store.claim_elicitation_completion("nope", session="conversation-1") is False
+
+
+async def test_a_window_link_records_its_mode_and_budget(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=WINDOW_PURPOSE, subject="alice")
+
+    record = await _record(link.uuid)
+    assert record is not None
+    assert record.mode == MODE_SESSION_WINDOW
+    assert record.max_uses == 2
+    assert record.uses == 0
+
+
+async def test_window_claims_are_shared_and_budgeted(bound) -> None:
+    issuer = _store(*_usages())
+    redeemer = _store(*_usages())
+    link = await issuer.issue(purpose=WINDOW_PURPOSE, subject="alice")
+
+    first = await redeemer.claim_use(
+        link.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({"repo": "a/b"}),
+    )
+    second = await issuer.claim_use(
+        link.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({"repo": "c/d"}),
+    )
+    third = await issuer.claim_use(
+        link.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({"repo": "e/f"}),
+    )
+
+    assert first.allowed is True and first.remaining == 1
+    assert second.allowed is True and second.remaining == 0
+    assert third.allowed is False and third.reason == USE_EXHAUSTED
+
+
+async def test_a_window_link_refuses_another_subject(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=WINDOW_PURPOSE, subject="alice")
+
+    claim = await store.claim_use(
+        link.uuid,
+        subject="bob",
+        action="register",
+        params_digest=params_digest({}),
+    )
+
+    assert claim.allowed is False
+    assert claim.reason == USE_SUBJECT_MISMATCH
+
+
+async def test_an_expired_window_blocks_the_claim(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=WINDOW_PURPOSE, subject="alice")
+    record = await _record(link.uuid)
+    assert record is not None
+    record.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await record.save()
+
+    claim = await store.claim_use(
+        link.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({}),
+    )
+
+    assert claim.allowed is False
+    assert claim.reason == USE_EXPIRED
+
+
+async def test_revoking_blocks_claims_and_decisions(bound) -> None:
+    store = _store(*_usages())
+    window = await store.issue(purpose=WINDOW_PURPOSE, subject="alice")
+    once = await store.issue(purpose=PURPOSE, subject="alice")
+
+    assert await store.revoke(window.uuid) is True
+    assert await store.revoke(window.uuid) is False
+    claim = await store.claim_use(
+        window.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({}),
+    )
+    assert claim.allowed is False and claim.reason == USE_REVOKED
+
+    assert await store.revoke(once.uuid) is True
+    assert await store.decide(once.uuid, decision="approve", subject="alice") is None
+
+
+async def test_a_use_records_its_outcome(bound) -> None:
+    issuer = _store(*_usages())
+    reader = _store(*_usages())
+    link = await issuer.issue(purpose=WINDOW_PURPOSE, subject="alice")
+
+    claim = await issuer.claim_use(
+        link.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({"repo": "a/b"}),
+    )
+    assert claim.allowed and claim.use_id is not None
+    await issuer.record_use(
+        link.uuid,
+        claim.use_id,
+        state=USE_COMPLETED,
+    )
+
+    uses = await reader.uses(link.uuid)
+    assert len(uses) == 1
+    assert uses[0].subject == "alice"
+    assert uses[0].action == "register"
+    assert uses[0].state == USE_COMPLETED
+    assert uses[0].params_digest == params_digest({"repo": "a/b"})
+    assert uses[0].finished_at is not None
+
+
+async def test_a_window_link_is_not_decidable(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=WINDOW_PURPOSE, subject="alice")
+
+    with pytest.raises(StateConflict):
+        await store.decide(link.uuid, decision="approve", subject="alice")
+
+
+async def test_a_started_use_can_be_failed_when_stale(bound) -> None:
+    store = _store(*_usages())
+    link = await store.issue(purpose=WINDOW_PURPOSE, subject="alice")
+    claim = await store.claim_use(
+        link.uuid,
+        subject="alice",
+        action="register",
+        params_digest=params_digest({}),
+    )
+    assert claim.allowed
+
+    affected = await store.fail_stale_uses(link.uuid, older_than_seconds=0)
+    assert affected == 1
+
+    uses = await store.uses(link.uuid)
+    assert uses[0].state == "failed"
+    assert uses[0].error_code == "stale"

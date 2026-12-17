@@ -230,6 +230,7 @@ class Schema:
             # No foreign keys: it can be dropped at any point.
             "ghat_webhook_delivery",
             "ghat_capture_jobs",
+            "ghat_delegated_link_uses",
             "ghat_delegated_links",
             "ghat_delegation_events",
             "ghat_job_logs",
@@ -818,6 +819,20 @@ CORE_SCHEMA = Schema(
                 Column("purpose", ColumnType.VARCHAR, length=64, nullable=False),
                 # The subject the link is bound to, when the usage binds one.
                 Column("subject", ColumnType.VARCHAR, length=255),
+                # once | session_window. Every delegated link binds a subject;
+                # a windowed link is authorised by that subject's session on
+                # each use, not by the token.
+                Column(
+                    "mode",
+                    ColumnType.VARCHAR,
+                    length=16,
+                    nullable=False,
+                    default="once",
+                ),
+                Column("max_uses", ColumnType.INTEGER),
+                Column("uses", ColumnType.INTEGER, nullable=False, default=0),
+                # Set by an operator; no further use or decision.
+                Column("revoked_at", ColumnType.TIMESTAMPTZ),
                 # Opaque JSON fields carried from issue to decision.
                 Column("payload", ColumnType.JSONB, nullable=False),
                 # The reason snapshot: codes, labels per locale and the
@@ -878,6 +893,36 @@ CORE_SCHEMA = Schema(
                 Index("uq_delegated_links_token", ("token",), unique=True),
                 # Cleanup of dead links.
                 Index("idx_delegated_links_expires", ("expires_at",)),
+            ),
+        ),
+        Table(
+            # One row per use of a session_window link. The link row counts
+            # uses; this table says who did what and how it ended. token is not
+            # a foreign key for the same reason as the event trail: sweeping a
+            # dead link must not erase its use history.
+            name="ghat_delegated_link_uses",
+            columns=(
+                _SERIAL,
+                Column("token", ColumnType.VARCHAR, length=64, nullable=False),
+                Column("subject", ColumnType.VARCHAR, length=255, nullable=False),
+                Column("action", ColumnType.VARCHAR, length=64, nullable=False),
+                Column("params_digest", ColumnType.VARCHAR, length=64, nullable=False),
+                # started | completed | failed
+                Column(
+                    "state",
+                    ColumnType.VARCHAR,
+                    length=16,
+                    nullable=False,
+                    default="started",
+                ),
+                Column("error_code", ColumnType.VARCHAR, length=64),
+                Column("error_message", ColumnType.VARCHAR, length=512),
+                _TIMESTAMP_CREATED,
+                Column("finished_at", ColumnType.TIMESTAMPTZ),
+            ),
+            indexes=(
+                Index("idx_link_uses_token", ("token", "id")),
+                Index("idx_link_uses_subject", ("subject", "created_at")),
             ),
         ),
         Table(

@@ -107,6 +107,14 @@ class DelegatedLinkRecord(ActiveRecord):
     purpose: str = ""
     #: The subject the link is bound to, when the usage binds one.
     subject: str | None = None
+    #: ``once`` or ``session_window``; see the framework's UsageEntry.
+    mode: str = "once"
+    #: For ``session_window``: uses allowed in the window. None = unlimited.
+    max_uses: int | None = None
+    #: Uses claimed so far (session_window only).
+    uses: int = 0
+    #: When an operator revoked the link; no further use or decision.
+    revoked_at: datetime | None = None
     #: Opaque JSON fields carried from issue to decision. ``None`` is only a
     #: declaration default; a stored row always has an object.
     payload: dict[str, Any] | None = None
@@ -222,6 +230,14 @@ class AsyncDelegatedLinkRecord(AsyncActiveRecord):
     token: str = ""
     purpose: str = ""
     subject: str | None = None
+    #: ``once`` or ``session_window``; see the framework's UsageEntry.
+    mode: str = "once"
+    #: For ``session_window``: uses allowed in the window. None = unlimited.
+    max_uses: int | None = None
+    #: Uses claimed so far (session_window only).
+    uses: int = 0
+    #: When an operator revoked the link; no further use or decision.
+    revoked_at: datetime | None = None
     payload: dict[str, Any] | None = None
     #: The reason snapshot: codes, their labels per locale and the catalogue
     #: version, exactly as the service held them at issue time. Absent when the

@@ -38,7 +38,19 @@ from rhosocial.agentplane.security.delegated.base import (
     EVENT_DECIDED,
     EVENT_EXECUTED,
     EVENT_FAILED,
+    EVENT_REVOKED,
+    MODE_SESSION_WINDOW,
     RESULT_PAYLOAD,
+    USE_EXHAUSTED,
+    USE_EXPIRED,
+    USE_FAILED,
+    USE_NOT_FOUND,
+    USE_OK,
+    USE_REVOKED,
+    USE_STARTED,
+    USE_STATES,
+    USE_SUBJECT_MISMATCH,
+    USE_WRONG_MODE,
     DecisionOutcome,
     DelegatedLink,
     Delegation,
@@ -46,7 +58,9 @@ from rhosocial.agentplane.security.delegated.base import (
     DelegationReasons,
     ExecutionOutcome,
     LinkStatus,
+    LinkUse,
     UsageEntry,
+    UseClaim,
     params_digest,
     params_match,
     resolve_reasons,
@@ -63,6 +77,7 @@ from ..models.delegated_link import (
     STATE_PENDING,
     AsyncDelegatedLinkRecord,
 )
+from ..models.delegated_use import AsyncDelegatedLinkUseRecord
 from ..models.delegation_event import AsyncDelegationEvent
 from .mixins import DatabaseConnectionMixin
 
@@ -140,6 +155,8 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 subject=subject,
                 requester=requester,
                 payload=dict(fields),
+                mode=entry.mode,
+                max_uses=entry.max_uses,
                 result_mode=entry.result_mode,
                 max_executions=entry.max_executions,
                 reasons=(
@@ -194,6 +211,12 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             )
             if record is None:
                 return None
+            if record.mode == MODE_SESSION_WINDOW:
+                raise StateConflict(
+                    "a session_window link is used with a subject session, not a decision"
+                )
+            if record.revoked_at is not None:
+                return None
             entry = self._usages.get(str(record.purpose))
             if entry is None:
                 return None
@@ -217,6 +240,7 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 (AsyncDelegatedLinkRecord.c.token == token)
                 & (AsyncDelegatedLinkRecord.c.state == STATE_PENDING)
                 & (AsyncDelegatedLinkRecord.c.expires_at > now)
+                & AsyncDelegatedLinkRecord.c.revoked_at.is_null()
             )
             if entry.subject_binding:
                 query = query.where(AsyncDelegatedLinkRecord.c.subject == subject)
@@ -265,6 +289,12 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
                 AsyncDelegatedLinkRecord.c.token == token
             )
             if record is None:
+                return None
+            if record.mode == MODE_SESSION_WINDOW:
+                raise StateConflict(
+                    "a session_window link is used with a subject session, not an execution"
+                )
+            if record.revoked_at is not None:
                 return None
             entry = self._usages.get(str(record.purpose))
             if entry is None:
@@ -537,6 +567,179 @@ class DatabaseDelegatedLinkStore(DatabaseConnectionMixin):
             return None
         return record.effective_state(_now())
 
+    # -- session_window uses --------------------------------------------------
+
+    @staticmethod
+    def _use_refusal(
+        record: AsyncDelegatedLinkRecord | None, subject: str, now: datetime
+    ) -> UseClaim | None:
+        """Why this record cannot be used now, or ``None`` when it can."""
+        if record is None:
+            return UseClaim(False, USE_NOT_FOUND)
+        if record.mode != MODE_SESSION_WINDOW:
+            return UseClaim(False, USE_WRONG_MODE)
+        if record.revoked_at is not None or record.state != STATE_PENDING:
+            return UseClaim(False, USE_REVOKED)
+        if record.expires_at is None or record.expires_at <= now:
+            return UseClaim(False, USE_EXPIRED)
+        if not subject or subject != record.subject:
+            return UseClaim(False, USE_SUBJECT_MISMATCH)
+        if record.max_uses is not None and int(record.uses or 0) >= record.max_uses:
+            return UseClaim(False, USE_EXHAUSTED, remaining=0)
+        return None
+
+    async def claim_use(
+        self,
+        token: str,
+        *,
+        subject: str,
+        action: str,
+        params_digest: str,
+    ) -> UseClaim:
+        """Claim one use with a compare-and-swap on ``uses``.
+
+        The read decides *whether* a claim is possible; the update decides who
+        wins when two processes race. ``uses == used`` is the whole guard, so
+        no application lock and no unit of work is needed.
+        """
+        now = _now()
+        async with self.connection():
+            for _ in range(3):
+                record = await AsyncDelegatedLinkRecord.find_one(
+                    AsyncDelegatedLinkRecord.c.token == token
+                )
+                refusal = self._use_refusal(record, subject, now)
+                if refusal is not None:
+                    return refusal
+                assert record is not None
+                used = int(record.uses or 0)
+                affected = await (
+                    AsyncDelegatedLinkRecord.query()
+                    .where(
+                        (AsyncDelegatedLinkRecord.c.token == token)
+                        & (AsyncDelegatedLinkRecord.c.uses == used)
+                        & (AsyncDelegatedLinkRecord.c.state == STATE_PENDING)
+                        & AsyncDelegatedLinkRecord.c.revoked_at.is_null()
+                    )
+                    .update_all({"uses": used + 1})
+                )
+                if affected != 1:
+                    continue
+                use = AsyncDelegatedLinkUseRecord(
+                    token=token,
+                    subject=subject,
+                    action=action,
+                    params_digest=params_digest,
+                    state=USE_STARTED,
+                    created_at=now,
+                )
+                await use.save()
+                remaining = None if record.max_uses is None else record.max_uses - (used + 1)
+                return UseClaim(True, USE_OK, remaining=remaining, use_id=use.id)
+        return UseClaim(False, USE_EXHAUSTED, remaining=0)
+
+    async def record_use(
+        self,
+        token: str,
+        use_id: int,
+        *,
+        state: str,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        """Finish a claimed use with its outcome."""
+        if state not in USE_STATES or state == USE_STARTED:
+            raise ValidationError(
+                "use state must be completed or failed", details={"field": "state"}
+            )
+        message = None
+        if error_message is not None:
+            message = str(error_message)[:ERROR_MESSAGE_LIMIT]
+        async with self.connection():
+            await (
+                AsyncDelegatedLinkUseRecord.query()
+                .where(
+                    (AsyncDelegatedLinkUseRecord.c.id == use_id)
+                    & (AsyncDelegatedLinkUseRecord.c.token == token)
+                )
+                .update_all(
+                    {
+                        "state": state,
+                        "error_code": error_code,
+                        "error_message": message,
+                        "finished_at": _now(),
+                    }
+                )
+            )
+
+    async def uses(self, token: str) -> tuple[LinkUse, ...]:
+        """Every use recorded for a link, oldest first."""
+        async with self.connection():
+            rows = (
+                await AsyncDelegatedLinkUseRecord.query()
+                .where(AsyncDelegatedLinkUseRecord.c.token == token)
+                .order_by((AsyncDelegatedLinkUseRecord.c.id, "ASC"))
+                .all()
+            )
+        return tuple(
+            LinkUse(
+                token=str(row.token),
+                use_id=int(row.id or 0),
+                subject=str(row.subject),
+                action=str(row.action),
+                params_digest=str(row.params_digest),
+                state=str(row.state),
+                created_at=row.created_at or _now(),
+                finished_at=row.finished_at,
+                error_code=row.error_code,
+                error_message=row.error_message,
+            )
+            for row in rows
+        )
+
+    async def revoke(self, token: str) -> bool:
+        """Revoke a link; no further use or decision is accepted."""
+        now = _now()
+        async with self.connection():
+            affected = await (
+                AsyncDelegatedLinkRecord.query()
+                .where(
+                    (AsyncDelegatedLinkRecord.c.token == token)
+                    & AsyncDelegatedLinkRecord.c.revoked_at.is_null()
+                )
+                .update_all({"revoked_at": now})
+            )
+        if affected == 1:
+            await self._event(token, EVENT_REVOKED)
+        return affected == 1
+
+    async def fail_stale_uses(self, token: str, *, older_than_seconds: float = 3600) -> int:
+        """Fail uses left ``started`` by a process that died mid-action.
+
+        A use is claimed before the action runs, so a crash leaves a row that
+        says nothing about the outcome. There is no background sweeper by
+        design; an operator command calls this with the deployment's own
+        staleness bound.
+        """
+        cutoff = _now() - timedelta(seconds=older_than_seconds)
+        async with self.connection():
+            return await (
+                AsyncDelegatedLinkUseRecord.query()
+                .where(
+                    (AsyncDelegatedLinkUseRecord.c.token == token)
+                    & (AsyncDelegatedLinkUseRecord.c.state == USE_STARTED)
+                    & (AsyncDelegatedLinkUseRecord.c.created_at < cutoff)
+                )
+                .update_all(
+                    {
+                        "state": USE_FAILED,
+                        "error_code": "stale",
+                        "error_message": "the process ended before the use reported an outcome",
+                        "finished_at": _now(),
+                    }
+                )
+            )
+
     async def record_elicitation(self, token: str, *, session: str) -> None:
         """Note the one MCP conversation a URL elicitation was delivered on.
 
@@ -746,6 +949,44 @@ class LateBoundDelegatedLinkStore:
 
     async def state(self, token: str) -> str | None:
         return await self._store().state(token)
+
+    async def claim_use(
+        self,
+        token: str,
+        *,
+        subject: str,
+        action: str,
+        params_digest: str,
+    ) -> UseClaim:
+        return await self._store().claim_use(
+            token, subject=subject, action=action, params_digest=params_digest
+        )
+
+    async def record_use(
+        self,
+        token: str,
+        use_id: int,
+        *,
+        state: str,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        return await self._store().record_use(
+            token,
+            use_id,
+            state=state,
+            error_code=error_code,
+            error_message=error_message,
+        )
+
+    async def uses(self, token: str) -> tuple[LinkUse, ...]:
+        return await self._store().uses(token)
+
+    async def revoke(self, token: str) -> bool:
+        return await self._store().revoke(token)
+
+    async def fail_stale_uses(self, token: str, *, older_than_seconds: float = 3600) -> int:
+        return await self._store().fail_stale_uses(token, older_than_seconds=older_than_seconds)
 
     async def record_elicitation(self, token: str, *, session: str) -> None:
         return await self._store().record_elicitation(token, session=session)
