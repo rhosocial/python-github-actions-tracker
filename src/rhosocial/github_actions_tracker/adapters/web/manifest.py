@@ -183,8 +183,7 @@ class TrackerManifest:
         """
         scopes = (scope for scope in dict.fromkeys(SCOPES) if scope != WEBHOOK_SCOPE)
         return tuple(
-            PermissionDescriptor(name=scope, label=self.permission_label(scope))
-            for scope in scopes
+            PermissionDescriptor(name=scope, label=self.permission_label(scope)) for scope in scopes
         )
 
     def widgets(self) -> tuple[WidgetDescriptor, ...]:
