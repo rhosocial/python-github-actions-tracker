@@ -16,9 +16,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from rhosocial.github_actions_tracker.adapters.web.format import (
+    format_instant,
+    instant_iso,
+)
 from rhosocial.github_actions_tracker.agentplane_app import (
     WEB_STATIC_DIR,
-    _expiry_label,
     _web_environment,
     confirmation_missing,
     window_answer_payload,
@@ -31,7 +34,7 @@ def _render() -> str:
         .get_template("delegated_view.html")
         .render(
             purpose="update_pat",
-            expires_at="2026-12-16 12:48 UTC",
+            expires_at=datetime(2026, 12, 16, 12, 48, tzinfo=timezone.utc),
             fields={"credential_name": "alice-pat"},
             reason_labels=[("pat_compromised", "令牌可能已泄露")],
             form_path="/auth/delegated/abc",
@@ -74,11 +77,28 @@ def test_the_classes_the_template_relies_on_exist_in_the_stylesheet() -> None:
         assert selector in css
 
 
+def test_the_protocol_states_the_expiry_as_utc_iso() -> None:
+    from types import SimpleNamespace
+
+    from rhosocial.github_actions_tracker.agentplane_app import _link_projection
+
+    shanghai = datetime(2026, 12, 17, 17, 18, tzinfo=timezone(timedelta(hours=8)))
+    link = SimpleNamespace(
+        uuid="abc", url="https://web.example/auth/delegated/abc", expires_at=shanghai
+    )
+
+    payload = _link_projection(link, None)
+
+    # Machines get one representation: ISO 8601, UTC, explicit offset.
+    assert payload["expires_at"] == "2026-12-17T09:18:00+00:00"
+
+
 def test_the_expiry_is_written_in_utc_not_as_a_raw_iso_string() -> None:
     shanghai = datetime(2026, 12, 16, 12, 48, tzinfo=timezone(timedelta(hours=8)))
 
-    assert _expiry_label(shanghai) == "2026-12-16 04:48 UTC"
-    assert _expiry_label(None) == ""
+    assert format_instant(shanghai) == "2026-12-16 04:48 UTC"
+    assert instant_iso(shanghai) == "2026-12-16T04:48:00+00:00"
+    assert format_instant(None) == ""
 
 
 # --- the two repository-management pages --------------------------------------
@@ -100,7 +120,7 @@ def _render_manage(
     names = ["alice/one"] if registered is None else registered
     context: dict[str, object] = {
         "purpose": "manage_repos",
-        "expires_at": "2026-12-16 12:48 UTC",
+        "expires_at": datetime(2026, 12, 16, 12, 48, tzinfo=timezone.utc),
         "reason_labels": [],
         "form_path": "/auth/delegated/abc",
         "csrf_field": "csrf_token",
@@ -237,6 +257,15 @@ def test_a_non_empty_list_hides_the_empty_sentence() -> None:
     html = _render_manage(operation="register")
 
     assert "data-repo-empty hidden>" in html
+
+
+def test_every_expiry_is_a_time_element_with_a_utc_instant() -> None:
+    html = _render_manage(operation="register")
+
+    # The server states the zone it knows; the browser may refine it.
+    assert '<time datetime="2026-12-16T12:48:00+00:00">2026-12-16 12:48 UTC</time>' in html
+    # And the client half is loaded on every page that shows one.
+    assert 'src="/static/time_local.js"' in html
 
 
 def test_the_note_is_written_above_the_region_and_hidden_when_absent() -> None:
@@ -443,7 +472,7 @@ def _render_in(locale: str) -> str:
         .get_template("delegated_view.html")
         .render(
             purpose="update_pat",
-            expires_at="2026-12-16 12:48 UTC",
+            expires_at=datetime(2026, 12, 16, 12, 48, tzinfo=timezone.utc),
             fields={"credential_name": "alice-pat"},
             reason_labels=[],
             form_path="/auth/delegated/abc",

@@ -11,6 +11,7 @@ must never carry (log text, a token).
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -210,6 +211,24 @@ def test_web_page_refuses_a_post_without_the_csrf_token() -> None:
     assert response.status_code == 403
     assert "capture.csrf_invalid" in response.text
     assert queue.calls == []
+
+
+def test_the_capture_page_states_every_instant_with_its_zone() -> None:
+    at = datetime(2026, 12, 17, 9, 30, tzinfo=timezone.utc)
+    queue = _Queue(_summary(oldest_pending_at=at), _job(created_at=at, finished_at=at))
+    app = build_capture_web_app(SimpleNamespace(capture_queue=queue), authorize=lambda _: True)
+
+    with TestClient(app) as client:
+        html = client.get("/capture").text
+
+    # The same contract as the delegated pages: a machine-readable UTC instant
+    # and a fallback that names the zone.
+    expected = '<time datetime="2026-12-17T09:30:00+00:00">2026-12-17 09:30 UTC</time>'
+    # The oldest wait, the row's creation and its finish: every instant on the
+    # page uses the same contract, so none of them is left as a raw stamp.
+    assert html.count(expected) == 3
+    # And the client half is loaded so a browser can show the reader's zone.
+    assert 'src="/static/time_local.js"' in html
 
 
 def test_web_page_defaults_to_denying_everyone() -> None:

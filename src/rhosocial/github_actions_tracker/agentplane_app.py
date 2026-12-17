@@ -2944,7 +2944,8 @@ def _link_projection(link: Any, usage: UsageEntry | None) -> dict[str, Any]:
         "url": link.url,
         "display_origin": f"{parts.scheme}://{parts.netloc}" if parts.netloc else "",
         "purpose_label": label,
-        "expires_at": link.expires_at.isoformat(),
+        # One representation on the wire, whatever zone the value carried.
+        "expires_at": link.expires_at.astimezone(timezone.utc).isoformat(),
     }
 
 
@@ -3431,7 +3432,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         common = {
             "headers": headers,
             "purpose": delegation.purpose,
-            "expires_at": _expiry_label(expires),
+            "expires_at": expires,
             # The service-owned labels, in the viewer's language. A model's own
             # wording never reaches this page.
             "reason_labels": reasons.label(locale) if reasons is not None else (),
@@ -3647,21 +3648,11 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         return [repo.full_name for repo in await repository.list_repositories_for_user(user.id)]
 
 
-def _expiry_label(expires: Any) -> str:
-    """The link's expiry as a person reads it, always labelled UTC.
-
-    A raw ISO string is correct but invites the reader to assume local time;
-    the zone is part of the answer, so it is written down.
-    """
-    if expires is None:
-        return ""
-    return expires.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-
 def _web_environment(locale: str = "en") -> Any:
     """Jinja environment: the tracker's templates first, the framework's next."""
     from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+    from .adapters.web.format import install_filters
     from .adapters.web.i18n import translations
 
     environment = Environment(
@@ -3670,6 +3661,7 @@ def _web_environment(locale: str = "en") -> Any:
     )
     environment.add_extension("jinja2.ext.i18n")
     environment.install_gettext_translations(translations(locale), newstyle=True)
+    install_filters(environment)
     return environment
 
 

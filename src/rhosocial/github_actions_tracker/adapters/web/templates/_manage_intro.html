@@ -5,10 +5,10 @@
    with the fresh list, and an answer that vanishes with it is no answer. #}
 <p class="notice">
   {% if window_mode %}
-  {{ gettext("This link stays usable until") }} <bdi>{{ expires_at }}</bdi>.
+  {{ gettext("This link stays usable until") }} <time datetime="{{ expires_at|instant_iso }}">{{ expires_at|instant }}</time>.
   {{ gettext("You can use this link more than once.") }}
   {% else %}
-  {{ gettext("This one-time link expires at") }} <bdi>{{ expires_at }}</bdi>.
+  {{ gettext("This one-time link expires at") }} <time datetime="{{ expires_at|instant_iso }}">{{ expires_at|instant }}</time>.
   {% endif %}
 </p>
 {% if reason_labels %}

@@ -8,7 +8,7 @@
 <section class="card card--narrow">
   <div class="stack">
     <p class="notice">
-      {{ gettext("This link stays usable until") }} <bdi>{{ expires_at }}</bdi>.
+      {{ gettext("This link stays usable until") }} <time datetime="{{ expires_at|instant_iso }}">{{ expires_at|instant }}</time>.
       {% if max_uses is not none %}
       {{ gettext("Uses allowed: %(max)s; used so far: %(used)s.", max=max_uses, used=uses) }}
       {% endif %}

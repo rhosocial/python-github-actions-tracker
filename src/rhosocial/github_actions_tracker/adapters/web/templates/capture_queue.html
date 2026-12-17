@@ -27,7 +27,7 @@
     <strong class="stat__value">
       {% if summary.oldest_pending_age_seconds is not none %}{{ "%.0f"|format(summary.oldest_pending_age_seconds) }}s{% else %}—{% endif %}
     </strong>
-    {% if summary.oldest_pending_at %}<span class="stat__note">{{ summary.oldest_pending_at }}</span>{% endif %}
+    {% if summary.oldest_pending_at %}<span class="stat__note"><time datetime="{{ summary.oldest_pending_at|instant_iso }}">{{ summary.oldest_pending_at|instant }}</time></span>{% endif %}
   </div>
 </section>
 
@@ -69,7 +69,7 @@
         <td>{{ job.attempts }}</td>
         <td class="mono">{{ job.lease_owner or '—' }}{% if job.lease_expires %}<br><span class="muted">{{ job.lease_expires }}</span>{% endif %}</td>
         <td>{{ job.last_reason or '—' }}</td>
-        <td>{{ job.created_at or '—' }}{% if job.finished_at %}<br><span class="muted">→ {{ job.finished_at }}</span>{% endif %}</td>
+        <td>{% if job.created_at %}<time datetime="{{ job.created_at|instant_iso }}">{{ job.created_at|instant }}</time>{% else %}—{% endif %}{% if job.finished_at %}<br><span class="muted">→ <time datetime="{{ job.finished_at|instant_iso }}">{{ job.finished_at|instant }}</time></span>{% endif %}</td>
         <td class="actions">
           <form method="post" action="{{ prefix }}/capture/{{ job.id }}/requeue" class="inline-form">
             {{ csrf_input(csrf_field, csrf_token) }}
@@ -92,4 +92,8 @@
   {{ gettext("Page %(start)s..%(end)s of %(total)s", start=page.offset, end=page.offset + page.items|length, total=page.total) }}
   {% if selected %} ({{ gettext("state") }}={{ selected }}){% endif %}
 </p>
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ static_prefix|default('') }}/static/time_local.js"></script>
 {% endblock %}

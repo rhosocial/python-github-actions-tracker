@@ -464,6 +464,22 @@ MCP 通道都不参与。
 - 语言切换器与 CSRF 隐藏字段不变；`<noscript>` 说明无 JS 时答案会留在页面上、下方
   表单仍按原方式提交（HTML 回退）。阿拉伯语页面仍输出 `dir="rtl"`。
 
+### 时间显示：存储 UTC、协议带偏移、页面本地并标时区
+
+- **存储 / 领域**：aware `datetime`，恒 UTC。数据库连接用 libpq
+  `options={"timezone": "UTC"}` 钉住会话时区，读出来就是 UTC。
+- **协议**（MCP / REST / webhook）：ISO 8601 带偏移，统一 `+00:00`；绝不输出
+  "2026-12-17 09:18 UTC" 这类本地化串。
+- **页面**：`<time datetime="{{ value|instant_iso }}">{{ value|instant }}</time>`。
+  服务端渲染 UTC 兜底并写明 UTC；`static/time_local.js` 在加载后按
+  `Intl.DateTimeFormat` 换成读者时区并带时区名，`title` 保留 ISO。两个过滤器
+  （`instant` / `instant_iso`）在 `adapters/web/format.py`，委托页与 capture 页的
+  Jinja 环境都装了。
+- 相对时间（"5 分钟后"）与绝对时刻来自同一个 instant，绝对时刻放进 `title` /
+  `aria-label`，两者永远一致。
+- 时长（`p90`、`max_age=300`、`timeout_seconds`）不参与时区换算。
+- 不用 `%Z`：跨平台输出不一致，甚至可能是空串。
+
 ## 国际化（Web 界面）
 
 界面语言固定为联合国六种工作语言：`en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，源语言 `en`。

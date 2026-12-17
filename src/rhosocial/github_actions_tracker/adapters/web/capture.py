@@ -40,6 +40,7 @@ from rhosocial.agentplane.security.csrf.base import (
 from ...controllers.capture import CaptureQueueData
 from ...views import CAPTURE_STATE_NAMES
 from .errors import resolve_error
+from .format import install_filters
 from .i18n import (
     DEFAULT_LOCALE,
     LOCALE_COOKIE,
@@ -81,6 +82,7 @@ def _environment(locale: str) -> Environment:
         )
         environment.add_extension("jinja2.ext.i18n")
         environment.install_gettext_translations(translations(locale), newstyle=True)
+        install_filters(environment)
         _ENVIRONMENTS[locale] = environment
     return environment
 

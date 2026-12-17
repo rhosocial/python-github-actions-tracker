@@ -7,7 +7,7 @@
 {% block content %}
 <section class="card card--narrow">
   <div class="stack">
-    <p class="notice">{{ gettext("This one-time link expires at") }} <bdi>{{ expires_at }}</bdi>.</p>
+    <p class="notice">{{ gettext("This one-time link expires at") }} <time datetime="{{ expires_at|instant_iso }}">{{ expires_at|instant }}</time>.</p>
 
     {% if reason_labels %}
     <div>
@@ -68,4 +68,5 @@
 {% block scripts %}
 {# The framework's one submission script; this page adds nothing to it. #}
 {% include "_delegated_form_script.html" %}
+<script defer src="{{ static_prefix|default('') }}/static/time_local.js"></script>
 {% endblock %}
