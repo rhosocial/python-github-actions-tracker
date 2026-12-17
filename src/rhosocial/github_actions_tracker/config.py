@@ -304,6 +304,11 @@ class ServiceSettings:
     #: TLS material for the MCP listener, same reasoning.
     mcp_ssl_certfile: str = ""
     mcp_ssl_keyfile: str = ""
+    #: TLS material for the browser-facing Web listener. A session cookie and
+    #: a confirmation page are as sensitive as the other surfaces, and a host
+    #: serving HSTS must not leave one plain-HTTP port behind.
+    web_ssl_certfile: str = ""
+    web_ssl_keyfile: str = ""
     #: Certificate-checking options. Every one of them defaults to "no opinion",
     #: because the checks they enable are *advisory*: a certificate nobody
     #: verified is uvicorn's business at bind time, and this service's job is to
@@ -372,6 +377,8 @@ class ServiceSettings:
             rest_ssl_keyfile=os.getenv("GHAT_REST_SSL_KEYFILE", ""),
             mcp_ssl_certfile=os.getenv("GHAT_MCP_SSL_CERTFILE", ""),
             mcp_ssl_keyfile=os.getenv("GHAT_MCP_SSL_KEYFILE", ""),
+            web_ssl_certfile=os.getenv("GHAT_WEB_SSL_CERTFILE", ""),
+            web_ssl_keyfile=os.getenv("GHAT_WEB_SSL_KEYFILE", ""),
             webhook_ssl_hostname=os.getenv("GHAT_WEBHOOK_SSL_HOSTNAME", ""),
             webhook_ssl_cafile=os.getenv("GHAT_WEBHOOK_SSL_CAFILE", ""),
             webhook_ssl_crlfile=os.getenv("GHAT_WEBHOOK_SSL_CRLFILE", ""),

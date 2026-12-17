@@ -373,6 +373,8 @@ def _serve_many(
                                 host=host,
                                 port=port,
                                 log_level="info",
+                                ssl_certfile=settings.web_ssl_certfile or None,
+                                ssl_keyfile=settings.web_ssl_keyfile or None,
                             ),
                             _listen_sockets(host, port),
                         )
