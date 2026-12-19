@@ -71,6 +71,10 @@ RUN pip install /build/activerecord /build/activerecord-postgres
 COPY --from=agentplane . /build/agentplane
 RUN pip install "/build/agentplane[mcp]"
 
+# The shared web design system (rhosocial-webui) is not on an index yet.
+COPY --from=webui . /build/webui
+RUN pip install /build/webui
+
 WORKDIR /build/app
 COPY pyproject.toml README.md ./
 COPY src ./src

@@ -292,6 +292,10 @@ class ServiceSettings:
     #: Where an anonymous browser is sent to sign in (the user app's
     #: ``/auth/continue``). Empty keeps anonymous pages anonymous.
     login_url: str = ""
+    #: Base URL the shared webui stylesheets are linked from (a CDN or reverse
+    #: proxy in front of ``/static/webui``). Empty means this application serves
+    #: them itself, which is the offline-first default.
+    web_asset_base_url: str = ""
     #: Shared secret for user-app to push local enable/disable changes.
     directory_sync_token: str = ""
     api_key: str = ""
@@ -373,6 +377,7 @@ class ServiceSettings:
             web_port=_int_env("GHAT_WEB_PORT", 8002),
             delegated_web_url=os.getenv("GHAT_DELEGATED_WEB_URL", ""),
             login_url=os.getenv("GHAT_LOGIN_URL", ""),
+            web_asset_base_url=os.getenv("GHAT_WEB_ASSET_BASE_URL", ""),
             directory_sync_token=os.getenv("GHAT_DIRECTORY_SYNC_TOKEN", ""),
             api_key=os.getenv("GHAT_API_KEY", ""),
             webhook_url=os.getenv("GHAT_WEBHOOK_URL", ""),

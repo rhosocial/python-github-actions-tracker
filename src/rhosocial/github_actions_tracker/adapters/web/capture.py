@@ -36,6 +36,7 @@ from rhosocial.agentplane.security.csrf.base import (
     check,
     cookie_header,
 )
+from rhosocial.webui import WebUiAssets
 
 from ...controllers.capture import CaptureQueueData
 from ...views import CAPTURE_STATE_NAMES
@@ -55,6 +56,10 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 #: One stylesheet for every browser page this adapter serves.
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+#: Where the shared webui stylesheets are served inside this app. The app is
+#: mounted under ``/admin``, so the browser sees this under that prefix.
+WEBUI_PREFIX = "/static/webui"
 
 #: Decides whether a request may see or change the queue. The deployment plugs
 #: in its own; the default is "nobody", which is the honest answer while there
@@ -112,6 +117,7 @@ def build_capture_web_app(
     authorize: AdminCheck | None = None,
     csrf: CsrfConfig | None = None,
     link_prefix: str = "",
+    asset_base_url: str = "",
 ) -> FastAPI:
     """Assemble the admin page that lists, re-queues and drops capture rows.
 
@@ -123,6 +129,8 @@ def build_capture_web_app(
         link_prefix: Path the app is mounted under (``/admin``), used in the
             links and redirects the page renders. The routes themselves stay
             relative to the mount.
+        asset_base_url: Where the shared webui stylesheets are linked from
+            (``GHAT_WEB_ASSET_BASE_URL``). Empty serves them from this app.
 
     Returns:
         A FastAPI app serving ``GET /capture`` and the two POST forms.
@@ -131,6 +139,11 @@ def build_capture_web_app(
     allowed: AdminCheck = authorize or _deny
     csrf_config = csrf or CsrfConfig()
     app = FastAPI(title="GitHub Actions Tracker capture queue", docs_url=None, redoc_url=None)
+    app.mount(
+        WEBUI_PREFIX,
+        StaticFiles(directory=str(WebUiAssets.static_directory())),
+        name="webui",
+    )
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     @app.middleware("http")
@@ -142,10 +155,11 @@ def build_capture_web_app(
 
     # Outermost: every response, including a short-circuiting redirect, carries
     # the policy. Registered last because add_middleware prepends.
-    app.add_middleware(SecurityHeaders)
+    app.add_middleware(SecurityHeaders, asset_base=asset_base_url)
 
     shell = {
         "static_prefix": prefix,
+        "webui_base": (asset_base_url or f"{prefix}{WEBUI_PREFIX}").rstrip("/"),
         "locale_prefix": prefix,
         "home_url": f"{prefix}/capture",
         "nav": [{"label": "Capture", "href": f"{prefix}/capture", "active": True}],

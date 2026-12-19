@@ -498,6 +498,17 @@ MCP 通道都不参与。
 语言切换器位于顶栏，是下拉选择，列出六种语言的本语言名，当前语言即选中项；它不在页脚
 重复出现。界面文案与方向按静态渲染测试验证，不为此走登录流程。
 
+## Web 样式
+
+浏览器页面的设计令牌与元素级样式来自共享包 `rhosocial-webui`（导入名
+`rhosocial.webui`），本仓库只保留自己的布局与组件（`adapters/web/static/app.css`）。
+`base.html` 依次加载 `tokens.css`、`base.css`、`app.css`；`app.css` 不得重新定义共享
+令牌或做暗色令牌覆盖，派生令牌用共享令牌 `color-mix` 得到。
+
+这些文件默认由本进程提供：委托页挂在 `/static/webui`，管理台（`/admin`）下是
+`/admin/static/webui`，离线部署无需外网。`GHAT_WEB_ASSET_BASE_URL` 只替换模板里的
+链接前缀（CDN / 反向代理），本地挂载始终保留。
+
 ## 委托链接与 MCP URL Elicitation
 
 MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`），签发的链接会

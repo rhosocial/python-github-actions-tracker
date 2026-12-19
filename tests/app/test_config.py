@@ -65,3 +65,16 @@ def test_a_meaningless_backchannel_value_keeps_the_default(
     monkeypatch.setenv("GHAT_MCP_BACKCHANNEL", "sure")
 
     assert ServiceSettings.from_env().mcp_backchannel is False
+
+
+def test_the_shared_asset_base_is_empty_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Empty means the application serves the webui stylesheets itself."""
+    monkeypatch.delenv("GHAT_WEB_ASSET_BASE_URL", raising=False)
+
+    assert ServiceSettings.from_env().web_asset_base_url == ""
+
+
+def test_the_shared_asset_base_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GHAT_WEB_ASSET_BASE_URL", "https://cdn.example/webui")
+
+    assert ServiceSettings.from_env().web_asset_base_url == "https://cdn.example/webui"

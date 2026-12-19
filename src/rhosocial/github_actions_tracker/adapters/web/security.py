@@ -14,6 +14,7 @@ value on the class rather than a literal repeated at each assembly.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from starlette.datastructures import MutableHeaders
 
@@ -41,8 +42,32 @@ class SecurityHeaders:
     #: The header name browsers enforce.
     HEADER = "Content-Security-Policy"
 
-    def __init__(self, app: Any) -> None:
+    @classmethod
+    def origin_of(cls, url: str) -> str:
+        """The ``scheme://host[:port]`` part of a URL, or empty when it is relative.
+
+        A relative asset base stays same-origin, so it needs no extra source.
+        """
+        parts = urlsplit(url)
+        if not parts.scheme or not parts.netloc:
+            return ""
+        return f"{parts.scheme}://{parts.netloc}"
+
+    @classmethod
+    def policy(cls, asset_base: str = "") -> str:
+        """The policy, admitting the origin a configured shared-asset base uses.
+
+        Only ``style-src`` grows: the asset base changes where the two shared
+        stylesheets are linked from, nothing else.
+        """
+        origin = cls.origin_of(asset_base)
+        if not origin:
+            return cls.CSP
+        return cls.CSP.replace("style-src 'self'", f"style-src 'self' {origin}")
+
+    def __init__(self, app: Any, *, asset_base: str = "") -> None:
         self.app = app
+        self.policy_text = self.policy(asset_base)
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         """Wrap ``send`` so the policy travels on the response start."""
@@ -53,7 +78,7 @@ class SecurityHeaders:
         async def send_with_header(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.setdefault(self.HEADER, self.CSP)
+                headers.setdefault(self.HEADER, self.policy_text)
             await send(message)
 
         await self.app(scope, receive, send_with_header)

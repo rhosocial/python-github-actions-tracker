@@ -184,6 +184,9 @@ services:
       GHAT_INITDB: "skip"
       GHAT_WEB_HOST: 0.0.0.0
       GHAT_WEB_PORT: "8002"
+      # Base URL for the shared webui stylesheets; empty serves them from this
+      # process at /static/webui (offline-first). The local mount stays either way.
+      GHAT_WEB_ASSET_BASE_URL: ${GHAT_WEB_ASSET_BASE_URL:-}
     ports:
       - "127.0.0.1:${GHAT_WEB_PORT_HOST:-8002}:8002"
     healthcheck:

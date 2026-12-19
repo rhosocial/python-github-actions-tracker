@@ -24,9 +24,13 @@ variable "REGISTRY" {
 # The core and Postgres defaults are the feature pair
 # (both feature/backend-suggestions): the core's
 # renamed mixins and per-operation ALTER answers require that backend branch.
-# agentplane follows main.
+# agentplane and webui follow main.
 variable "AGENTPLANE_CONTEXT" {
   default = "../python-agentplane"
+}
+
+variable "WEBUI_CONTEXT" {
+  default = "../agentplane-webui"
 }
 
 variable "ACTIVERECORD_CONTEXT" {
@@ -50,6 +54,7 @@ target "github-actions-tracker" {
   dockerfile = "Dockerfile"
   contexts = {
     agentplane           = AGENTPLANE_CONTEXT
+    webui                = WEBUI_CONTEXT
     activerecord         = ACTIVERECORD_CONTEXT
     activerecord-postgres = ACTIVERECORD_POSTGRES_CONTEXT
   }

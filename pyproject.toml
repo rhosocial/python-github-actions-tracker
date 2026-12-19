@@ -31,6 +31,9 @@ dependencies = [
     # MCP transport and identity seams live in the framework's [mcp] extra,
     # which also brings the SDK, PyJWT and httpx.
     "rhosocial-agentplane[mcp]>=0.0.1.dev1",
+    # The shared design tokens and element styles every RhoSocial web surface
+    # loads; this project only keeps its own layout and components on top.
+    "rhosocial-webui",
     "httpx2>=2.10.0",
     "fastapi>=0.115.0",
     "uvicorn>=0.31.1",

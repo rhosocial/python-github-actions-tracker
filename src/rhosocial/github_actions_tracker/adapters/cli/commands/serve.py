@@ -368,6 +368,7 @@ def _serve_many(
                                     authorize=_web_admin_check(),
                                     login_url=settings.login_url,
                                     directory_sync_token=settings.directory_sync_token,
+                                    asset_base_url=settings.web_asset_base_url,
                                     step_up=require_step_up(login_url=settings.login_url),
                                 ),
                                 host=host,

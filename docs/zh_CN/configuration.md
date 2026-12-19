@@ -26,6 +26,7 @@
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | 空 | webhook TLS 证书与私钥。为空表示明文 HTTP |
 | `GHAT_REST_SSL_CERTFILE/KEYFILE` | 空 | REST TLS 证书与私钥。为空表示明文 HTTP |
 | `GHAT_MCP_SSL_CERTFILE/KEYFILE` | 空 | MCP TLS 证书与私钥。为空表示明文 HTTP |
+| `GHAT_WEB_ASSET_BASE_URL` | 空 | 共享 webui 样式（`tokens.css`、`base.css`）的链接前缀；为空时由本进程在 `/static/webui` 提供。无论是否设置，本地挂载都保留 |
 | `GHAT_WEBHOOK_SSL_HOSTNAME` | 空 | 校验证书时使用的主机名。为空时从 `GHAT_PUBLIC_BASE_URL` 或 `GHAT_WEBHOOK_URL` 推导；两者都未设置则跳过校验 |
 | `GHAT_WEBHOOK_SSL_CAFILE` | 空 | 附加信任锚，用于私有 CA。当证书链顶端是交叉签名根、本机信任库没有该根时，也可以把它指向同一份 fullchain，使服务下发的根进入信任锚集合 |
 | `GHAT_WEBHOOK_SSL_CRLFILE` | 空 | 需要查询的吊销清单，仅本地读取，不联网 |

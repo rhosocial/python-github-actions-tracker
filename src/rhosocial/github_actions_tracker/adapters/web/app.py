@@ -44,6 +44,7 @@ def create_web_app(
     login_url: str = "",
     directory_sync_token: str = "",
     step_up: Any = None,
+    asset_base_url: str = "",
 ) -> FastAPI:
     """Assemble the browser-facing app.
 
@@ -56,6 +57,8 @@ def create_web_app(
             nobody, which is the honest answer without a web login.
         authorize: Who may use the queue console; defaults to refusing
             everyone.
+        asset_base_url: Where the shared webui stylesheets are linked from
+            (``GHAT_WEB_ASSET_BASE_URL``); empty serves them locally.
 
     Returns:
         A FastAPI app serving the delegated pages and ``/admin/capture``.
@@ -66,11 +69,17 @@ def create_web_app(
         identity_resolver=identity_resolver,
         login_url=login_url,
         directory_sync_token=directory_sync_token,
+        asset_base_url=asset_base_url,
         **({} if step_up is None else {"step_up": step_up}),
     )
     app.mount(
         ADMIN_PREFIX,
-        build_capture_web_app(container, authorize=authorize, link_prefix=ADMIN_PREFIX),
+        build_capture_web_app(
+            container,
+            authorize=authorize,
+            link_prefix=ADMIN_PREFIX,
+            asset_base_url=asset_base_url,
+        ),
     )
     return app
 

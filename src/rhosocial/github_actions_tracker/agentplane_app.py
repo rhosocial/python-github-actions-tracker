@@ -103,6 +103,7 @@ from rhosocial.agentplane.shell.web.delegated_json import (
 )
 from rhosocial.agentplane.shell.web.pages.async_ import AsyncDelegatedPages
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
+from rhosocial.webui import WebUiAssets
 
 from . import __version__
 from .adapters.cli.commands.status import status_payload
@@ -2791,6 +2792,8 @@ DELEGATED_PURPOSES: dict[str, UsageEntry] = {
 #: The tracker's own delegated templates; the framework's remain the fallback.
 WEB_TEMPLATES_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "templates"
 WEB_STATIC_DIR = Path(__file__).resolve().parent / "adapters" / "web" / "static"
+#: Where the shared webui stylesheets are served inside the web application.
+WEBUI_PREFIX = "/static/webui"
 
 
 def build_delegated_store(
@@ -3394,9 +3397,17 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
     :meth:`resolve` -- because a page view must not create a user row.
     """
 
-    def __init__(self, *args: Any, container: Any = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        container: Any = None,
+        webui_base: str = WEBUI_PREFIX,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
+        self._webui_base = webui_base.rstrip("/")
         self._env = _web_environment()
+        self._env.globals["webui_base"] = self._webui_base
         self._environments: dict[str, Any] = {"en": self._env}
         self._container = container
 
@@ -3404,6 +3415,7 @@ class TrackerDelegatedPages(AsyncDelegatedPages):
         environment = self._environments.get(locale)
         if environment is None:
             environment = _web_environment(locale)
+            environment.globals["webui_base"] = self._webui_base
             self._environments[locale] = environment
         return environment
 
@@ -3721,6 +3733,7 @@ def build_delegated_web_app(
     identity_resolver: Callable[[Any], Awaitable[Principal | None]] | None = None,
     login_url: str = "",
     directory_sync_token: str = "",
+    asset_base_url: str = "",
 ) -> FastAPI:
     """Assemble the FastAPI confirmation page and the application behind it.
 
@@ -3734,6 +3747,10 @@ def build_delegated_web_app(
     It is built from the process settings when not supplied, once per
     application rather than per request: the document only changes when those
     settings do.
+
+    ``asset_base_url`` is where the shared webui stylesheets are linked from
+    (``GHAT_WEB_ASSET_BASE_URL``). Empty links them from this application's own
+    ``/static/webui`` mount, so a deployment with no network still renders.
     """
     target_application = AsyncApplication(
         title="GitHub Actions Tracker delegated targets",
@@ -3752,6 +3769,7 @@ def build_delegated_web_app(
         url_prefix=DELEGATED_PREFIX,
         step_up=step_up,
         container=container,
+        webui_base=(asset_base_url or WEBUI_PREFIX).rstrip("/"),
     )
     resolve = identity_resolver or _no_identity
     #: Assembled once: the document is a function of the process settings, and
@@ -3765,12 +3783,20 @@ def build_delegated_web_app(
     )
 
     web = FastAPI(title="GitHub Actions Tracker Web")
+    # The shared design system is served by this process by default (the
+    # offline-first deployment), so the files are always mounted; only the
+    # prefix the templates link from is configurable. Both asset mounts come
+    # before the broader /static mount: Starlette matches routes in order, so
+    # /static would otherwise swallow /static/webui and /static/agentplane.
+    web.mount(
+        WEBUI_PREFIX,
+        StaticFiles(directory=str(WebUiAssets.static_directory())),
+        name="webui",
+    )
     # The framework ships the one delegated-page script; the application only
-    # decides where it is served. It is mounted before the broader /static
-    # mount, because Starlette matches routes in order and /static would
-    # otherwise swallow /static/agentplane. The directory must exist: a
-    # framework too old to ship it is a deployment error, and a missing script
-    # would otherwise fail silently in the browser rather than at startup.
+    # decides where it is served. The directory must exist: a framework too old
+    # to ship it is a deployment error, and a missing script would otherwise
+    # fail silently in the browser rather than at startup.
     web.mount(
         AgentplaneAssets.PREFIX,
         StaticFiles(directory=str(AgentplaneAssets.DIRECTORY)),
@@ -4008,7 +4034,7 @@ def build_delegated_web_app(
 
     # Outermost: a redirect another middleware short-circuits with must still
     # carry the policy. Registered last because add_middleware prepends.
-    web.add_middleware(SecurityHeaders)
+    web.add_middleware(SecurityHeaders, asset_base=asset_base_url)
     return web
 
 

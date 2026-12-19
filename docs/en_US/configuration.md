@@ -31,6 +31,7 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook TLS; empty means plain HTTP |
 | `GHAT_REST_SSL_CERTFILE/KEYFILE` | empty | REST TLS; empty means plain HTTP |
 | `GHAT_MCP_SSL_CERTFILE/KEYFILE` | empty | MCP TLS; empty means plain HTTP |
+| `GHAT_WEB_ASSET_BASE_URL` | empty | base URL the shared webui stylesheets (`tokens.css`, `base.css`) are linked from; empty serves them from this process at `/static/webui`. The local mount stays either way |
 | `GHAT_WEBHOOK_SSL_HOSTNAME` | empty | hostname the certificate is checked against; empty derives it from `GHAT_PUBLIC_BASE_URL` / `GHAT_WEBHOOK_URL`, and skips the check when there is neither |
 | `GHAT_WEBHOOK_SSL_CAFILE` | empty | extra trust anchor, for a private CA. Also the workaround for a chain that ends in a cross-signed root the machine's store does not carry: point it at the same fullchain and the served root joins the anchors |
 | `GHAT_WEBHOOK_SSL_CRLFILE` | empty | revocation list to consult (local, no network) |

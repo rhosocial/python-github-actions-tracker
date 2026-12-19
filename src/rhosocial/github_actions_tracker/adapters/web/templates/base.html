@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ title|default('rhosocial tracker') }}{% endblock %}</title>
   <link rel="icon" href="data:,">
+  {# The shared design system first: base.css reads the tokens, and both must
+     come before the tracker's own stylesheet, which only adds to them. The
+     files are served by this process unless a deployment names a base URL. #}
+  {% set webui = webui_base|default((static_prefix|default('')) ~ '/static/webui') %}
+  <link rel="stylesheet" href="{{ webui }}/tokens.css">
+  <link rel="stylesheet" href="{{ webui }}/base.css">
   <link rel="stylesheet" href="{{ static_prefix|default('') }}/static/app.css">
 </head>
 <body>
