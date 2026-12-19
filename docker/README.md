@@ -136,6 +136,7 @@ overlay 只新增 `postgres:18`，并强制 `init` 与四个常驻服务都使�
 |---|---|
 | `10-schema.sh` | `rhosocial-github-actions-tracker-db init`：库不存在则先建库，再建全部表（幂等） |
 | `20-pat.sh` | 配置了 PAT 时执行 `credential pat ensure`：不存在则新增，存在则原地轮换 |
+| `21-pat-dockerfiles.sh` | 同上，注入第二个仓库级 PAT（默认 `pat/dockerfiles`，覆盖主令牌够不到的仓库） |
 
 “首次”按数据库状态判定，不看容器文件系统：runner 先执行
 `rhosocial-github-actions-tracker-db is-initialized`，全部 `ghat_*` 表都存在就跳过脚本，否则执行。
@@ -239,6 +240,9 @@ docker compose run --rm -e GHAT_INITDB=force init
 | `GHAT_BOOTSTRAP_PAT[_FILE]` | 空 | 首次初始化注入的 PAT（由 `20-pat.sh` 读取） |
 | `GHAT_BOOTSTRAP_PAT_NAME` | `default` | 凭据别名 |
 | `GHAT_BOOTSTRAP_PROBE_REPO` | 空 | 验证 Actions 写权限的仓库 |
+| `GHAT_BOOTSTRAP_PAT_DOCKERFILES[_FILE]` | 空 | 第二个仓库级 PAT（由 `21-pat-dockerfiles.sh` 读取） |
+| `GHAT_BOOTSTRAP_PAT_DOCKERFILES_NAME` | `dockerfiles` | 第二个凭据的别名 |
+| `GHAT_BOOTSTRAP_PROBE_REPO_DOCKERFILES` | 空 | 第二个凭据的 Actions 写权限验证仓库 |
 | `GHAT_INITDB` | `auto` | `auto` 首次启动执行 init.d / `force` 强制执行 / `skip` 关闭 |
 | `GHAT_INITDB_DIR` | `/docker-entrypoint-init.d` | init.d 脚本目录（compose 只读挂载） |
 | `GHAT_LEGACY` | `0` | `1` 等价于 `GHAT_INITDB=skip` |
