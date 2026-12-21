@@ -323,9 +323,13 @@ default prefix for the webhook callback URL.
 | `GHAT_IMAGE` | published image | the image compose uses; set to `github-actions-tracker:local` for a local build |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | host-published webhook port (18080 in the container) |
 | `GHAT_MCP_PORT_HOST` | `8001` | host-published MCP port (8001 in the container) |
-| `GHAT_OAUTH_ISSUER` | empty | browser/OAuth issuer, e.g. `https://auth.example.com/realms/rhosocial`. With `GHAT_OAUTH_AUDIENCE` set, the web listener verifies the user-app's `RHOSOCIAL_ACCESS` cookie locally |
+| `GHAT_IDENTITY_MODE` | `static` | `static`, `agentplane` or `local`, selected once per deployment. Empty means `static` when no issuer is set; an issuer without an explicit mode is a startup error, as is a mode that contradicts the environment |
+| `GHAT_OAUTH_ISSUER` | empty | the Keycloak issuer in `agentplane` mode, e.g. `https://auth.example.com/realms/rhosocial`. Required there; with `GHAT_OAUTH_AUDIENCE`, the web listener verifies the user app's `RHOSOCIAL_ACCESS` cookie locally |
 | `GHAT_OAUTH_AUDIENCE` | empty | expected access-token audience, e.g. `ghat` |
-| `GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status`; empty disables the endpoint |
+| `GHAT_IDENTITY_SESSION_COOKIE` | `RHOSOCIAL_SESSION` | the browser cookie the local identity application writes |
+| `GHAT_IDENTITY_CONNECTION` | empty | a named connection FQN for the local identity database |
+| `GHAT_IDENTITY_DB_HOST/PORT/NAME/USER/PASSWORD/SCHEMA` | the app database, `public` schema | coordinates of the local identity database, each falling back to `GHAT_DB_*` |
+| `GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status` (agentplane mode); empty disables the endpoint |
 | `GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
 | `GHAT_RESOURCE_URL` | empty | the full URL this MCP server is published as, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required for a public MCP deployment**: it is both the resource identifier for an OAuth verifier, when one is configured, and the only basis for deriving the Host allowlist (DNS rebinding protection). Without it only a loopback `Host` passes and public requests receive `421 Invalid Host header` |
 | `GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |
@@ -333,14 +337,21 @@ default prefix for the webhook callback URL.
 
 ## Credential shape
 
-Only **static Bearer authentication** (`GHAT_API_KEY`) is provided for REST and
-MCP. The optional browser/OAuth mode is separate: the web listener reads the
-user-app's `RHOSOCIAL_ACCESS` cookie and verifies it locally against the realm's
-JWKS when `GHAT_OAUTH_ISSUER` and `GHAT_OAUTH_AUDIENCE` are set. Setting only
-`GHAT_OAUTH_ISSUER` still starts the service in Bearer mode.
+The identity system is selected once with `GHAT_IDENTITY_MODE` (see
+[REST interface](rest.md#identity-modes)):
 
-The capture console admits a principal with the `ghat.admin:admin` scope or the
-Keycloak realm role `service-admin`. Assign that role to operators in Keycloak;
+- `static` (default): `GHAT_API_KEY` is the only credential for REST and MCP. With no key the
+  surfaces are open -- development only, and the CLI warns at startup.
+- `agentplane`: Keycloak-issued JWTs are verified locally against the issuer's JWKS
+  (`GHAT_OAUTH_ISSUER`, `GHAT_OAUTH_AUDIENCE`), and the browser reads the user app's
+  `RHOSOCIAL_ACCESS` cookie. The static key still guards the REST operator surface.
+- `local`: the bundled rhosocial-user application is authoritative. REST and MCP accept its
+  opaque access tokens, and REST plus the web pages accept its `RHOSOCIAL_SESSION` cookie. The
+  identity database is read through `GHAT_IDENTITY_CONNECTION` / `GHAT_IDENTITY_DB_*`; the
+  static key is ignored in this mode, and a configured one is reported as ignored at startup.
+
+The capture console admits a principal with the `ghat.admin:admin` scope or, in `agentplane`
+mode, the Keycloak realm role `service-admin`. Assign that role to operators in Keycloak;
 user-app's local RBAC is authoritative inside user-app, not in this service.
 
 ## TLS certificate directory

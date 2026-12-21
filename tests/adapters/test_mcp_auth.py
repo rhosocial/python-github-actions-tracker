@@ -82,3 +82,30 @@ def test_without_credentials_the_development_fallback_stays(monkeypatch) -> None
     monkeypatch.delenv("GHAT_OAUTH_ISSUER", raising=False)
 
     assert not any(isinstance(layer, ResourceEndpoints) for layer in _layers(create_mcp_app()))
+
+
+class _LocalIdentity:
+    """The one method the MCP token source asks of the local adapter."""
+
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    async def access_token_principal(self, token: str):
+        from rhosocial.agentplane import Principal
+
+        self.seen.append(token)
+        if token != "rs_t_good":
+            return None
+        return Principal(subject="7", scopes=frozenset({"ghat.status:read"}))
+
+
+def test_local_mode_selects_the_authenticated_stack(monkeypatch) -> None:
+    """The local identity adapter replaces the static key, not the ASGI shape."""
+    monkeypatch.setenv("GHAT_IDENTITY_MODE", "local")
+    monkeypatch.delenv("GHAT_OAUTH_ISSUER", raising=False)
+    monkeypatch.delenv("GHAT_API_KEY", raising=False)
+    local = _LocalIdentity()
+
+    app = create_mcp_app(local_identity=local)
+
+    assert any(isinstance(layer, ResourceEndpoints) for layer in _layers(app))

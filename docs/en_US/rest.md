@@ -12,23 +12,33 @@ REST is the programmatic surface for scripts and clients other than MCP and the 
 
 ## Identity modes
 
-The service runs in one of two identity modes; which one is an assembly choice, and the business core
-is the same in both.
+The service runs in one of three identity modes. The mode is a deployment choice
+(`GHAT_IDENTITY_MODE`), selected once and never per request; the business core is the same in all
+three.
 
 | Mode | Who it is for | Where identity comes from |
 |---|---|---|
 | Static bearer (default) | one user, self-hosted, a small team | `GHAT_API_KEY`: REST, MCP and the CLI all act as the operator |
-| OAuth | a small organisation | a Keycloak-issued JWT: MCP verifies it locally from the issuer's JWKS, the browser reads the user-app session cookie |
+| Agentplane | a small organisation | a Keycloak-issued JWT: MCP verifies it locally from the issuer's JWKS, and the browser reads the user app's session cookie |
+| Local | a deployment running the bundled rhosocial-user application | that application's opaque session (`RHOSOCIAL_SESSION`) and access tokens, verified against its own database |
 
-- **REST takes only the static bearer.** A browser session is not a REST credential, and REST has no
-  per-route scope: the one key is the operator, and it carries every scope.
-- **MCP takes either.** With `GHAT_OAUTH_ISSUER` set, a tool call is admitted by the scope its grant
-  carries; see [Permissions](mcp.md#permissions-scopes).
+- **The mode is explicit.** `GHAT_IDENTITY_MODE` must name the system: an OAuth issuer
+  without an explicit mode is refused at startup, and with no issuer the default is
+  `static`. A mode that contradicts the environment -- `local` with an issuer, or
+  `agentplane` without one -- is refused too.
+- **REST follows the mode.** In `local` mode it accepts the identity application's opaque access
+  token (`Authorization: Bearer`) and its session cookie. The static operator key is ignored
+  there, never used as a fallback; `static` and `agentplane` deployments keep the key exactly as
+  before.
+- **MCP follows the mode.** In `agentplane` mode a tool call is admitted by the scope its grant
+  carries (see [Permissions](mcp.md#permissions-scopes)); in `local` mode scopes come from the
+  access-token row.
 - **The browser pages take the session cookie.** The web listener (`GHAT_WEB_PORT`, default 8002)
-  verifies the same issuer locally, with no call to it on the request path. Without an issuer every
-  visitor is anonymous and the console refuses everyone.
-- A static-bearer deployment needs no user directory. Registrations, the delegated confirmation pages
-  and the identity tombstone belong to the OAuth mode, because they all rest on a signed-in person.
+  verifies it locally -- the issuer's JWKS in `agentplane`, the identity database in `local` --
+  with no call to an issuer on the request path. Without a session every visitor is anonymous and
+  the console refuses everyone.
+- A static-bearer deployment needs no user directory. Registrations, the delegated confirmation
+  pages and the identity tombstone belong to the modes with a signed-in person.
 
 ## Response conventions
 
@@ -168,8 +178,12 @@ language falls back to `en`. Arabic pages are rendered `dir="rtl"`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | the browser listener: delegated pages and `/admin/capture` |
-| `GHAT_OAUTH_ISSUER` | empty | issuer whose tokens MCP and the web listener verify locally, e.g. `https://auth.example.com/realms/rhosocial`. Empty keeps the static-bearer mode |
+| `GHAT_IDENTITY_MODE` | `static` | `static`, `agentplane` or `local`, selected once per deployment. Empty means `static` when no issuer is set; an issuer without an explicit mode is a startup error |
+| `GHAT_OAUTH_ISSUER` | empty | the Keycloak issuer in `agentplane` mode, e.g. `https://auth.example.com/realms/rhosocial`. Required there, refused in the other modes |
 | `GHAT_OAUTH_AUDIENCE` | empty | expected audience, e.g. `ghat`. The web listener falls back to `GHAT_RESOURCE_URL` |
+| `GHAT_IDENTITY_SESSION_COOKIE` | `RHOSOCIAL_SESSION` | the browser cookie the local identity application writes |
+| `GHAT_IDENTITY_CONNECTION` | empty | a named connection FQN for the local identity database |
+| `GHAT_IDENTITY_DB_HOST/PORT/NAME/USER/PASSWORD/SCHEMA` | the app database, `public` schema | coordinates of the local identity database, each falling back to `GHAT_DB_*` |
 | `GHAT_LOGIN_URL` | empty | where an anonymous browser is sent, e.g. `https://<host>:8081/auth/continue`; the tracker appends `next=<url>`. Empty keeps anonymous pages anonymous |
 | `GHAT_DELEGATED_WEB_URL` | empty | the browser address delegated links point at, e.g. `https://ci.example.com`. Empty means MCP offers no delegated tools: a link nobody can open is worse than no link |
 | `GHAT_STEP_UP_URL` | empty | where a step-up check sends the browser; defaults to `GHAT_LOGIN_URL` with `/auth/continue` replaced by `/auth/step-up` |

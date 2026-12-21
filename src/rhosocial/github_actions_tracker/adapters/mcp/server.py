@@ -248,12 +248,20 @@ def create_mcp_app(
     backchannel: bool | None = None,
     session_idle_timeout: float | None = None,
     max_sessions: int | None = None,
+    local_identity: Any | None = None,
 ) -> Any:
     """Create MCP ASGI application.
 
-    Three authentication modes, chosen by what the deployment configured:
+    Three authentication modes, selected once by ``GHAT_IDENTITY_MODE``:
 
-    OAuth 2.1
+    local (``GHAT_IDENTITY_MODE=local``)
+        The bundled rhosocial-user application issues opaque access tokens.
+        ``local_identity`` is the adapter that verifies them against the
+        identity database; when the caller does not have one yet (``serve mcp``
+        builds its database lazily), one bound to a deferred connection is
+        created here.
+
+    OAuth 2.1 (``agentplane``)
         ``verifier`` and ``GHAT_OAUTH_ISSUER`` are both set.  The central
         authorization server is the source of identity.
 
@@ -263,8 +271,8 @@ def create_mcp_app(
         an authorization server exists.
 
     unauthenticated (development only)
-        Neither is configured.  The server serves every tool to every caller,
-        so a warning is logged and the deployment must not expose it.
+        None of the above is configured.  The server serves every tool to every
+        caller, so a warning is logged and the deployment must not expose it.
 
     Args:
         verifier: CredentialSource for OAuth token verification.
@@ -285,6 +293,8 @@ def create_mcp_app(
             read when ``backchannel`` is on.
         max_sessions: Concurrent stateful sessions. ``None`` leaves the
             library's cap in place. Only read when ``backchannel`` is on.
+        local_identity: The local identity adapter, when the deployment
+            already built one. Ignored outside ``local`` mode.
 
     Returns:
         ASGI application instance.
@@ -292,9 +302,11 @@ def create_mcp_app(
     from rhosocial.agentplane.security import ServiceConfig
     from rhosocial.agentplane.shell.mcp import auth_settings, build_mcp_app
 
-    if backchannel is None:
-        from ...config import get_settings
+    from ...config import get_settings
 
+    identity = get_settings().identity
+
+    if backchannel is None:
         backchannel = get_settings().service.mcp_backchannel
     if backchannel:
         session_idle_timeout = _backchannel_idle_timeout(session_idle_timeout, delegated_store)
@@ -304,8 +316,8 @@ def create_mcp_app(
         services.bind(container)
 
     configured_resource = resource_url or os.getenv("GHAT_RESOURCE_URL")
-    issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
-    audience = os.getenv("GHAT_OAUTH_AUDIENCE", "")
+    issuer = identity.oauth_issuer
+    audience = identity.oauth_audience
 
     if verifier is None and issuer:
         verifier = _oauth_verifier(
@@ -323,6 +335,18 @@ def create_mcp_app(
         transport["session_idle_timeout"] = session_idle_timeout
         if max_sessions is not None:
             transport["max_sessions"] = max_sessions
+
+    if identity.is_local:
+        return _local_mcp_app(
+            services,
+            local_identity=local_identity,
+            resource=configured_resource,
+            delegated_store=delegated_store,
+            backchannel=backchannel,
+            session_idle_timeout=session_idle_timeout,
+            max_sessions=max_sessions,
+            transport=transport,
+        )
 
     if verifier is not None and issuer:
         resource = configured_resource or "https://tracker.example.com/mcp"
@@ -414,6 +438,68 @@ def create_mcp_app(
         ),
         services,
         delegated_store=delegated_store,
+    )
+
+
+def _local_mcp_app(
+    services: Any,
+    *,
+    local_identity: Any,
+    resource: str | None,
+    delegated_store: Any,
+    backchannel: bool,
+    session_idle_timeout: float | None,
+    max_sessions: int | None,
+    transport: dict[str, Any],
+) -> Any:
+    """The MCP application when the bundled identity application issues credentials.
+
+    The credential is an opaque access token, not a JWT with an audience: the
+    local verifier is the only thing that decides whether it is valid, which
+    is why the SDK's own resource comparison is left off by ``auth_settings``.
+    """
+    from rhosocial.agentplane.security import ServiceConfig
+    from rhosocial.agentplane.shell.mcp import auth_settings, build_mcp_app
+
+    from ...authorization.local_identity import (
+        LazyIdentityConnection,
+        LocalIdentity,
+        LocalTokenSource,
+    )
+
+    holder: LazyIdentityConnection | None = None
+    if local_identity is None:
+        # ``serve mcp`` opens its database on the first request, after this
+        # factory has run; the connection is bound then (see _DatabaseBoundApp).
+        holder = LazyIdentityConnection()
+        local_identity = LocalIdentity(holder)
+    source = LocalTokenSource(local_identity)
+
+    resolved_resource = resource or _default_static_resource()
+    config = ServiceConfig(
+        resource=resolved_resource,
+        scopes=SCOPES,
+        tool_scopes=TOOL_SCOPES,
+    )
+    auth = auth_settings(_issuer_for(resolved_resource), resolved_resource)
+    server = create_mcp_server(
+        auth=auth,
+        token_verifier=source,
+        container=services,
+        delegated_store=delegated_store,
+    )
+    return _serving(
+        build_mcp_app(
+            server,
+            config=config,
+            verifier=source,
+            resolve_projection=False,
+            transport_security=_transport_security(resolved_resource),
+            **transport,
+        ),
+        services,
+        delegated_store=delegated_store,
+        identity_holder=holder,
     )
 
 
@@ -542,6 +628,7 @@ class _DatabaseBoundApp:
         *,
         verify_bearer: Any | None = None,
         delegated_store: Any | None = None,
+        identity_holder: Any | None = None,
     ) -> None:
         from ...config import get_settings
         from ...database import Database
@@ -554,6 +641,9 @@ class _DatabaseBoundApp:
         self._publish_origin = set_request_origin
         self._verify_bearer = verify_bearer
         self._delegated_store = delegated_store
+        #: Bound once the lazily created database exists, so the local identity
+        #: verifier can open its read-only connection when the SDK asks.
+        self._identity_holder = identity_holder
         self._database: Any = None
         self._lock = asyncio.Lock()
 
@@ -592,6 +682,8 @@ class _DatabaseBoundApp:
             await _send_json(send, 401, {"error": "unauthorized", "message": "Invalid API key"})
             return
         database = await self._connection_pool()
+        if self._identity_holder is not None:
+            self._identity_holder.bind(database)
         await self._ensure_services(database)
         await self._app(scope, receive, send)
 
@@ -801,6 +893,7 @@ def _serving(
     *,
     verify_bearer: Any | None = None,
     delegated_store: Any | None = None,
+    identity_holder: Any | None = None,
 ) -> Any:
     """Serve ``app`` with the process database and controllers available to every tool."""
     return _DatabaseBoundApp(
@@ -808,6 +901,7 @@ def _serving(
         services,
         verify_bearer=verify_bearer,
         delegated_store=delegated_store,
+        identity_holder=identity_holder,
     )
 
 

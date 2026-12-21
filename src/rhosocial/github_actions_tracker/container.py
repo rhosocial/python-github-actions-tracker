@@ -29,6 +29,7 @@ from typing import Any
 
 from .authorization import AuthorizationService
 from .authorization.loader import WebhookSecretLoader
+from .authorization.local_identity import LocalIdentity
 from .certificates import CertificateInspector, hostname_of
 from .config import Settings, get_settings
 from .controllers import (
@@ -115,6 +116,10 @@ class Container:
     #: verified identity. Optional so a container built by a test or a script
     #: can omit it; the agentplane slice then resolves no user.
     directory: UserDirectoryController | None = None
+    #: The adapter over the bundled identity application, present only when the
+    #: deployment selected ``GHAT_IDENTITY_MODE=local``. It reads the identity
+    #: database; the tracker never stores those credentials.
+    local_identity: LocalIdentity | None = None
     #: ``"ok"``, ``"missing: a, b"``, or ``None`` when nothing has asked yet.
     schema_state: str | None = None
     #: The capacity reader. Kept beside the controllers rather than inside them:
@@ -239,6 +244,15 @@ class Container:
             on_secret_change=authorization.invalidate,
             database=database,
         )
+        # The local identity adapter exists only in the mode that reads it, and
+        # only with a database to read: it binds rhosocial-user's models to the
+        # identity connection per credential check. rhosocial.user itself stays
+        # an optional import, inside that adapter.
+        local_identity = (
+            LocalIdentity(database.identity_connection)
+            if resolved_settings.identity.is_local and database is not None
+            else None
+        )
         return cls(
             settings=resolved_settings,
             trigger=trigger,
@@ -279,6 +293,7 @@ class Container:
             tracker=shared_tracker,
             authorization=authorization,
             directory=UserDirectoryController(database=database),
+            local_identity=local_identity,
         )
 
     @classmethod

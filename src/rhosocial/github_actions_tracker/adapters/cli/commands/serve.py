@@ -70,6 +70,7 @@ def run(args: argparse.Namespace, api_key: str) -> None:
     # operator who set INFO to see queries got the same silence as WARNING.
     apply_logging_policy(resolved.service.log_level)
     settings = resolved.service
+    identity = resolved.identity
     services = _selected(args.service)
     if len(services) == 1:
         _resolve_bind_defaults(services[0], args, settings)
@@ -84,11 +85,11 @@ def run(args: argparse.Namespace, api_key: str) -> None:
     _preflight_database(resolved)
 
     if len(services) > 1:
-        _serve_many(services, settings)
+        _serve_many(services, settings, identity)
     elif services[0] == "rest":
-        _serve_rest(args, settings)
+        _serve_rest(args, settings, identity)
     elif services[0] == "web":
-        _serve_many(services, settings, override=(args.host, args.port))
+        _serve_many(services, settings, identity, override=(args.host, args.port))
     elif services[0] == "mcp":
         _serve_mcp(args, settings)
     elif services[0] == "webhook":
@@ -191,11 +192,11 @@ def _serve(
     run_coroutine(server.serve(sockets=sockets))
 
 
-def _serve_rest(args: argparse.Namespace, settings: Any) -> None:
+def _serve_rest(args: argparse.Namespace, settings: Any, identity: Any) -> None:
     """Start REST API server."""
     from ...rest.app import create_app
 
-    _warn_if_unauthenticated(settings)
+    _warn_if_unauthenticated(settings, identity)
     _serve(
         create_app,
         args.host,
@@ -205,12 +206,21 @@ def _serve_rest(args: argparse.Namespace, settings: Any) -> None:
     )
 
 
-def _warn_if_unauthenticated(settings: Any) -> None:
-    """Announce that the REST surface is open.
+def _warn_if_unauthenticated(settings: Any, identity: Any) -> None:
+    """Announce how the REST surface authenticates.
 
-    Empty authorization is a supported local-development mode; the warning is
-    what keeps it from being discovered in production by a stranger.
+    Empty authorization is a supported local-development mode in the static
+    modes; the warning is what keeps it from being discovered in production by
+    a stranger. In local identity mode the key is not a credential at all: a
+    configured one is announced as ignored rather than left looking effective.
     """
+    if getattr(identity, "is_local", False):
+        if settings.api_key:
+            log.warning(
+                "GHAT_API_KEY is ignored in local identity mode: REST accepts the "
+                "rhosocial-user session cookie and opaque access tokens only."
+            )
+        return
     if not settings.api_key:
         log.warning(
             "REST API authentication is disabled: GHAT_API_KEY is empty, "
@@ -285,6 +295,7 @@ def _serve_webhook(args: argparse.Namespace, settings: Any) -> None:
 def _serve_many(
     services: tuple[str, ...],
     settings: Any,
+    identity: Any,
     *,
     override: tuple[str | None, int | None] | None = None,
 ) -> None:
@@ -300,6 +311,10 @@ def _serve_many(
     ``override`` is the single-listener case's ``--host/--port``: it names the
     one server being started, and is ignored when several run together (their
     addresses come from the configuration).
+
+    ``identity`` is the deployment's identity-system settings: it decides
+    which session resolver the web listener reads and whether the directory
+    sync endpoint and the token-based step-up apply.
     """
     import uvicorn
 
@@ -307,7 +322,7 @@ def _serve_many(
     from ...rest.app import create_app
 
     if "rest" in services or "webhook" in services:
-        _warn_if_unauthenticated(settings)
+        _warn_if_unauthenticated(settings, identity)
 
     def _address(name: str, host: str, port: int) -> tuple[str, int]:
         if override is not None and len(services) == 1:
@@ -364,12 +379,18 @@ def _serve_many(
                                         database=database,
                                         base_url=_delegated_base(settings, port),
                                     ),
-                                    identity_resolver=_web_identity(),
+                                    identity_resolver=_web_identity(
+                                        identity, getattr(container, "local_identity", None)
+                                    ),
                                     authorize=_web_admin_check(),
                                     login_url=settings.login_url,
                                     directory_sync_token=settings.directory_sync_token,
+                                    directory_sync_enabled=not identity.is_local,
                                     asset_base_url=settings.web_asset_base_url,
-                                    step_up=require_step_up(login_url=settings.login_url),
+                                    step_up=require_step_up(
+                                        login_url=settings.login_url,
+                                        local=identity.is_local,
+                                    ),
                                 ),
                                 host=host,
                                 port=port,
@@ -396,6 +417,7 @@ def _serve_many(
                                     delegated_store=mcp_store,
                                     backchannel=settings.mcp_backchannel,
                                     session_idle_timeout=settings.mcp_session_idle_timeout,
+                                    local_identity=getattr(container, "local_identity", None),
                                 ),
                                 host=host,
                                 port=port,
@@ -427,23 +449,42 @@ def _delegated_base(settings: Any, web_port: int) -> str:
     return f"http://127.0.0.1:{web_port}"
 
 
-def _web_identity() -> Any:
-    """The browser session resolver, when Keycloak is configured.
+def _web_identity(identity: Any, local_identity: Any = None) -> Any:
+    """The browser session resolver for the deployment's identity system.
 
-    The login itself happens in the user-facing app: this service only reads
-    the session cookie and verifies the JWT locally (cached JWKS, no call to
-    the issuer on the request path). Without an issuer and audience there is no
-    session to read, and the pages treat every visitor as anonymous.
+    The login itself happens in the user-facing application; this service only
+    reads its cookie and verifies the credential locally -- a cached-JWKS JWT in
+    ``agentplane`` mode, the identity application's own session row in
+    ``local`` mode. There is no call to an issuer on the request path, and a
+    missing cookie resolves nobody.
+
+    ``local_identity`` is the container's adapter, which exists whenever the
+    process has a database in local mode. Without it (a deployment that mounted
+    the web listener without the identity connection) the pages treat every
+    visitor as anonymous rather than pretending to authenticate.
     """
     import os
 
-    issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
-    audience = os.getenv("GHAT_OAUTH_AUDIENCE", "") or os.getenv("GHAT_RESOURCE_URL", "")
+    from ...web.session import WebSessionIdentity
+
+    if identity.is_local:
+        if local_identity is None:
+            return None
+        from ....authorization.local_identity import LocalSessionResolver
+
+        return WebSessionIdentity(
+            LocalSessionResolver(local_identity),
+            cookie_name=identity.session_cookie,
+            # A local session resolver reads the session cookie only; a bearer
+            # header here would be an access token it cannot check.
+            accept_bearer=False,
+        )
+
+    issuer = identity.oauth_issuer
+    audience = identity.oauth_audience or os.getenv("GHAT_RESOURCE_URL", "")
     if not issuer or not audience:
         return None
     from rhosocial.agentplane.security.keycloak import AsyncKeycloakResolver, KeycloakConfig
-
-    from ...web.session import WebSessionIdentity
 
     return WebSessionIdentity(
         AsyncKeycloakResolver(KeycloakConfig(issuer=issuer, audience=audience))

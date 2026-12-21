@@ -95,7 +95,7 @@
 - `docker-compose.yml` 的 healthcheck 请求 `/readyz`，两个常驻容器各有一份配置；
 - 数据库不可达时返回 `503 {"status":"not_ready","checks":{...}}`；数据库恢复后会自动回到 200，不需要重启容器；
 - 缺少表不参与就绪判定：`checks.schema` 会写出 `missing: ...`，该检查在启动时执行一次；建表是 `init` 的职责；
-- `checks.auth_cache` 只对 **webhook 面**生效：验签密钥的快照从未加载过时，webhook 面返回 503（它无法验任何投递）；快照过期但已加载仍然 ready（旧密钥照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们用静态 API key，与快照无关；
+- `checks.auth_cache` 只对 **webhook 面**生效：验签密钥的快照从未加载过时，webhook 面返回 503（它无法验任何投递）；快照过期但已加载仍然 ready（旧密钥照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们的凭据不来自快照（静态 key 或所选身份系统的令牌），与快照无关；
 - 台账为空、ambient PAT 缺失都**不算** not-ready：前者只是还没收到投递，后者是按仓库绑定的正常模式；
 - `ci_status.health` 面向人和 agent，提供投递流、回填速率与写入失败等运维信息，**不是编排器探针**。
 

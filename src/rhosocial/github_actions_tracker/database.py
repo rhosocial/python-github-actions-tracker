@@ -25,7 +25,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 from rhosocial.activerecord.backend.errors import ConnectionError as BackendConnectionError
 from rhosocial.activerecord.backend.expression.objects.namespace import Database as DatabaseObject
@@ -58,18 +58,25 @@ from .models import (
 )
 
 
-def _startup_options(settings: Any) -> dict[str, str]:
-    """The libpq `options` this application connects with.
+def _options_for_schema(schema: str) -> dict[str, str]:
+    """The libpq `options` for one application schema.
 
-    Pure function over settings, so the mapping is testable without a server.
     ``public`` only joins the path when a private schema is configured -- a
     database that still lives in ``public`` keeps the server's default.
     """
     options = {"timezone": "UTC"}
-    schema = str(getattr(settings.database, "schema_name", "") or "").strip()
+    schema = str(schema or "").strip()
     if schema and schema != "public":
         options["search_path"] = f"{schema},public"
     return options
+
+
+def _startup_options(settings: Any) -> dict[str, str]:
+    """The libpq `options` this application connects with.
+
+    Pure function over settings, so the mapping is testable without a server.
+    """
+    return _options_for_schema(getattr(settings.database, "schema_name", ""))
 
 
 class TrackerConnectionConfig(PostgresConnectionConfig):
@@ -155,13 +162,23 @@ class Database:
     backend at all -- which is the correct answer, not an accident.
     """
 
-    def __init__(self, pool: AsyncBackendPool, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        pool: AsyncBackendPool,
+        settings: Settings | None = None,
+        *,
+        identity_pool: AsyncBackendPool | None = None,
+    ) -> None:
         self._pool = pool
         self._settings = settings
+        #: A second pool, for the local identity application's tables. Only
+        #: opened when the deployment selected ``GHAT_IDENTITY_MODE=local``:
+        #: those tables belong to another application and are read-only here.
+        self._identity_pool = identity_pool
 
     @classmethod
     async def create(cls, settings: Settings | None = None) -> Database:
-        """Build the pool this process will use."""
+        """Build the pool(s) this process will use."""
         resolved = settings or get_settings()
         pool = await AsyncBackendPool.create(
             PoolConfig(
@@ -172,7 +189,18 @@ class Database:
                 ),
             )
         )
-        return cls(pool, resolved)
+        identity_pool = None
+        if resolved.identity.is_local:
+            identity_pool = await AsyncBackendPool.create(
+                PoolConfig(
+                    min_size=resolved.pool.min_size,
+                    max_size=resolved.pool.max_size,
+                    backend_factory=lambda: AsyncPostgresBackend(
+                        connection_config=cls.identity_connection_config(resolved)
+                    ),
+                )
+            )
+        return cls(pool, resolved, identity_pool=identity_pool)
 
     @staticmethod
     def connection_config(settings: Settings) -> PostgresConnectionConfig:
@@ -201,10 +229,45 @@ class Database:
             options=_startup_options(settings),
         )
 
+    @staticmethod
+    def identity_connection_config(settings: Settings) -> PostgresConnectionConfig:
+        """The psycopg coordinates of the local identity application's tables.
+
+        ``GHAT_IDENTITY_CONNECTION`` names a connection outright (the deployment
+        already registered it); otherwise the ``GHAT_IDENTITY_DB_*`` block is
+        used, with every unset value falling back to the tracker's own database
+        and the schema defaulting to ``public`` (see
+        :meth:`IdentitySettings.database_for`).
+        """
+        if settings.identity.connection:
+            from rhosocial.activerecord.backend.named_connection import (
+                NamedConnectionResolver,
+            )
+
+            return cast(
+                PostgresConnectionConfig,
+                NamedConnectionResolver(settings.identity.connection).load().resolve({}),
+            )
+        identity = settings.identity.database_for(settings.database)
+        return TrackerConnectionConfig(
+            host=identity.host,
+            port=identity.port,
+            username=identity.username,
+            password=identity.password,
+            database=identity.database,
+            sslmode=identity.sslmode,
+            options=_options_for_schema(identity.schema_name),
+        )
+
     @property
     def pool(self) -> AsyncBackendPool:
         """The underlying pool, for code that needs the library's own API."""
         return self._pool
+
+    @property
+    def identity_pool(self) -> AsyncBackendPool | None:
+        """The identity application's pool, when local identity mode opened one."""
+        return self._identity_pool
 
     def connection(self, *, timeout: float | None = None) -> Any:
         """Make one pooled connection the scope's connection for every model.
@@ -258,6 +321,24 @@ class Database:
             # already true of the physical connection.
             yield backend
 
+    @asynccontextmanager
+    async def identity_connection(self) -> AsyncIterator[AsyncPostgresBackend]:
+        """One connection to the identity application's tables, read-only.
+
+        Its own pool, never the tracker's: the tables belong to another
+        application, may live in another database, and must never share a
+        transaction scope with this service's writes. The pool publishes the
+        backend on the same ContextVar every model reads, so a model bound
+        inside this block resolves here -- keep the block around the identity
+        helper call only, and issue no tracker query inside it.
+        """
+        if self._identity_pool is None:
+            raise RuntimeError(
+                "the identity database is not configured; GHAT_IDENTITY_MODE=local opens it"
+            )
+        async with self._identity_pool.connection() as backend:
+            yield backend
+
     async def ping(self, *, timeout: float = 2.0) -> None:
         """Prove the database answers one trivial query, or raise.
 
@@ -288,9 +369,11 @@ class Database:
             raise TimeoutError(f"no answer within {timeout:g}s") from exc
 
     async def close(self) -> None:
-        """Close the pool and every connection in it."""
+        """Close the pool(s) and every connection in them."""
         if not self._pool.is_closed:
             await self._pool.close()
+        if self._identity_pool is not None and not self._identity_pool.is_closed:
+            await self._identity_pool.close()
 
 
 class PostgresServer:

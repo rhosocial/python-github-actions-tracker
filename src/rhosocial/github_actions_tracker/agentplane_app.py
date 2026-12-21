@@ -133,6 +133,7 @@ from .adapters.rest.routes.workflows import trigger_response, workflow_response
 from .adapters.web.manifest import TrackerManifest
 from .adapters.web.security import SecurityHeaders
 from .authorization.identity import identity_key
+from .authorization.local_identity import ELEVATED_UNTIL_CLAIM
 from .authorization.snapshot import WebhookDecision
 from .build import build_info
 from .controllers.delegated import DatabaseDelegatedLinkStore
@@ -3283,13 +3284,23 @@ def require_step_up(
     max_age_seconds: int | None = None,
     required_acr: str | None = None,
     step_up_url: str = "",
+    local: bool = False,
 ) -> Callable[[ActionContext], Awaitable[None]]:
     """Build the step-up check the delegated pages run before deciding.
 
-    The evidence is carried by the access token the resource server already
-    verifies: ``auth_time`` says when the person actually authenticated, and
-    ``acr`` says which authentication context the issuer used. The local session
-    cookie does not answer either question, so a stale token cannot approve.
+    The evidence depends on the identity system, and it always comes from the
+    credential the resource server already verified:
+
+    * ``agentplane`` -- the access token's ``auth_time`` says when the person
+      actually authenticated, and ``acr`` says which authentication context the
+      issuer used;
+    * ``local`` -- the browser session carries ``elevated_until`` (a step-up
+      deadline the identity application owns), mapped into the principal's
+      claims by
+      :class:`~rhosocial.github_actions_tracker.authorization.local_identity.LocalIdentity`.
+      ``auth_time`` / ``acr`` are a token's vocabulary; a session has neither.
+
+    A credential with no evidence cannot approve, whichever system it is.
     """
     max_age = (
         max_age_seconds
@@ -3305,8 +3316,15 @@ def require_step_up(
 
     async def check(ctx: ActionContext) -> None:
         claims = dict(getattr(ctx.identity, "claims", None) or {})
-        auth_time = claims.get("auth_time")
         now = int(time.time())
+        if local:
+            elevated_until = claims.get(ELEVATED_UNTIL_CLAIM)
+            if not isinstance(elevated_until, (int, float)) or int(elevated_until) <= now:
+                raise ReauthenticationRequired(
+                    "this action needs a recent sign-in", redirect_url=target
+                )
+            return
+        auth_time = claims.get("auth_time")
         if not isinstance(auth_time, (int, float)) or now - int(auth_time) > max_age:
             raise ReauthenticationRequired(
                 "this action needs a recent sign-in", redirect_url=target
@@ -3733,6 +3751,7 @@ def build_delegated_web_app(
     identity_resolver: Callable[[Any], Awaitable[Principal | None]] | None = None,
     login_url: str = "",
     directory_sync_token: str = "",
+    directory_sync_enabled: bool = True,
     asset_base_url: str = "",
 ) -> FastAPI:
     """Assemble the FastAPI confirmation page and the application behind it.
@@ -3751,6 +3770,11 @@ def build_delegated_web_app(
     ``asset_base_url`` is where the shared webui stylesheets are linked from
     (``GHAT_WEB_ASSET_BASE_URL``). Empty links them from this application's own
     ``/static/webui`` mount, so a deployment with no network still renders.
+
+    ``directory_sync_enabled`` mounts the user application's enable/disable push
+    endpoint. ``agentplane`` deployments need it because they keep their own
+    copy of the directory; ``local`` deployments read the identity database
+    directly and pass ``False``.
     """
     target_application = AsyncApplication(
         title="GitHub Actions Tracker delegated targets",
@@ -3816,7 +3840,12 @@ def build_delegated_web_app(
     #: holds no session for this application -- and the ``login_url`` rule below
     #: must not turn it into a redirect.
     public_paths = frozenset({"/livez", "/readyz", "/health", "/healthz", TrackerManifest.PATH})
-    directory_sync_path = "/internal/users/status"
+    #: Where the user application pushes local enable/disable changes. Only an
+    #: agentplane deployment needs it: there the tracker keeps its own copy of
+    #: the directory and cannot see the identity database. In local mode the
+    #: credential check reads the identity tables directly, so the endpoint is
+    #: not mounted at all.
+    directory_sync_path = "/internal/users/status" if directory_sync_enabled else ""
 
     @web.middleware("http")
     async def attach_principal(request: Request, call_next):
@@ -3889,44 +3918,48 @@ def build_delegated_web_app(
         """
         return JSONResponse(document.to_mapping())
 
-    @web.post(directory_sync_path, include_in_schema=False)
-    async def sync_local_user_status(request: Request) -> Response:
-        """Receive a local enable/disable change from the user application."""
-        import hmac
+    if directory_sync_enabled:
 
-        if not directory_sync_token:
-            return JSONResponse(
-                status_code=503, content={"error": "directory sync is not configured"}
+        @web.post("/internal/users/status", include_in_schema=False)
+        async def sync_local_user_status(request: Request) -> Response:
+            """Receive a local enable/disable change from the user application."""
+            import hmac
+
+            if not directory_sync_token:
+                return JSONResponse(
+                    status_code=503, content={"error": "directory sync is not configured"}
+                )
+            provided = request.headers.get("x-directory-token", "")
+            if not hmac.compare_digest(provided, directory_sync_token):
+                return JSONResponse(status_code=403, content={"error": "forbidden"})
+            try:
+                body = await request.json()
+            except Exception:  # noqa: BLE001 - malformed JSON is a client error
+                return JSONResponse(status_code=400, content={"error": "invalid JSON"})
+            issuer = body.get("issuer") if isinstance(body, dict) else None
+            subject = body.get("subject") if isinstance(body, dict) else None
+            disabled = body.get("disabled") if isinstance(body, dict) else None
+            reason = body.get("reason") if isinstance(body, dict) else None
+            if (
+                not isinstance(issuer, str)
+                or not issuer
+                or not isinstance(subject, str)
+                or not subject
+                or not isinstance(disabled, bool)
+            ):
+                return JSONResponse(status_code=400, content={"error": "invalid payload"})
+            directory = getattr(container, "directory", None)
+            if directory is None:
+                return JSONResponse(
+                    status_code=503, content={"error": "directory is not configured"}
+                )
+            user = await directory.set_disabled(
+                issuer,
+                subject,
+                disabled=disabled,
+                reason=reason if isinstance(reason, str) else None,
             )
-        provided = request.headers.get("x-directory-token", "")
-        if not hmac.compare_digest(provided, directory_sync_token):
-            return JSONResponse(status_code=403, content={"error": "forbidden"})
-        try:
-            body = await request.json()
-        except Exception:  # noqa: BLE001 - malformed JSON is a client error
-            return JSONResponse(status_code=400, content={"error": "invalid JSON"})
-        issuer = body.get("issuer") if isinstance(body, dict) else None
-        subject = body.get("subject") if isinstance(body, dict) else None
-        disabled = body.get("disabled") if isinstance(body, dict) else None
-        reason = body.get("reason") if isinstance(body, dict) else None
-        if (
-            not isinstance(issuer, str)
-            or not issuer
-            or not isinstance(subject, str)
-            or not subject
-            or not isinstance(disabled, bool)
-        ):
-            return JSONResponse(status_code=400, content={"error": "invalid payload"})
-        directory = getattr(container, "directory", None)
-        if directory is None:
-            return JSONResponse(status_code=503, content={"error": "directory is not configured"})
-        user = await directory.set_disabled(
-            issuer,
-            subject,
-            disabled=disabled,
-            reason=reason if isinstance(reason, str) else None,
-        )
-        return {"id": user.id, "disabled": user.is_disabled}
+            return {"id": user.id, "disabled": user.is_disabled}
 
     @web.get("/locale/{lang}", include_in_schema=False)
     async def switch_locale(request: Request, lang: str, next: str = "/") -> Response:

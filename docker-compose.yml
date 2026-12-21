@@ -53,6 +53,18 @@ x-app: &app
     # OAuth mode (Keycloak). Empty keeps the static-bearer mode.
     GHAT_OAUTH_ISSUER: ${GHAT_OAUTH_ISSUER:-}
     GHAT_OAUTH_AUDIENCE: ${GHAT_OAUTH_AUDIENCE:-}
+    # Identity system: static | agentplane | local. Empty keeps the historical
+    # inference (an issuer means agentplane, otherwise static). A local
+    # deployment reads the identity application's tables through these.
+    GHAT_IDENTITY_MODE: ${GHAT_IDENTITY_MODE:-}
+    GHAT_IDENTITY_SESSION_COOKIE: ${GHAT_IDENTITY_SESSION_COOKIE:-RHOSOCIAL_SESSION}
+    GHAT_IDENTITY_CONNECTION: ${GHAT_IDENTITY_CONNECTION:-}
+    GHAT_IDENTITY_DB_HOST: ${GHAT_IDENTITY_DB_HOST:-}
+    GHAT_IDENTITY_DB_PORT: ${GHAT_IDENTITY_DB_PORT:-}
+    GHAT_IDENTITY_DB_NAME: ${GHAT_IDENTITY_DB_NAME:-}
+    GHAT_IDENTITY_DB_USER: ${GHAT_IDENTITY_DB_USER:-}
+    GHAT_IDENTITY_DB_PASSWORD: ${GHAT_IDENTITY_DB_PASSWORD:-}
+    GHAT_IDENTITY_DB_SCHEMA: ${GHAT_IDENTITY_DB_SCHEMA:-}
     # Where a delegated link points. Empty means the MCP listener does not
     # offer the delegated tools (a link nobody can open is worse than none).
     GHAT_DELEGATED_WEB_URL: ${GHAT_DELEGATED_WEB_URL:-}

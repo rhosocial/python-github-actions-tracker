@@ -82,6 +82,23 @@ def _bool_env(name: str, default: bool) -> bool:
     return default
 
 
+#: The identity systems one deployment can select between. Chosen once, at
+#: deployment time, and never per request:
+#:
+#: * ``static`` -- the operator key (``GHAT_API_KEY``) is the only identity;
+#: * ``agentplane`` -- Keycloak-issued JWTs, verified locally against the JWKS;
+#: * ``local`` -- the bundled rhosocial-user application's opaque session /
+#:   access tokens, verified against its own tables.
+IDENTITY_MODES: tuple[str, ...] = ("static", "agentplane", "local")
+
+#: What a deployment that selected nothing gets. ``static`` is the historical
+#: floor: a single operator with an API key and no identity application.
+DEFAULT_IDENTITY_MODE = "static"
+
+#: The cookie the bundled identity application writes its browser session into.
+LOCAL_SESSION_COOKIE = "RHOSOCIAL_SESSION"
+
+
 @dataclass(frozen=True)
 class DatabaseSettings:
     """PostgreSQL connection settings."""
@@ -108,6 +125,122 @@ class DatabaseSettings:
             database=os.getenv("GHAT_DB_NAME", "test_db"),
             sslmode=os.getenv("GHAT_DB_SSLMODE", "prefer"),
             schema_name=os.getenv("GHAT_DB_SCHEMA", "ghat"),
+        )
+
+
+@dataclass(frozen=True)
+class IdentitySettings:
+    """Which identity system this deployment uses, and where it lives.
+
+    One deployment selects exactly one system and never switches. The mode is
+    explicit (``GHAT_IDENTITY_MODE``) and defaults to ``static`` when nothing is
+    configured. An OAuth issuer without an explicit mode is refused at startup:
+    an issuer alone must not select a system behind the operator's back. A mode
+    that contradicts the environment -- ``local``/``static`` while an OAuth
+    issuer is configured, or ``agentplane`` without one -- is refused too,
+    rather than silently resolved to one of the two.
+
+    ``local`` mode reads the identity application's tables read-only through
+    the ``GHAT_IDENTITY_*`` coordinates. Every unset coordinate falls back to
+    the tracker's own database, and the schema defaults to ``public`` (the
+    identity application's schema), not the tracker's ``ghat``.
+    """
+
+    mode: str = DEFAULT_IDENTITY_MODE
+    #: The authorization server trusted in ``agentplane`` mode.
+    oauth_issuer: str = ""
+    #: The audience a JWT must carry, when the deployment configures one.
+    oauth_audience: str = ""
+    #: The browser cookie the local identity application writes.
+    session_cookie: str = LOCAL_SESSION_COOKIE
+    #: A named connection FQN for the identity database, instead of coordinates.
+    connection: str = ""
+    db_host: str = ""
+    db_port: int = 0
+    db_username: str = ""
+    db_password: str = field(default="", repr=False)
+    db_database: str = ""
+    db_sslmode: str = ""
+    #: The identity application's own schema. Empty means ``public``.
+    db_schema: str = ""
+
+    @classmethod
+    def from_env(cls) -> IdentitySettings:
+        """Build and validate the settings from ``GHAT_IDENTITY_*`` / ``GHAT_OAUTH_*``.
+
+        Raises:
+            ValueError: The mode is unknown, or names a system whose
+                configuration is missing or contradicted by another system's.
+        """
+        issuer = (os.getenv("GHAT_OAUTH_ISSUER") or "").strip()
+        selected = (os.getenv("GHAT_IDENTITY_MODE") or "").strip().lower()
+        mode = selected or DEFAULT_IDENTITY_MODE
+        if mode not in IDENTITY_MODES:
+            raise ValueError(
+                f"GHAT_IDENTITY_MODE={mode!r} is not a registered identity system; "
+                f"choose one of: {', '.join(IDENTITY_MODES)}"
+            )
+        if issuer and not selected:
+            raise ValueError(
+                "GHAT_OAUTH_ISSUER is set but GHAT_IDENTITY_MODE is not; set "
+                "GHAT_IDENTITY_MODE=agentplane explicitly (or unset the issuer)"
+            )
+        if mode == "agentplane" and not issuer:
+            raise ValueError(
+                "GHAT_IDENTITY_MODE=agentplane requires GHAT_OAUTH_ISSUER (the "
+                "authorization server whose JWTs this deployment trusts)"
+            )
+        if mode != "agentplane" and issuer:
+            raise ValueError(
+                f"GHAT_IDENTITY_MODE={mode} conflicts with GHAT_OAUTH_ISSUER: "
+                "one deployment selects exactly one identity system"
+            )
+        connection = (os.getenv("GHAT_IDENTITY_CONNECTION") or "").strip()
+        host = (os.getenv("GHAT_IDENTITY_DB_HOST") or "").strip()
+        if connection and host:
+            raise ValueError(
+                "GHAT_IDENTITY_CONNECTION and GHAT_IDENTITY_DB_HOST both name the "
+                "identity database; set one of them"
+            )
+        return cls(
+            mode=mode,
+            oauth_issuer=issuer,
+            oauth_audience=(os.getenv("GHAT_OAUTH_AUDIENCE") or "").strip(),
+            session_cookie=(
+                os.getenv("GHAT_IDENTITY_SESSION_COOKIE") or LOCAL_SESSION_COOKIE
+            ).strip()
+            or LOCAL_SESSION_COOKIE,
+            connection=connection,
+            db_host=host,
+            db_port=_int_env("GHAT_IDENTITY_DB_PORT", 0),
+            db_username=os.getenv("GHAT_IDENTITY_DB_USER", ""),
+            db_password=os.getenv("GHAT_IDENTITY_DB_PASSWORD", ""),
+            db_database=os.getenv("GHAT_IDENTITY_DB_NAME", ""),
+            db_sslmode=os.getenv("GHAT_IDENTITY_DB_SSLMODE", ""),
+            db_schema=(os.getenv("GHAT_IDENTITY_DB_SCHEMA") or "").strip(),
+        )
+
+    @property
+    def is_local(self) -> bool:
+        """Whether the local identity application is the selected system."""
+        return self.mode == "local"
+
+    def database_for(self, application: DatabaseSettings) -> DatabaseSettings:
+        """The identity database coordinates, each unset value from *application*.
+
+        The schema is the one exception: it defaults to ``public`` because the
+        identity application owns its tables there, while the tracker keeps its
+        own in ``ghat``. Reusing the tracker's search path would make every
+        identity read look at the wrong schema.
+        """
+        return DatabaseSettings(
+            host=self.db_host or application.host,
+            port=self.db_port or application.port,
+            username=self.db_username or application.username,
+            password=self.db_password or application.password,
+            database=self.db_database or application.database,
+            sslmode=self.db_sslmode or application.sslmode,
+            schema_name=self.db_schema or "public",
         )
 
 
@@ -297,8 +430,8 @@ class ServiceSettings:
     #: them itself, which is the offline-first default.
     web_asset_base_url: str = ""
     #: Shared secret for user-app to push local enable/disable changes.
-    directory_sync_token: str = ""
-    api_key: str = ""
+    directory_sync_token: str = field(default="", repr=False)
+    api_key: str = field(default="", repr=False)
     webhook_url: str = ""
     #: TLS material for the webhook listener. GitHub requires an https callback
     #: URL with a publicly trusted certificate, so the receiver terminates TLS
@@ -410,6 +543,7 @@ class Settings:
     """All service settings, assembled once per process."""
 
     database: DatabaseSettings = field(default_factory=DatabaseSettings.from_env)
+    identity: IdentitySettings = field(default_factory=IdentitySettings.from_env)
     pool: PoolSettings = field(default_factory=PoolSettings.from_env)
     service: ServiceSettings = field(default_factory=ServiceSettings.from_env)
     logs: LogSettings = field(default_factory=LogSettings.from_env)

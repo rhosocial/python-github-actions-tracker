@@ -11,18 +11,19 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 
 ## 身份模式
 
-服务有两种身份模式，选哪一种属于部署装配的选择，业务核心不变。
+服务有三种身份模式，由部署处的 `GHAT_IDENTITY_MODE` 一次选定，之后不随请求切换；业务核心在三种模式下完全相同。
 
 | 模式 | 适用 | 身份来源 |
 |---|---|---|
 | 静态 bearer（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY`：REST、MCP 与 CLI 都以运营者身份行事 |
-| OAuth | 小型组织 | Keycloak 签发的 JWT：MCP 用 issuer 的 JWKS 本地验签，浏览器读 user-app 的会话 cookie |
+| Agentplane | 小型组织 | Keycloak 签发的 JWT：MCP 用 issuer 的 JWKS 本地验签，浏览器读 user-app 的会话 cookie |
+| Local | 运行自带 rhosocial-user 应用的部署 | 该应用的不透明会话（`RHOSOCIAL_SESSION`）与访问令牌，直接只读其身份库校验 |
 
-- **REST 只接受静态 bearer。** 浏览器会话不是 REST 凭据，REST 也没有按路由的 scope：那一个 key 就是运营者，它携带全部 scope。
-- **MCP 两者皆可。** 设置 `GHAT_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
-- **浏览器页面用会话 cookie。** web 监听器（`GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
-- 静态 bearer 部署不需要用户目录。登记关系、委托确认页与身份墓碑都属于 OAuth 模式，因为它们都以“已登录的人”为前提。
-
+- **模式是显式的。** `GHAT_IDENTITY_MODE` 必须指明身份系统：只设了 OAuth issuer 而没有显式模式会在启动时直接拒绝；没有 issuer 时默认 `static`。与环境矛盾的模式（`local` 却设了 issuer，或 `agentplane` 没设 issuer）同样在启动时拒绝。
+- **REST 跟随模式。** `local` 模式接受身份应用的不透明访问令牌（`Authorization: Bearer`）与会话 cookie；静态运营者 key 在该模式下被忽略，绝不作为回退。`static` 与 `agentplane` 部署保持原有行为。
+- **MCP 跟随模式。** `agentplane` 模式下工具调用按授权携带的 scope 放行（见 [MCP 接口](mcp.md) 的权限一节）；`local` 模式下 scope 来自访问令牌行。
+- **浏览器页面用会话 cookie。** web 监听器（`GHAT_WEB_PORT`，默认 8002）本地验证它：`agentplane` 用 issuer 的 JWKS，`local` 读身份库；请求路径上不回源 issuer。没有会话时每个访客都是匿名，控制台对所有人拒绝。
+- 静态 bearer 部署不需要用户目录。登记关系、委托确认页与身份墓碑属于有“已登录的人”的模式。
 ## 响应约定
 
 - 时间戳：全部为 UTC，ISO-8601 带显式 `+00:00` 偏移。
@@ -136,7 +137,12 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 | 变量 | 默认 | 含义 |
 |---|---|---|
 | `GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：委托页与 `/admin/capture` |
-| `GHAT_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持静态 bearer 模式 |
+| `GHAT_IDENTITY_MODE` | `static` | `static` / `agentplane` / `local`，每个部署一次选定。没有 issuer 时留空即 `static`；有 issuer 而没有显式模式时启动即拒绝 |
+| `GHAT_OAUTH_ISSUER` | 空 | `agentplane` 模式的 Keycloak issuer，如 `https://auth.example.com/realms/rhosocial`；该模式必填，其它模式设置即拒绝 |
+| `GHAT_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `GHAT_RESOURCE_URL` |
+| `GHAT_IDENTITY_SESSION_COOKIE` | `RHOSOCIAL_SESSION` | 本地身份应用写入的浏览器 cookie 名 |
+| `GHAT_IDENTITY_CONNECTION` | 空 | 本地身份库的命名连接 FQN |
+| `GHAT_IDENTITY_DB_HOST/PORT/NAME/USER/PASSWORD/SCHEMA` | 本应用数据库、`public` schema | 本地身份库坐标，逐项回落到 `GHAT_DB_*` |
 | `GHAT_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `GHAT_RESOURCE_URL` |
 | `GHAT_LOGIN_URL` | 空 | 匿名浏览器被送往的地址，如 `https://<host>:8081/auth/continue`；本服务会追加 `next=<url>`。为空则匿名页面保持匿名 |
 | `GHAT_DELEGATED_WEB_URL` | 空 | 委托链接指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供委托工具——没人能打开的链接比没有链接更糟 |

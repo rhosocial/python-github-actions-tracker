@@ -43,6 +43,7 @@ def create_web_app(
     authorize: AdminCheck | None = None,
     login_url: str = "",
     directory_sync_token: str = "",
+    directory_sync_enabled: bool = True,
     step_up: Any = None,
     asset_base_url: str = "",
 ) -> FastAPI:
@@ -69,6 +70,7 @@ def create_web_app(
         identity_resolver=identity_resolver,
         login_url=login_url,
         directory_sync_token=directory_sync_token,
+        directory_sync_enabled=directory_sync_enabled,
         asset_base_url=asset_base_url,
         **({} if step_up is None else {"step_up": step_up}),
     )

@@ -303,8 +303,12 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_IMAGE` | 发布镜像 | compose 使用的镜像；本地构建后设为 `github-actions-tracker:local` |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | 宿主发布的 webhook 端口（容器内固定 18080） |
 | `GHAT_MCP_PORT_HOST` | `8001` | 宿主发布的 MCP 端口（容器内固定 8001） |
-| `GHAT_OAUTH_ISSUER` | 空 | 浏览器/OAuth issuer，如 `https://auth.example.com/realms/rhosocial`；与 `GHAT_OAUTH_AUDIENCE` 同时设置时，web 监听器本地验证 user-app 的 `RHOSOCIAL_ACCESS` cookie |
+| `GHAT_IDENTITY_MODE` | `static` | `static` / `agentplane` / `local`，每个部署一次选定；没有 issuer 时留空即 `static`，有 issuer 而没有显式模式时启动即拒绝，与环境矛盾时同样拒绝 |
+| `GHAT_OAUTH_ISSUER` | 空 | `agentplane` 模式的 Keycloak issuer，如 `https://auth.example.com/realms/rhosocial`；与 `GHAT_OAUTH_AUDIENCE` 同时设置时，web 监听器本地验证 user-app 的 `RHOSOCIAL_ACCESS` cookie。该模式必填，其它模式设置即拒绝 |
 | `GHAT_OAUTH_AUDIENCE` | 空 | 期望的 access token audience，如 `ghat` |
+| `GHAT_IDENTITY_SESSION_COOKIE` | `RHOSOCIAL_SESSION` | 本地身份应用写入的浏览器 cookie 名 |
+| `GHAT_IDENTITY_CONNECTION` | 空 | 本地身份库的命名连接 FQN |
+| `GHAT_IDENTITY_DB_HOST/PORT/NAME/USER/PASSWORD/SCHEMA` | 本应用数据库、`public` schema | 本地身份库坐标，逐项回落到 `GHAT_DB_*` |
 | `GHAT_LOGIN_URL` | 空 | 匿名浏览器跳转的 user-app 入口，如 `http://<host>:8081/auth/continue`；tracker 会附加 `next=<url>`，留空则匿名页面保持匿名 |
 | `GHAT_RESOURCE_URL` | 空 | 本服务对外发布的完整 URL，如 `https://tracker-mcp.example.com:8001/mcp`。**公网部署 MCP 时必须设置**：`GHAT_RESOURCE_URL` 既是 OAuth 模式下的 resource 标识，也是推导 Host 白名单（防 DNS rebinding）的唯一依据；不设置则只有 loopback 的 Host 能通过，公网请求会得到 `421 Invalid Host header` |
 | `GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 `GHAT_RESOURCE_URL` 推导并附带 loopback |
@@ -312,9 +316,13 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 
 ## 凭据方式
 
-本服务的 REST 与 MCP **只提供静态 Bearer 鉴权**（`GHAT_API_KEY`）。浏览器/OAuth 是独立模式：
-设置 `GHAT_OAUTH_ISSUER` 与 `GHAT_OAUTH_AUDIENCE` 后，web 监听器读取 user-app 的
-`RHOSOCIAL_ACCESS` cookie，并用 realm 的 JWKS 本地验签。只设置 issuer 时仍按 Bearer 模式启动。
+身份系统由 `GHAT_IDENTITY_MODE` 一次选定（见 [REST 接口](rest.md#身份模式)）：
+
+- `static`（默认）：`GHAT_API_KEY` 是 REST 与 MCP 的唯一凭据。没有 key 时接口开放，仅限开发，CLI 会在启动时告警。
+- `agentplane`：Keycloak 签发的 JWT 用 issuer 的 JWKS 本地验签（`GHAT_OAUTH_ISSUER`、`GHAT_OAUTH_AUDIENCE`），浏览器读 user-app 的 `RHOSOCIAL_ACCESS` cookie。静态 key 仍守护 REST 运营者面。
+- `local`：自带 rhosocial-user 应用是权威。REST 与 MCP 接受它的不透明访问令牌，REST 与 web 页面接受它的 `RHOSOCIAL_SESSION` cookie。身份库经 `GHAT_IDENTITY_CONNECTION` / `GHAT_IDENTITY_DB_*` 只读访问；该模式忽略静态 key，配置了也会在启动时提示被忽略。
+
+capture 控制台接受带 `ghat.admin:admin` scope 的主体，`agentplane` 模式下也接受 Keycloak realm 角色 `service-admin`。运维人员应在 Keycloak 中分配该角色；user-app 的本地 RBAC 只在 user-app 内生效。
 
 capture 控制台接受带 `ghat.admin:admin` scope 或 Keycloak realm 角色 `service-admin` 的主体。
 运维人员应在 Keycloak 中分配该角色；user-app 的本地 RBAC 只在 user-app 内生效。

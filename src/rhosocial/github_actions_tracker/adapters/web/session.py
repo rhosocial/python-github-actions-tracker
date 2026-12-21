@@ -45,9 +45,15 @@ class WebSessionIdentity:
         resolver: AsyncPrincipalResolver,
         *,
         cookie_name: str = DEFAULT_SESSION_COOKIE,
+        accept_bearer: bool = True,
     ) -> None:
         self._resolver = resolver
         self._cookie_name = cookie_name
+        #: Whether an ``Authorization: Bearer`` header is also a credential.
+        #: True for the OAuth cookie (a proxy may forward the JWT), false for a
+        #: local browser session -- its resolver only understands the cookie,
+        #: and handing it an access token would just be a failed lookup.
+        self._accept_bearer = accept_bearer
 
     @property
     def cookie_name(self) -> str:
@@ -62,12 +68,15 @@ class WebSessionIdentity:
         """The bearer token the request carries, from header or cookie.
 
         The header wins: an explicit bearer is a deliberate act (a CLI or a
-        proxy), while the cookie is whatever the browser happened to hold.
+        proxy), while the cookie is whatever the browser happened to hold. In
+        local session mode the header is not consulted at all -- see
+        ``accept_bearer``.
         """
-        header = str(request.headers.get("authorization", "") or "")
-        scheme, _, value = header.partition(" ")
-        if scheme.lower() == "bearer" and value.strip():
-            return value.strip()
+        if self._accept_bearer:
+            header = str(request.headers.get("authorization", "") or "")
+            scheme, _, value = header.partition(" ")
+            if scheme.lower() == "bearer" and value.strip():
+                return value.strip()
         return request.cookies.get(self._cookie_name)
 
 

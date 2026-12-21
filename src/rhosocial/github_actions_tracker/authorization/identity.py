@@ -18,6 +18,14 @@ and none of them is worth importing a framework for:
 The order below is the rule: the claims of a verified token win, then the
 principal's own fields. A value that is missing, empty or not a string is not
 an identity -- the helper answers ``None`` rather than inventing one.
+
+One exception: a **service** principal is never keyed by its token's ``sub``.
+That subject names the service-account user Keycloak created for the client --
+an implementation detail of the client -- while the client itself is the party
+that acts. Its key therefore uses the principal's ``effective_subject`` (the
+client id), and the key records ``kind="service"`` so a stored row is not read
+back as a person. User credentials keep ``sub`` and ``kind="user"`` exactly as
+before.
 """
 
 from __future__ import annotations
@@ -31,10 +39,17 @@ __all__ = ["IdentityKey", "identity_key"]
 
 @dataclass(frozen=True)
 class IdentityKey:
-    """The two stable halves of an identity, as stored in ``ghat_users``."""
+    """The stable halves of an identity, as stored in ``ghat_users``.
+
+    ``kind`` is ``"user"`` for a person and ``"service"`` for a client acting
+    on its own. ``subject`` is the verified ``sub`` for a user; for a service
+    it is the client id, because the service-account user behind the token is
+    owned by that client rather than being the actor.
+    """
 
     issuer: str
     subject: str
+    kind: str = "user"
 
 
 def _text(value: Any) -> str | None:
@@ -76,6 +91,17 @@ def identity_key(source: Any) -> IdentityKey | None:
             getattr(source, "subject", None)
         )
 
+    kind = _text(getattr(source, "kind", None)) or "user"
+    if kind == "service":
+        # The token's ``sub`` is the service-account user; the client is the
+        # actor. ``effective_subject`` is the framework's answer, with the
+        # client id as the fallback for an older principal shape.
+        subject = (
+            _text(getattr(source, "effective_subject", None))
+            or _text(getattr(source, "client_id", None))
+            or subject
+        )
+
     if issuer is None or subject is None:
         return None
-    return IdentityKey(issuer=issuer, subject=subject)
+    return IdentityKey(issuer=issuer, subject=subject, kind=kind)

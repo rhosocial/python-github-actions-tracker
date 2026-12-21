@@ -7,12 +7,16 @@ next. REST and CLI are described in [REST interface](rest.md) and [The CLI](cli.
 ## Endpoint and authentication
 
 - Endpoint: `http://127.0.0.1:8001/mcp`, Streamable HTTP; with TLS, `https://<host>:8001/mcp`.
-- Authentication: with `GHAT_API_KEY` set, every request carries `Authorization: Bearer <key>`. Comparison
-  is constant-time; the SDK rejects a wrong token with `401`.
-- With `GHAT_OAUTH_ISSUER` set, the endpoint verifies an access token from that issuer instead (JWKS,
-  locally, with `GHAT_OAUTH_AUDIENCE` as the audience). Each tool then needs the scope listed below.
-- An empty key and no issuer disables authentication and warns at startup. Use it only on a trusted
-  network, never on the public internet.
+- Authentication follows the deployment's identity mode (`GHAT_IDENTITY_MODE`). In `static` mode
+  (the default) every request carries `Authorization: Bearer <GHAT_API_KEY>`; comparison is
+  constant-time and the SDK rejects a wrong token with `401`.
+- In `agentplane` mode the endpoint verifies an access token from `GHAT_OAUTH_ISSUER` instead
+  (JWKS, locally, with `GHAT_OAUTH_AUDIENCE` as the audience). Each tool then needs the scope
+  listed below.
+- In `local` mode the token is an opaque access token of the bundled rhosocial-user application,
+  verified against its identity database; the scopes come from the token row.
+- A deployment with no credential at all disables authentication and warns at startup. Use it
+  only on a trusted network, never on the public internet.
 - The delegated tools (`delegated_request`, `delegated_wait`, `delegated_purposes`, `delegated_status`,
   `request_repo_management`) are offered only when `GHAT_DELEGATED_WEB_URL` names the browser endpoint
   that can open the links they issue.
@@ -326,10 +330,11 @@ from `next_offset` rather than assuming one call returned everything.
 
 ## Connecting coding agents
 
-All four clients support Streamable HTTP and a static Bearer header. The examples point at one
-deployment running locally without an API key. In an OAuth deployment (`GHAT_OAUTH_ISSUER` set) the
-client uses its own OAuth flow and needs a grant that carries the scopes listed above; the static
-header examples below then do not apply.
+All four clients support Streamable HTTP and a Bearer header. The examples point at one
+deployment running locally without an API key. In an `agentplane` deployment (`GHAT_OAUTH_ISSUER`
+set) the client uses its own OAuth flow and needs a grant that carries the scopes listed above; in
+a `local` deployment the client presents an opaque access token of the identity application
+instead. The static header examples below then do not apply.
 
 ### Claude Code
 

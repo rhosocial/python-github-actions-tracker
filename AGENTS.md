@@ -13,21 +13,49 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 4. **被动式双通道**：webhook 推送只降低延迟、补历史，不是权威来源。无后台轮询、无定时任务、无队列
 5. **探针分开**：`/livez` 只证明进程活着（**零 I/O**，失败才该重启）；`/readyz` 证明这个实例现在能接请求（**一次数据库往返**，失败只摘流）。`/health`、`/healthz` 是 `/readyz` 的别名。数据库只进 readiness；GitHub 两个都不进（第三方抖动不该摘掉全部实例，探针还会烧配额，GitHub 可达性归 `ci_status`）
 
-### 部署身份模式：静态令牌 或 Keycloak OAuth
+### 部署身份模式：static / agentplane / local，一个部署只选一种
 
 本项目**始终基于 python-agentplane**，但对 **python-user 与 Keycloak 是可选依赖**：
-同一份代码支持两种身份模式，由部署装配时选择，业务核心不变。
+同一份代码支持三种身份模式，由部署装配时选择（`GHAT_IDENTITY_MODE`），业务核心不变。
+模式选定后不可切换，也绝不由请求头或工具参数逐请求选择。
 
 | 模式 | 适用 | 身份来源 | 用户管理 |
 |---|---|---|---|
-| **A. 静态令牌**（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY` / 固定 bearer | CLI 手动管理（operator） |
-| **B. OAuth** | 小型组织 | Keycloak 签发 JWT，agentplane 本地验签 | python-user 身份库 + 登记关系 |
+| **static**（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY` / 固定 bearer | CLI 手动管理（operator） |
+| **agentplane** | 小型组织 | Keycloak 签发 JWT，agentplane 本地验签 | python-user 身份库 + 登记关系 |
+| **local** | 使用 rhosocial-user 应用的部署 | `RHOSOCIAL_SESSION` 浏览器会话 / 不透明访问令牌 | rhosocial-user 身份库 |
 
-- 模式 A 不要求安装或运行 python-user、Keycloak；没有用户目录、没有登记、没有墓碑流程，operator 是唯一主体。
-- 模式 B 是显式配置：它替换适配层与装配（PrincipalResolver、身份/登记/委托页面），不改变 models / controllers / services 的流程。
-- 业务代码不得 import `rhosocial.user`；确有需要时通过注入的服务或可选适配层，并且延迟 import，缺包时给出明确错误而不是 import 崩溃。
-- Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
-- 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）。
+- 未显式设置 `GHAT_IDENTITY_MODE` 时默认 `static`；只设了 `GHAT_OAUTH_ISSUER` 而没有
+  显式模式会在启动时直接拒绝（issuer 不能替部署选身份系统）。
+  模式与环境矛盾（`local`/`static` 却设了 issuer，或 `agentplane` 没设 issuer、
+  未知模式名）同样在启动时拒绝，不做二选一。
+- `GHAT_API_KEY` 在 `agentplane` 模式下仍是 REST 的 operator 凭据；`local` 模式下它被**忽略**
+  （REST 只接受本地身份应用的会话 cookie 与不透明访问令牌，绝不回退到静态 key），配置了会在
+  启动时提示一次。`static` 模式当然仍以它为准。
+- `static` 不要求安装或运行 python-user、Keycloak；没有用户目录、没有登记、没有墓碑流程，
+  operator 是唯一主体。
+- `agentplane` 与 `local` 是显式配置：它们替换适配层与装配（PrincipalResolver、身份/登记/委托页面），
+  不改变 models / controllers / services 的流程。Keycloak 集成测试保持 opt-in
+  （`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
+- `local` 模式里，浏览器身份是 `RHOSOCIAL_SESSION` cookie，用
+  `rhosocial.user.app.local.auth.authenticate_session_async` 校验；机器身份是
+  `Authorization: Bearer` 的不透明访问令牌，用 `authenticate_access_token_async` 校验，
+  scope 来自令牌行。REST / MCP / Web 共用同一个适配器，REST 同时接受 cookie 与 bearer。
+  两者都只通过 rhosocial-user 的公开 helper 读身份库：
+  **本服务不存身份凭据，也不定义第二套用户体系**。规范 subject 是字符串
+  （local 模式为 `str(用户 id)`），`(issuer, subject)` 投影保留，issuer 用固定常量。
+- 身份库通过专用连接读取：`GHAT_IDENTITY_CONNECTION` 或 `GHAT_IDENTITY_DB_*`，
+  未设的坐标回落到本应用数据库，schema 默认 `public`（身份应用自己的 schema）。
+  只绑定所需的身份模型（账号、资料状态、会话、访问令牌），不建表、不迁移、不写。
+- 浏览器会话没有 scope 投影：委托页面只需要身份，管理台仍需显式的 scope / 角色。
+- step-up：local 模式读会话的 `elevated_until`（身份应用拥有其 TTL）；agentplane 模式
+  仍看令牌的 `auth_time` / `acr`。
+- 身份应用的启用/禁用推送端点（`/internal/users/status`）只在 agentplane 模式挂载；
+  local 模式每次校验都直接读身份库，不需要同步副本。
+- 业务代码不得 import `rhosocial.user`；唯一例外是 `authorization/local_identity.py`
+  这个可选适配层，且必须延迟 import（缺包时给出明确错误而不是 import 崩溃）。
+- 守护：`tests/app/test_identity_modes.py`（只有 local 适配层可以 import `rhosocial.user`、
+  且必须延迟；无必需的 OAuth 配置；无硬依赖声明；模式选择与矛盾拒绝）。
 
 ### 委托链接：事由必填，且只能从服务词表里选
 
@@ -408,6 +436,8 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 
 - `auth_time` 必须在 `GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）之内；
 - 配置了 `GHAT_DELEGATED_STEP_UP_ACR` 时，令牌的 `acr` 必须等于该值（例如要求 MFA）；
+- local 身份模式没有令牌 claims：改看浏览器会话的 `elevated_until`（身份应用拥有的
+  step-up 截止时间），过期或缺失同样拒绝；
 - 不满足时以 303 跳到重新认证地址：`GHAT_STEP_UP_URL`，默认由
   `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到；`next` 指回当前
   链接页面，认证完成后回到这里重新提交（决定尚未记录，链接仍是 `pending`）。

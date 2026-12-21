@@ -6,9 +6,10 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 ## 端点与认证
 
 - 端点：`http://127.0.0.1:8001/mcp`，使用 Streamable HTTP；配置 TLS 后使用 `https://<主机>:8001/mcp`。
-- 认证：配置 `GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。比较在常量时间完成，错误令牌由 SDK 以 `401` 拒绝。
-- 配置 `GHAT_OAUTH_ISSUER` 时，端点改为验证该 issuer 签发的访问令牌（本地用 JWKS 验签，`GHAT_OAUTH_AUDIENCE` 为受众）。此时每个工具还需要下表列出的 scope。
-- key 为空且未配置 issuer 表示不鉴权，启动日志会告警。仅在受信网络中使用，不能直接暴露在公网。
+- 认证跟随部署的身份模式（`GHAT_IDENTITY_MODE`）。`static` 模式（默认）下每个请求携带 `Authorization: Bearer <GHAT_API_KEY>`；比较在常量时间完成，错误令牌由 SDK 以 `401` 拒绝。
+- `agentplane` 模式下端点改为验证 `GHAT_OAUTH_ISSUER` 签发的访问令牌（本地用 JWKS 验签，`GHAT_OAUTH_AUDIENCE` 为受众）。此时每个工具还需要下表列出的 scope。
+- `local` 模式下令牌是自带 rhosocial-user 应用的不透明访问令牌，直接对照其身份库校验；scope 来自令牌行。
+- 完全没有凭据的部署不鉴权，并在启动日志中告警。仅在受信网络中使用，不能直接暴露在公网。
 - 委托类工具（`delegated_request`、`delegated_wait`、`delegated_purposes`、`delegated_status`、`request_repo_management`）只在 `GHAT_DELEGATED_WEB_URL` 指明浏览器端点时才提供——链接总得有人能打开。
 
 ## 工具与输入输出
@@ -230,9 +231,9 @@ find_runs(repository="vistart/Dockerfiles", branch="php", status="failure")
 
 ## 接入编码 Agent
 
-四款主流 agent 都支持 Streamable HTTP 与静态 Bearer。下列配置指向同一个部署，本机运行且未设置 API key。
-OAuth 部署（设置了 `GHAT_OAUTH_ISSUER`）里，客户端走自己的 OAuth 流程，令牌需携带上文列出的 scope；
-下面的静态 header 示例此时不适用。
+四款主流 agent 都支持 Streamable HTTP 与 Bearer 头。下列配置指向同一个部署，本机运行且未设置 API key。
+`agentplane` 部署（设置了 `GHAT_OAUTH_ISSUER`）里，客户端走自己的 OAuth 流程，令牌需携带上文列出的 scope；
+`local` 部署里，客户端改为出示身份应用的不透明访问令牌。下面的静态 header 示例此时不适用。
 
 ### Claude Code
 

@@ -86,3 +86,15 @@ async def test_a_rejected_credential_is_anonymous() -> None:
     principal = await identity(_Request(cookies={DEFAULT_SESSION_COOKIE: "expired"}))
 
     assert principal is None
+
+
+async def test_a_cookie_only_resolver_ignores_the_bearer_header() -> None:
+    """A local session resolver reads the cookie; the header is not its credential."""
+    resolver = _Resolver()
+    identity = WebSessionIdentity(resolver, cookie_name="RHOSOCIAL_SESSION", accept_bearer=False)
+
+    await identity(
+        _Request(headers={"authorization": "Bearer good"}, cookies={"RHOSOCIAL_SESSION": "stale"})
+    )
+
+    assert resolver.seen == ["stale"]

@@ -59,6 +59,28 @@ def _pair(source) -> tuple[str, str]:  # noqa: ANN001 - any principal shape
     return key.issuer, key.subject
 
 
+class _FabricatedPrincipal:
+    """The fields of a verified principal the identity projection reads.
+
+    Built by hand rather than imported: the projection is deliberately
+    duck-typed, and an installed framework may predate ``kind``.
+    """
+
+    def __init__(self, *, subject: str, client_id: str, kind: str = "user") -> None:
+        self.subject = subject
+        self.central_user_id = subject
+        self.client_id = client_id
+        self.kind = kind
+        self.issuer = ISSUER
+        self.claims = {"iss": ISSUER, "sub": subject}
+        self.scopes = frozenset()
+
+    @property
+    def effective_subject(self) -> str:
+        """The identity the principal acts as, as the framework projects it."""
+        return self.client_id if self.kind == "service" else self.subject
+
+
 # --- mapping ------------------------------------------------------------------
 
 
@@ -81,6 +103,23 @@ def test_agentplane_principal_maps_from_its_claims() -> None:
 def test_agentplane_principal_maps_from_its_own_fields() -> None:
     principal = AgentplanePrincipal(central_user_id="user-1", client_id="client", issuer=ISSUER)
     assert _key(principal) == IdentityKey(ISSUER, "user-1")
+
+
+def test_a_service_principal_is_keyed_by_its_client_id() -> None:
+    """A service acts as its client, not as the service-account user."""
+    service = _FabricatedPrincipal(
+        subject="service-account-svc", client_id="svc-client", kind="service"
+    )
+
+    assert _key(service) == IdentityKey(ISSUER, "svc-client", "service")
+
+
+def test_a_user_principal_keeps_its_subject_and_user_kind() -> None:
+    """An ordinary user token is projected exactly as before."""
+    key = _key(_FabricatedPrincipal(subject="user-1", client_id="web-app"))
+
+    assert key == IdentityKey(ISSUER, "user-1")
+    assert key.kind == "user"
 
 
 def test_a_static_key_or_missing_identity_has_no_key() -> None:

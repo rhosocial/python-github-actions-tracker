@@ -47,7 +47,7 @@ class AddTokenRequest(BaseModel):
     """Add token request."""
 
     name: str = Field(..., description="Token name")
-    token: str = Field(..., description="GitHub fine-grained PAT")
+    token: str = Field(..., repr=False, description="GitHub fine-grained PAT")
     repos: list[str] | None = Field(
         None,
         description="Repositories the token covers ('owner/repo'); each is subscribed "
@@ -59,7 +59,7 @@ class AddTokenRequest(BaseModel):
 class RotateTokenRequest(BaseModel):
     """Rotate token request (replace the value, keep the identity)."""
 
-    token: str = Field(..., description="New GitHub fine-grained PAT value")
+    token: str = Field(..., repr=False, description="New GitHub fine-grained PAT value")
     expires_at: datetime | None = Field(
         None,
         description="New declared expiry; omitted keeps the previous expiry",

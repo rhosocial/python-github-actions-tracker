@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from rhosocial.github_actions_tracker.config import ServiceSettings
+from rhosocial.github_actions_tracker.config import IdentitySettings, ServiceSettings
 
 
 def test_webhook_tls_defaults_to_plain_http(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -78,3 +78,21 @@ def test_the_shared_asset_base_reads_the_environment(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("GHAT_WEB_ASSET_BASE_URL", "https://cdn.example/webui")
 
     assert ServiceSettings.from_env().web_asset_base_url == "https://cdn.example/webui"
+
+
+def test_identity_settings_repr_hides_the_database_password() -> None:
+    settings = IdentitySettings(db_password="identity-db-secret")
+
+    assert "identity-db-secret" not in repr(settings)
+
+
+def test_service_settings_repr_hides_tokens_and_the_api_key() -> None:
+    settings = ServiceSettings(
+        directory_sync_token="directory-sync-secret",
+        api_key="operator-api-secret",
+    )
+
+    text = repr(settings)
+
+    assert "directory-sync-secret" not in text
+    assert "operator-api-secret" not in text

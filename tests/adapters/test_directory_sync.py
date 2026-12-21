@@ -22,12 +22,13 @@ class _Directory:
         return SimpleNamespace(id=7, is_disabled=disabled)
 
 
-def _app(token: str = "sync-secret", directory=None):
+def _app(token: str = "sync-secret", directory=None, *, enabled: bool = True):
     container = SimpleNamespace(directory=directory or _Directory())
     return build_delegated_web_app(
         container,
         store=AsyncInMemoryDelegatedLinkStore(usages=()),
         directory_sync_token=token,
+        directory_sync_enabled=enabled,
     )
 
 
@@ -80,3 +81,17 @@ def test_sync_rejects_a_malformed_payload() -> None:
         )
 
     assert response.status_code == 400
+
+
+def test_sync_is_not_mounted_in_local_identity_mode() -> None:
+    """Local mode reads the identity database directly; there is no copy to sync."""
+    directory = _Directory()
+    with TestClient(_app(directory=directory, enabled=False)) as client:
+        response = client.post(
+            "/internal/users/status",
+            headers={"x-directory-token": "sync-secret"},
+            json={"issuer": "https://issuer", "subject": "alice", "disabled": True},
+        )
+
+    assert response.status_code == 404
+    assert directory.calls == []
