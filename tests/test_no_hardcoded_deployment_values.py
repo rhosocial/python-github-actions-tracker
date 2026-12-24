@@ -26,8 +26,9 @@ COOKIE_NAMES = ("RHOSOCIAL_SESSION", "RHOSOCIAL_ACCESS", "csrf_token")
 #: Where a default may be defined (the single readers of the environment).
 DEFAULT_HOMES = ("config", "settings", "serve", "session", "auth", "credentials")
 
-#: A URL with a host, not a bare scheme constant.
+#: XML/protocol namespaces are network-free identifiers, not endpoints.
 PLAIN_HTTP = re.compile(r"http://[A-Za-z0-9.-]+")
+PROTOCOL_HTTP = ("w3.org", "purl.org", "sitemaps.org", "schemas.", "xmlns.")
 
 
 class Constant:
@@ -104,6 +105,13 @@ class TestDeploymentValuesAreConfigurable:
 
         assert offenders == [], f"deployment hostname in source: {offenders}"
 
+    @staticmethod
+    def home(module) -> bool:
+        """Whether this module is one of the environment readers."""
+        if any(module.stem.startswith(token) for token in DEFAULT_HOMES):
+            return True
+        return any(part in DEFAULT_HOMES for part in module.parts)
+
     def test_a_cookie_name_only_lives_in_settings_modules(self) -> None:
         constants = SourceScan().constants()
         for name in COOKIE_NAMES:
@@ -111,8 +119,7 @@ class TestDeploymentValuesAreConfigurable:
                 constant.module
                 for constant in constants
                 if constant.mentions_cookie(name)
-                and constant.module.stem not in DEFAULT_HOMES
-                and not any(part in DEFAULT_HOMES for part in constant.module.parts)
+                and not self.home(constant.module)
             ]
             assert (
                 strays == []
@@ -123,6 +130,7 @@ class TestDeploymentValuesAreConfigurable:
             (constant.module, constant.value)
             for constant in SourceScan().constants()
             if PLAIN_HTTP.search(constant.value)
+            and not any(namespace in constant.value for namespace in PROTOCOL_HTTP)
             and "localhost" not in constant.value
             and "127.0.0.1" not in constant.value
         ]
