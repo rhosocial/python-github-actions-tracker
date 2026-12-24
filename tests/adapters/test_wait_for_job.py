@@ -18,7 +18,7 @@ import pytest
 from agentplane_support import register_tools
 
 from rhosocial.github_actions_tracker.adapters.mcp.result import MCPToolError
-from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
+from rhosocial.github_actions_tracker.config import ServiceSettings
 from rhosocial.github_actions_tracker.core.exceptions import JobNotFoundError
 from rhosocial.github_actions_tracker.views import (
     DurationSample,
@@ -183,7 +183,7 @@ def test_the_suggestion_is_capped_and_says_so() -> None:
 
     payload = asyncio.run(_tools(query)["wait_for_job"](run_id=500))
 
-    assert payload["suggested_timeout_seconds"] == query_tools.MAX_WAIT_SECONDS
+    assert payload["suggested_timeout_seconds"] == ServiceSettings().wait_max_seconds
     assert "more than one wait" in payload["hint"]
 
 
@@ -215,4 +215,4 @@ def test_the_wait_is_bounded_by_the_deployment_limit() -> None:
 
     asyncio.run(_tools(query)["wait_for_job"](run_id=500, timeout_seconds=9_999))
 
-    assert query.calls[0]["timeout"] == query_tools.MAX_WAIT_SECONDS
+    assert query.calls[0]["timeout"] == ServiceSettings().wait_max_seconds

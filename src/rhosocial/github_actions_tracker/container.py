@@ -231,6 +231,10 @@ class Container:
             data=repositories_data,
             runs_data=runs_data,
             query=query,
+            # The callback URL a repository hook must point at before this
+            # service will manage it. Read once from the deployment's settings
+            # and handed to both controllers that compare against it.
+            webhook_url=resolved_settings.service.webhook_url,
             credential=credential,
             # Writing a secret is the one local event that makes a live snapshot
             # wrong, and it must not wait out a TTL: a delivery that arrives in
@@ -266,6 +270,7 @@ class Container:
                 repositories=repositories_data,
                 runs_data=runs_data,
                 deliveries=ledger,
+                webhook_url=resolved_settings.service.webhook_url,
                 tracker=shared_tracker,
                 database=database,
                 captures=capture_queue,

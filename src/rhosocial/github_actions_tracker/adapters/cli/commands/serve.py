@@ -7,9 +7,12 @@ import argparse
 import asyncio
 import logging
 import socket
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rhosocial.activerecord.backend.impl.postgres.async_support import run_coroutine
+
+if TYPE_CHECKING:
+    from ....config import StepUpSettings
 
 log = logging.getLogger(__name__)
 
@@ -84,11 +87,11 @@ def run(args: argparse.Namespace, api_key: str) -> None:
     _preflight_database(resolved)
 
     if len(services) > 1:
-        _serve_many(services, settings)
+        _serve_many(services, settings, step_up=resolved.step_up)
     elif services[0] == "rest":
         _serve_rest(args, settings)
     elif services[0] == "web":
-        _serve_many(services, settings, override=(args.host, args.port))
+        _serve_many(services, settings, step_up=resolved.step_up, override=(args.host, args.port))
     elif services[0] == "mcp":
         _serve_mcp(args, settings)
     elif services[0] == "webhook":
@@ -286,6 +289,7 @@ def _serve_many(
     services: tuple[str, ...],
     settings: Any,
     *,
+    step_up: StepUpSettings,
     override: tuple[str | None, int | None] | None = None,
 ) -> None:
     """Run several listeners in one process over one pool and one container.
@@ -369,7 +373,10 @@ def _serve_many(
                                     login_url=settings.login_url,
                                     directory_sync_token=settings.directory_sync_token,
                                     asset_base_url=settings.web_asset_base_url,
-                                    step_up=require_step_up(login_url=settings.login_url),
+                                    step_up=require_step_up(
+                                        step_up=step_up,
+                                        login_url=settings.login_url,
+                                    ),
                                 ),
                                 host=host,
                                 port=port,

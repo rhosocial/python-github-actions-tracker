@@ -462,6 +462,7 @@ def make_webhook_service(
         repositories=RepositoryData(database=database),
         runs_data=runs_data,
         deliveries=DeliveryLedger(database=database),
+        webhook_url="",
         tracker=tracker,
         database=database,
         captures=captures,
@@ -496,6 +497,7 @@ def make_repository_service(client: FakeGithub | None = None, **kwargs: Any):
         readers=readers,
         data=RepositoryData(),
         runs_data=runs_data,
+        webhook_url="",
         query=QueryController(
             readers=readers,
             repositories=GithubRepositories(fake),

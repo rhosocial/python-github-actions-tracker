@@ -147,6 +147,11 @@ def create_app(
     #: Which listener this app is; tests and probes read it instead of guessing
     #: from the route table.
     app.state.surface = surface
+    # The settings this listener was assembled with: the bearer key it answers
+    # with and the build stamp its probes report both come from here, so an
+    # adapter never reads the environment itself. A container handed in already
+    # carries them; without one the process settings stand at their place.
+    settings = getattr(container, "settings", None) or get_settings()
 
     # A container handed in is available from the moment the app exists, so a
     # caller that swaps the lifespan (a test driving an in-memory database) does
@@ -197,8 +202,9 @@ def create_app(
         return await call_next(request)
 
     # Authentication: the bearer check is a memory comparison, so it runs
-    # before the connection scope and answers 401 without one.
-    app.add_middleware(ApiKeyMiddleware)
+    # before the connection scope and answers 401 without one. The key is the
+    # one setting the deployment set; an empty key is the open development mode.
+    app.add_middleware(ApiKeyMiddleware, api_key=settings.service.api_key)
 
     # Metrics: counted per request, served from /metrics. Wrapped around the
     # application rather than registered as a Starlette middleware so the two
@@ -243,7 +249,7 @@ def create_app(
         return {
             "status": "alive",
             "version": __version__,
-            "build": build_info().as_dict(),
+            "build": build_info(settings.build).as_dict(),
         }
 
     @app.get("/readyz")
@@ -257,7 +263,7 @@ def create_app(
                 status_code=503,
                 content={
                     "status": "not_ready",
-                    "build": build_info().as_dict(),
+                    "build": build_info(settings.build).as_dict(),
                     "checks": {"container": "not built"},
                 },
             )
@@ -268,7 +274,7 @@ def create_app(
             content={
                 "status": "ready" if ready else "not_ready",
                 "version": __version__,
-                "build": build_info().as_dict(),
+                "build": build_info(settings.build).as_dict(),
                 "checks": report["checks"],
             },
         )

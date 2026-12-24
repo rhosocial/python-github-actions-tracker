@@ -38,7 +38,7 @@ def _credential(ref: int = 7) -> SimpleNamespace:
     return SimpleNamespace(token="ghp_test", kind="pat", ref=ref, identity="alice")
 
 
-def _service(fake: FakeGithub, *, credential=None) -> RepositoryController:
+def _service(fake: FakeGithub, *, credential=None, webhook_url: str = "") -> RepositoryController:
     runs_group = GithubRuns(fake)
     runs_data = RunData()
     run_service = RunController(runs=runs_group, runs_data=runs_data)
@@ -55,6 +55,7 @@ def _service(fake: FakeGithub, *, credential=None) -> RepositoryController:
         data=RepositoryData(),
         runs_data=runs_data,
         query=query,
+        webhook_url=webhook_url,
         credential=credential,
     )
 
@@ -113,12 +114,10 @@ class TestSubscribe:
 
 
 class TestUnsubscribe:
-    async def test_unsubscribing_drops_the_rows_and_this_services_hooks(
-        self, bound, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("GHAT_WEBHOOK_URL", "https://ci.test/hooks")
+    async def test_unsubscribing_drops_the_rows_and_this_services_hooks(self, bound) -> None:
+        hooks = "https://ci.test/hooks"
         fake = FakeGithub()
-        service = _service(fake, credential=_credential())
+        service = _service(fake, credential=_credential(), webhook_url=hooks)
         await service.subscribe_repository(REPO, create_webhook=True)
         assert len(fake.created_hooks) == 1
 
@@ -128,13 +127,11 @@ class TestUnsubscribe:
         assert await AsyncWorkflow.query().count() == 0
         assert fake.deleted_hook_ids == [1]
 
-    async def test_a_foreign_hook_is_left_alone(
-        self, bound, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("GHAT_WEBHOOK_URL", "https://ci.test/hooks")
+    async def test_a_foreign_hook_is_left_alone(self, bound) -> None:
+        hooks = "https://ci.test/hooks"
         fake = FakeGithub()
         fake.created_hooks.append({"id": 9, "config": {"url": "https://someone-else.example/h"}})
-        service = _service(fake, credential=_credential())
+        service = _service(fake, credential=_credential(), webhook_url=hooks)
         await service.subscribe_repository(REPO)
 
         await service.unsubscribe_repository(full_name=REPO)

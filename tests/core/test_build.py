@@ -8,30 +8,29 @@ the CI build number and the build time into the environment instead, and these
 tests pin how that stamp is read -- including the case where there is none,
 which must stay ``None`` rather than fall back to something that only looks like
 an answer.
+
+Reading lives in ``config.BuildSettings`` (the one module that touches the
+environment); ``build.BuildInfo`` only shapes what it was given.
 """
 
 from __future__ import annotations
 
-from rhosocial.github_actions_tracker.build import (
-    BUILT_AT_ENV,
-    NUMBER_ENV,
-    REVISION_ENV,
-    BuildInfo,
-    build_info,
-)
+from rhosocial.github_actions_tracker.build import BuildInfo, build_info
+from rhosocial.github_actions_tracker.config import BuildSettings
 
 SHA = "e5815a5f5b31df495dc69638d11602df685a0e4b"
 
 
 class TestReadingTheStamp:
     def test_a_stamped_build_is_read_whole(self) -> None:
-        info = BuildInfo.from_env(
+        settings = BuildSettings.from_env(
             {
-                REVISION_ENV: SHA,
-                NUMBER_ENV: "42",
-                BUILT_AT_ENV: "2026-10-31T02:27:51Z",
+                BuildSettings.REVISION_ENV: SHA,
+                BuildSettings.NUMBER_ENV: "42",
+                BuildSettings.BUILT_AT_ENV: "2026-10-31T02:27:51Z",
             }
         )
+        info = BuildInfo.from_settings(settings)
 
         assert info.revision == SHA
         assert info.short_revision == "e5815a5"
@@ -40,7 +39,7 @@ class TestReadingTheStamp:
         assert info.known is True
 
     def test_an_unstamped_build_reports_nothing(self) -> None:
-        info = BuildInfo.from_env({})
+        info = build_info(BuildSettings.from_env({}))
 
         assert info.known is False
         assert info.as_dict() == {
@@ -52,7 +51,9 @@ class TestReadingTheStamp:
 
     def test_blank_values_are_not_a_stamp(self) -> None:
         """An empty build argument must not become a revision of two spaces."""
-        info = BuildInfo.from_env({REVISION_ENV: "  ", NUMBER_ENV: ""})
+        info = build_info(
+            BuildSettings.from_env({BuildSettings.REVISION_ENV: "  ", BuildSettings.NUMBER_ENV: ""})
+        )
 
         assert info.revision is None
         assert info.number is None
@@ -64,6 +65,7 @@ class TestReadingTheStamp:
         assert BuildInfo().label is None
 
     def test_the_process_environment_is_the_default_source(self, monkeypatch) -> None:
-        monkeypatch.setenv(REVISION_ENV, SHA)
+        monkeypatch.setenv(BuildSettings.REVISION_ENV, SHA)
 
-        assert build_info().revision == SHA
+        assert BuildSettings.from_env().revision == SHA
+        assert build_info(BuildSettings.from_env()).revision == SHA

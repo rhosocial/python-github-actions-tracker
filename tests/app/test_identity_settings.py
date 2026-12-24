@@ -296,9 +296,6 @@ def test_the_web_session_verifies_with_the_same_identity_block(
 ) -> None:
     """``RHOSOCIAL_ACCESS`` is checked by the framework verifier, same block."""
     from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_identity
-    from rhosocial.github_actions_tracker.adapters.web.session import (
-        DEFAULT_SESSION_COOKIE,
-    )
 
     monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
     monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
@@ -307,7 +304,7 @@ def test_the_web_session_verifies_with_the_same_identity_block(
     session = _web_identity()
 
     assert session is not None
-    assert session.cookie_name == DEFAULT_SESSION_COOKIE
+    assert session.cookie_name == IdentitySettings().access_cookie
     config = session.resolver.config
     assert config.issuer == ISSUER
     assert config.audience == IdentitySettings.DEFAULT_AUDIENCE
@@ -323,14 +320,13 @@ def test_the_web_session_is_anonymous_outside_agentplane(monkeypatch: pytest.Mon
 
 
 def test_the_default_access_cookie_is_the_one_the_user_app_sets() -> None:
-    """No configuration: ``RHOSOCIAL_ACCESS``, the name the user app publishes."""
-    from rhosocial.github_actions_tracker.adapters.web.session import (
-        DEFAULT_SESSION_COOKIE,
-    )
+    """No configuration: ``RHOSOCIAL_ACCESS``, the name the user app publishes.
 
+    One definition only: the block owns the name, and the browser adapter takes
+    it as a required argument instead of repeating the literal.
+    """
     assert IdentitySettings().access_cookie == "RHOSOCIAL_ACCESS"
-    # One value, two definitions: the block and the adapter must agree.
-    assert IdentitySettings().access_cookie == DEFAULT_SESSION_COOKIE
+    assert IdentitySettings().access_cookie == IdentitySettings.DEFAULT_ACCESS_COOKIE
 
 
 def test_the_access_cookie_name_is_read_from_the_identity_block(

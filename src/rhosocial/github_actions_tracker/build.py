@@ -5,8 +5,9 @@
 answers the same thing for as long as the version is not bumped, and a
 deployment cannot tell "am I running the commit I pushed ten minutes ago?" from
 it. The image build stamps three facts into the environment instead (see
-``Dockerfile`` and ``.github/workflows/images.yml``), and this module reads them
-back for the probes and for ``ci_status``.
+``Dockerfile`` and ``.github/workflows/images.yml``); :class:`BuildSettings`
+reads them once, in ``config``, and this module only shapes that answer for the
+probes and for ``ci_status``.
 
 Nothing here is required. A checkout running under ``pytest``, or an image built
 by hand without the build arguments, reports ``None`` for every field, and every
@@ -16,24 +17,9 @@ answer, and a fabricated one is not.
 
 from __future__ import annotations
 
-import os
-from collections.abc import Mapping
 from dataclasses import dataclass
 
-#: The commit the image was built from, as passed by the publishing workflow.
-REVISION_ENV = "GHAT_BUILD_REVISION"
-#: The CI build number (the publishing workflow's run number).
-NUMBER_ENV = "GHAT_BUILD_NUMBER"
-#: When the image was built, ISO 8601 UTC.
-BUILT_AT_ENV = "GHAT_BUILD_BUILT_AT"
-
-
-def _clean(value: str | None) -> str | None:
-    """Empty and whitespace-only values are not a build stamp."""
-    if value is None:
-        return None
-    stripped = value.strip()
-    return stripped or None
+from .config import BuildSettings
 
 
 @dataclass(frozen=True)
@@ -48,13 +34,12 @@ class BuildInfo:
     built_at: str | None = None
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str] | None = None) -> BuildInfo:
-        """Read the stamp from ``environ`` (the process environment by default)."""
-        source = os.environ if environ is None else environ
+    def from_settings(cls, stamp: BuildSettings) -> BuildInfo:
+        """Shape the stamp the deployment's settings read from the image."""
         return cls(
-            revision=_clean(source.get(REVISION_ENV)),
-            number=_clean(source.get(NUMBER_ENV)),
-            built_at=_clean(source.get(BUILT_AT_ENV)),
+            revision=stamp.revision,
+            number=stamp.number,
+            built_at=stamp.built_at,
         )
 
     @property
@@ -83,20 +68,13 @@ class BuildInfo:
         }
 
 
-def build_info() -> BuildInfo:
-    """The running build.
+def build_info(stamp: BuildSettings) -> BuildInfo:
+    """The running build, from the stamp the settings own.
 
-    Read on each call rather than cached at import: the environment is the only
-    source, reading it is free, and a cached value would make the field
-    untestable exactly where it matters (the probes).
+    Read per call rather than kept as a module constant: the value belongs to
+    the deployment's settings, and a second copy here would be a second answer.
     """
-    return BuildInfo.from_env()
+    return BuildInfo.from_settings(stamp)
 
 
-__all__ = [
-    "BUILT_AT_ENV",
-    "NUMBER_ENV",
-    "REVISION_ENV",
-    "BuildInfo",
-    "build_info",
-]
+__all__ = ["BuildInfo", "build_info"]

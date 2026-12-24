@@ -8,7 +8,6 @@ read belongs in the controller, which is where the read model lives now.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal, get_args
@@ -791,16 +790,6 @@ def _to_step_record(step: AsyncStep, *, log_lines: int | None = None) -> StepRec
         log_lines=log_lines,
         failed=(step.conclusion or "").lower() in FAILED_CONCLUSIONS,
     )
-
-
-def _webhook_defaults() -> dict[str, str]:
-    """Read the webhook callback URL from the environment.
-
-    The secret is deliberately absent: it is per repository
-    (``ghat_repo_webhook_secrets``), and a global one is what made "does this
-    repository have a secret of its own?" unanswerable.
-    """
-    return {"url": _clean_str(os.getenv(ENV_WEBHOOK_URL, ""))}
 
 
 def _elapsed_seconds(

@@ -21,8 +21,6 @@ not per request: it changes only when the process's settings do.
 
 from __future__ import annotations
 
-import os
-from collections.abc import Mapping
 from typing import Any
 
 from rhosocial.agentplane.registry import (
@@ -83,11 +81,25 @@ class TrackerManifest:
         self,
         settings: Any = None,
         *,
-        environ: Mapping[str, str] | None = None,
+        identity: IdentitySettings | None = None,
     ) -> None:
         self._settings = get_settings() if settings is None else settings
-        self._environ = os.environ if environ is None else environ
-        self._identity = IdentitySettings.from_env(self._environ)
+        self._identity = self._identity_block(identity)
+
+    def _identity_block(self, identity: IdentitySettings | None) -> IdentitySettings:
+        """The identity block the settings carry, unless one was handed in.
+
+        The document is a function of the deployment's own coordinates, and the
+        identity block is the one place those names are read -- so a caller that
+        already resolved it (a test naming deprecated aliases) passes it here
+        rather than a second resolver reading the environment again.
+        """
+        if identity is not None:
+            return identity
+        declared = getattr(self._settings, "identity", None)
+        if isinstance(declared, IdentitySettings):
+            return declared
+        return get_settings().identity
 
     def service_settings(self) -> Any:
         """The service settings, whether the whole ``Settings`` or that half was given."""

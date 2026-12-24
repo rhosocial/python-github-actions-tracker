@@ -20,10 +20,11 @@ from datetime import datetime
 from typing import Any
 
 from ....build import build_info
+from ....config import get_settings
 from ....views import StreamHealth
 from ..logs import DEFAULT_TAIL, MAX_CHARS
 from ..result import error_envelope, settings_url
-from ..tools.query import MAX_LIMIT, MAX_WAIT_SECONDS
+from ..tools.query import MAX_LIMIT
 
 
 def _service_version() -> str:
@@ -405,7 +406,7 @@ class CiStatusReporter:
                     # every build, so this is what answers "is the deployment
                     # current?" -- and ``null`` means the build did not stamp
                     # itself, not that it is old.
-                    "build": build_info().as_dict(),
+                    "build": build_info(get_settings().build).as_dict(),
                 },
                 "protocols": ["mcp", "rest", "cli"],
                 "identity": {
@@ -425,7 +426,7 @@ class CiStatusReporter:
                     "page_size_max": MAX_LIMIT,
                     "log_default_tail_lines": DEFAULT_TAIL,
                     "log_max_chars": MAX_CHARS,
-                    "wait_max_seconds": MAX_WAIT_SECONDS,
+                    "wait_max_seconds": get_settings().service.wait_max_seconds,
                     "wait_budget_hint": (
                         "Size wait_for_run's timeout from the workflow's own "
                         "finished runs, not a guess: trigger_workflow reports "

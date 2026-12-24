@@ -41,9 +41,9 @@ model is told what to do instead of being left to guess.
 from __future__ import annotations
 
 import math
-import os
 from typing import Any
 
+from ....config import get_settings
 from ....views import as_utc
 from ..logs import MAX_CHARS, empty_explanation, search_log, window_log
 from ..result import (
@@ -53,12 +53,6 @@ from ..result import (
     paged,
     with_hint,
 )
-
-#: Upper bound on one ``wait_for_run`` or ``wait_for_job`` call, in seconds.
-#: Read from ``GHAT_WAIT_MAX_SECONDS`` at import of this module, which happens
-#: once per process: the advertised limit in ``ci_status`` and the clamps below
-#: can never disagree.
-MAX_WAIT_SECONDS = float(os.getenv("GHAT_WAIT_MAX_SECONDS") or 300.0)
 
 #: Upper bound on a page. Larger pages exist to be clamped, not honored.
 MAX_LIMIT = 50
@@ -656,6 +650,17 @@ class QueryReporter:
 
     def __init__(self, container: Any) -> None:
         self._container = container
+
+    @staticmethod
+    def _wait_cap() -> float:
+        """The per-call wait cap this deployment configured.
+
+        ``GHAT_WAIT_MAX_SECONDS`` is a deployment coordinate, so it is read from
+        the settings -- the one module that reads the environment -- rather than
+        copied into a constant here, where the advertised limit in ``ci_status``
+        and the clamps below could drift apart.
+        """
+        return float(get_settings().service.wait_max_seconds)
 
     async def find_runs(
         self,
@@ -1285,8 +1290,9 @@ class QueryReporter:
         Args:
             repository: ``owner/repo``.
             run_id: GitHub run id.
-            timeout_seconds: Upper bound per call, clamped to 50s so the MCP
-                transport does not time out first.
+            timeout_seconds: Upper bound per call, clamped by the deployment's
+                ``GHAT_WAIT_MAX_SECONDS`` so the MCP transport does not time
+                out first.
             poll_interval_seconds: Seconds between completion checks.
             include_jobs: Include the jobs of the final state.
 
@@ -1296,7 +1302,8 @@ class QueryReporter:
             call again".
         """
         container = self._container
-        timeout = _clamp(float(timeout_seconds), 1.0, MAX_WAIT_SECONDS)
+        cap = self._wait_cap()
+        timeout = _clamp(float(timeout_seconds), 1.0, cap)
         interval = _clamp(float(poll_interval_seconds), 1.0, 30.0)
 
         try:
@@ -1347,7 +1354,7 @@ class QueryReporter:
                     "run completes."
                 )
             else:
-                suggested = _clamp(math.ceil(sample.p90_seconds), 10.0, MAX_WAIT_SECONDS)
+                suggested = _clamp(math.ceil(sample.p90_seconds), 10.0, cap)
                 payload["suggested_timeout_seconds"] = suggested
                 hint = (
                     f"Still running after {timeout:.0f}s. The last {sample.samples} "
@@ -1355,7 +1362,7 @@ class QueryReporter:
                     f"(p90 {sample.p90_seconds:.0f}s); call wait_for_run again with "
                     f"about {suggested:.0f}s"
                 )
-                if sample.p90_seconds > MAX_WAIT_SECONDS:
+                if sample.p90_seconds > cap:
                     # The suggestion is the transport cap, not the p90: say so, or
                     # a caller takes it as "one more call is enough".
                     hint += (
@@ -1415,7 +1422,8 @@ class QueryReporter:
             ``exhausted`` means the cursor already covers the whole roster.
         """
         container = self._container
-        timeout = min(max(float(timeout_seconds), 1.0), MAX_WAIT_SECONDS)
+        cap = self._wait_cap()
+        timeout = min(max(float(timeout_seconds), 1.0), cap)
         interval = min(max(float(poll_interval_seconds), 1.0), 30.0)
 
         try:
@@ -1514,7 +1522,7 @@ class QueryReporter:
             )
             return payload
 
-        suggested = min(max(math.ceil(sample.p90_seconds), 10), MAX_WAIT_SECONDS)
+        suggested = min(max(math.ceil(sample.p90_seconds), 10), cap)
         payload["suggested_timeout_seconds"] = suggested
         hint = (
             f"No matching job finished within {timeout:.0f}s. The last "
@@ -1522,7 +1530,7 @@ class QueryReporter:
             f"{sample.p50_seconds:.0f}s (p90 {sample.p90_seconds:.0f}s); call "
             f"wait_for_job again with about {suggested:.0f}s"
         )
-        if sample.p90_seconds > MAX_WAIT_SECONDS:
+        if sample.p90_seconds > cap:
             hint += (
                 " -- that is the per-call cap; this workflow's p90 exceeds it, so "
                 "expect more than one wait"

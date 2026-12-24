@@ -29,7 +29,7 @@ from rhosocial.github_actions_tracker.adapters.mcp.scopes import (
 from rhosocial.github_actions_tracker.adapters.web.manifest import TrackerManifest
 from rhosocial.github_actions_tracker.adapters.web.security import SecurityHeaders
 from rhosocial.github_actions_tracker.agentplane_app import build_delegated_web_app
-from rhosocial.github_actions_tracker.config import ServiceSettings
+from rhosocial.github_actions_tracker.config import IdentitySettings, ServiceSettings
 
 WEB = "https://tracker.example.com"
 PUBLIC = "https://api.tracker.example.com"
@@ -51,7 +51,7 @@ def _document() -> AppManifest:
             directory_sync_token="sync-token-do-not-publish",
         )
     )
-    return TrackerManifest(settings=settings, environ=ENVIRON).build()
+    return TrackerManifest(settings=settings, identity=IdentitySettings.from_env(ENVIRON)).build()
 
 
 def _web(*, login_url: str = "") -> Any:

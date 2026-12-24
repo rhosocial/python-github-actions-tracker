@@ -4,16 +4,17 @@
 No database is involved -- the adapter only extracts a credential and hands it
 to the injected resolver, so the resolver is a recorder here and the request is
 the two mappings the adapter reads.
+
+The cookie name is the one the identity block supplies, exactly as the
+composition root passes it; this file never spells the name itself.
 """
 
 from __future__ import annotations
 
 from rhosocial.agentplane.security.base import Principal
 
-from rhosocial.github_actions_tracker.adapters.web.session import (
-    DEFAULT_SESSION_COOKIE,
-    WebSessionIdentity,
-)
+from rhosocial.github_actions_tracker.adapters.web.session import WebSessionIdentity
+from rhosocial.github_actions_tracker.config import IdentitySettings
 
 
 class _Request:
@@ -39,11 +40,16 @@ class _Resolver:
         return None
 
 
+def _identity(resolver: _Resolver) -> WebSessionIdentity:
+    """A session identity wired the way the container wires it."""
+    return WebSessionIdentity(resolver, cookie_name=IdentitySettings().access_cookie)
+
+
 async def test_the_session_cookie_is_the_credential() -> None:
     resolver = _Resolver()
-    identity = WebSessionIdentity(resolver)
+    identity = _identity(resolver)
 
-    principal = await identity(_Request(cookies={DEFAULT_SESSION_COOKIE: "good"}))
+    principal = await identity(_Request(cookies={identity.cookie_name: "good"}))
 
     assert principal is not None
     assert principal.subject == "alice"
@@ -64,7 +70,7 @@ async def test_a_bearer_header_wins_over_the_cookie() -> None:
 
 async def test_no_credential_resolves_nobody() -> None:
     resolver = _Resolver()
-    identity = WebSessionIdentity(resolver)
+    identity = _identity(resolver)
 
     assert await identity(_Request()) is None
     assert resolver.seen == [None]
@@ -72,7 +78,7 @@ async def test_no_credential_resolves_nobody() -> None:
 
 async def test_a_non_bearer_authorization_is_ignored() -> None:
     resolver = _Resolver()
-    identity = WebSessionIdentity(resolver)
+    identity = _identity(resolver)
 
     await identity(_Request(headers={"authorization": "Basic dXNlcjpwYXNz"}))
 
@@ -81,8 +87,8 @@ async def test_a_non_bearer_authorization_is_ignored() -> None:
 
 async def test_a_rejected_credential_is_anonymous() -> None:
     resolver = _Resolver()
-    identity = WebSessionIdentity(resolver)
+    identity = _identity(resolver)
 
-    principal = await identity(_Request(cookies={DEFAULT_SESSION_COOKIE: "expired"}))
+    principal = await identity(_Request(cookies={identity.cookie_name: "expired"}))
 
     assert principal is None

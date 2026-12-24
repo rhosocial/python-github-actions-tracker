@@ -29,7 +29,7 @@ from rhosocial.github_actions_tracker.adapters.mcp.server import (
     _UnboundContainer,
 )
 from rhosocial.github_actions_tracker.adapters.rest.app import create_app
-from rhosocial.github_actions_tracker.build import NUMBER_ENV, REVISION_ENV
+from rhosocial.github_actions_tracker.config import BuildSettings
 from rhosocial.github_actions_tracker.container import Container
 from rhosocial.github_actions_tracker.database import Database
 
@@ -157,8 +157,8 @@ class TestRestProbes:
     def test_both_probes_carry_the_build_stamp(self, monkeypatch) -> None:
         """``version`` cannot tell two images apart; the stamp can."""
         monkeypatch.setenv("GHAT_API_KEY", API_KEY)
-        monkeypatch.setenv(REVISION_ENV, "e5815a5f5b31df495dc69638d11602df685a0e4b")
-        monkeypatch.setenv(NUMBER_ENV, "42")
+        monkeypatch.setenv(BuildSettings.REVISION_ENV, "e5815a5f5b31df495dc69638d11602df685a0e4b")
+        monkeypatch.setenv(BuildSettings.NUMBER_ENV, "42")
         app = _app(_container(_Database()))
 
         with TestClient(app) as client:
@@ -171,8 +171,8 @@ class TestRestProbes:
 
     def test_an_unstamped_build_is_reported_as_null(self, monkeypatch) -> None:
         monkeypatch.setenv("GHAT_API_KEY", API_KEY)
-        monkeypatch.delenv(REVISION_ENV, raising=False)
-        monkeypatch.delenv(NUMBER_ENV, raising=False)
+        monkeypatch.delenv(BuildSettings.REVISION_ENV, raising=False)
+        monkeypatch.delenv(BuildSettings.NUMBER_ENV, raising=False)
         app = _app(_container(_Database()))
 
         with TestClient(app) as client:
@@ -236,7 +236,7 @@ class TestMcpProbes:
 
     def test_the_mcp_probes_report_the_build_too(self, monkeypatch) -> None:
         """An MCP-only deployment's probe must answer the same question."""
-        monkeypatch.setenv(REVISION_ENV, "e5815a5f5b31df495dc69638d11602df685a0e4b")
+        monkeypatch.setenv(BuildSettings.REVISION_ENV, "e5815a5f5b31df495dc69638d11602df685a0e4b")
 
         async def inner(scope: Any, receive: Any, send: Any) -> None:
             raise AssertionError("a probe must not reach the MCP app")

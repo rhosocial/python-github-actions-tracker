@@ -24,7 +24,6 @@ produced directly.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Awaitable, Callable
 
 from fastapi import Request
@@ -44,17 +43,18 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
 
     The key comes from the application's authorization service when the app
     published one, so the REST listener and the MCP listener compare against
-    the same value; the environment variable is the fallback for an app that
-    never wired a container (a unit test driving the middleware directly).
+    the same value. The value itself is always handed in by the application
+    factory, from ``ServiceSettings.api_key``: this layer never reads the
+    environment, so "which key does this process answer with" has one owner.
     """
 
     #: Probes, unauthenticated by necessity: an orchestrator holds no API key,
     #: and a 401 on a probe path reads as "the service is down".
     HEALTH_PATHS = frozenset({"/health", "/healthz", "/livez", "/readyz"})
 
-    def __init__(self, app: object, api_key: str | None = None) -> None:
+    def __init__(self, app: object, api_key: str) -> None:
         super().__init__(app)  # type: ignore[arg-type]
-        self.api_key = api_key or os.getenv("GHAT_API_KEY", "")
+        self.api_key = api_key
 
     async def dispatch(
         self,

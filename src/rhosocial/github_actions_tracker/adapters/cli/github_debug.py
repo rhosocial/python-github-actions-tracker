@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,14 +24,18 @@ from typing import Any
 from rhosocial.activerecord.backend.impl.postgres.async_support import run_coroutine
 
 
-def _load_token(explicit: str | None) -> str:
-    """Resolve the GitHub token from the flag, environment or local.env."""
+def _load_token(explicit: str | None, configured: str) -> str:
+    """Resolve the GitHub token from the flag, the settings, or local.env.
+
+    ``configured`` is ``ServiceSettings.debug_github_token``, which ``config``
+    read from ``GITHUB_FINE_GRAINED_TOKEN``: a debug command is still an entry
+    point, and the environment is read in exactly one module.
+    """
     if explicit:
         return explicit.strip()
 
-    env = os.getenv("GITHUB_FINE_GRAINED_TOKEN")
-    if env:
-        return env.strip()
+    if configured:
+        return configured.strip()
 
     for candidate in (Path.cwd() / "local.env", Path.cwd().parent / "local.env"):
         if candidate.is_file():
@@ -201,10 +204,13 @@ async def _paginate_org(client: Any, token: str, owner: str) -> list[dict[str, A
 
 def main(argv: list[str] | None = None) -> None:
     """CLI entry point."""
+    from ...config import get_settings
+
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    run_coroutine(_dispatch(args, _load_token(args.token), args.json))
+    configured = get_settings().service.debug_github_token
+    run_coroutine(_dispatch(args, _load_token(args.token, configured), args.json))
 
 
 if __name__ == "__main__":

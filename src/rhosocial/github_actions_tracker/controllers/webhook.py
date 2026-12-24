@@ -53,7 +53,7 @@ from ..models.webhook_delivery import (
 )
 from ..models.webhook_secret import AsyncRepoWebhookSecret
 from ..services.github.protocols import RunReader, WebhookManager
-from ..views import ENV_WEBHOOK_URL, _clean_str, _webhook_defaults
+from ..views import ENV_WEBHOOK_URL, _clean_str
 from .capture import CaptureQueueData
 from .mixins import DatabaseConnectionMixin
 from .protocols import ConnectionSource, RunFetch
@@ -128,6 +128,9 @@ class WebhookController(DatabaseConnectionMixin):
         repositories: Repository rows, looked up by the payload's ids.
         runs_data: Run and job rows.
         deliveries: The delivery ledger.
+        webhook_url: The callback URL this service publishes
+            (``GHAT_WEBHOOK_URL``), handed in by the composition root so this
+            layer never reads the environment.
         tracker: The tracker shared with the dispatch path. A run this service
             started is the one a delivery is expected for.
         database: The process's database seam, used by the enqueue of a
@@ -146,6 +149,7 @@ class WebhookController(DatabaseConnectionMixin):
         repositories: RepositoryData,
         runs_data: RunData,
         deliveries: DeliveryLedger,
+        webhook_url: str,
         tracker: RunTracker | None = None,
         database: ConnectionSource | None = None,
         captures: CaptureQueueData | None = None,
@@ -158,6 +162,10 @@ class WebhookController(DatabaseConnectionMixin):
         self._repos = repositories
         self._store = runs_data
         self._ledger = deliveries
+        #: The callback URL this service publishes (``GHAT_WEBHOOK_URL``), handed
+        #: in by the composition root. A hook whose ``config.url`` differs from
+        #: it belongs to somebody else and is never pinged or deleted.
+        self._webhook_url = webhook_url
         self._tracker = tracker
 
     # -- hooks -----------------------------------------------------------------
@@ -180,8 +188,7 @@ class WebhookController(DatabaseConnectionMixin):
             ValidationError: No URL, or no secret registered for the repository
                 and none passed.
         """
-        defaults = _webhook_defaults()
-        url = _clean_str(webhook_url) or defaults["url"]
+        url = _clean_str(webhook_url) or _clean_str(self._webhook_url)
         secret = _clean_str(webhook_secret)
         if not secret:
             repo = await self._repos.by_name(repo_full_name)
@@ -215,7 +222,7 @@ class WebhookController(DatabaseConnectionMixin):
         Returns:
             Number of hooks deleted.
         """
-        url = _webhook_defaults()["url"]
+        url = _clean_str(self._webhook_url)
         deleted = 0
         for hook in await self.list_webhooks(repo_full_name):
             config = hook.get("config") or {}
@@ -242,7 +249,7 @@ class WebhookController(DatabaseConnectionMixin):
         if await self._repos.by_name(repo_full_name) is None:
             raise RepositoryNotFoundError(f"Repository '{repo_full_name}' is not tracked")
 
-        url = _webhook_defaults()["url"]
+        url = _clean_str(self._webhook_url)
         for hook in await self.list_webhooks(repo_full_name):
             config = hook.get("config") or {}
             if url and _clean_str(config.get("url")) != url:

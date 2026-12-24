@@ -21,7 +21,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -135,6 +134,7 @@ from .adapters.web.security import SecurityHeaders
 from .authorization.identity import identity_key
 from .authorization.snapshot import WebhookDecision
 from .build import build_info
+from .config import StepUpSettings, get_settings
 from .controllers.delegated import DatabaseDelegatedLinkStore
 from .views import CAPTURE_STATE_NAMES
 
@@ -3279,6 +3279,7 @@ async def no_step_up(ctx: ActionContext) -> None:
 
 def require_step_up(
     *,
+    step_up: StepUpSettings,
     login_url: str = "",
     max_age_seconds: int | None = None,
     required_acr: str | None = None,
@@ -3290,16 +3291,18 @@ def require_step_up(
     verifies: ``auth_time`` says when the person actually authenticated, and
     ``acr`` says which authentication context the issuer used. The local session
     cookie does not answer either question, so a stale token cannot approve.
+
+    ``step_up`` is the deployment's block of those coordinates
+    (``GHAT_DELEGATED_STEP_UP_MAX_AGE``, ``GHAT_DELEGATED_STEP_UP_ACR``,
+    ``GHAT_STEP_UP_URL``); the explicit arguments are for a page that needs a
+    different policy than the rest of the deployment, and without them the
+    settings win. This factory never reads the environment itself.
     """
-    max_age = (
-        max_age_seconds
-        if max_age_seconds is not None
-        else int(os.getenv("GHAT_DELEGATED_STEP_UP_MAX_AGE", "300"))
-    )
-    acr = required_acr if required_acr is not None else os.getenv("GHAT_DELEGATED_STEP_UP_ACR", "")
+    max_age = step_up.max_age_seconds if max_age_seconds is None else max_age_seconds
+    acr = step_up.required_acr if required_acr is None else required_acr
     target = (
         step_up_url
-        or os.getenv("GHAT_STEP_UP_URL", "")
+        or step_up.url
         or (login_url.replace("/auth/continue", "/auth/step-up") if login_url else "")
     )
 
@@ -3775,6 +3778,10 @@ def build_delegated_web_app(
     #: Assembled once: the document is a function of the process settings, and
     #: a per-request build would repeat the same work for the same answer.
     document = manifest if manifest is not None else TrackerManifest().build()
+    #: The build stamp the probes report: the container's settings when it
+    #: carries them, the process settings otherwise. Either way this layer
+    #: reads no environment variable of its own.
+    stamp = getattr(getattr(container, "settings", None), "build", None) or get_settings().build
     from .adapters.web.i18n import (
         DEFAULT_LOCALE,
         LOCALE_COOKIE,
@@ -3860,7 +3867,7 @@ def build_delegated_web_app(
         return {
             "status": "alive",
             "version": __version__,
-            "build": build_info().as_dict(),
+            "build": build_info(stamp).as_dict(),
         }
 
     @web.get("/readyz")
@@ -3875,7 +3882,7 @@ def build_delegated_web_app(
             content={
                 "status": "ready" if ready else "not_ready",
                 "version": __version__,
-                "build": build_info().as_dict(),
+                "build": build_info(stamp).as_dict(),
                 "checks": report["checks"],
             },
         )

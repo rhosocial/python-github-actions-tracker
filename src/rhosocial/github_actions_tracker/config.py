@@ -96,6 +96,50 @@ class ConfigurationError(ValueError):
     """The environment describes a deployment that cannot exist."""
 
 
+@dataclass(frozen=True)
+class BuildSettings:
+    """The stamp the image build wrote into the environment.
+
+    Nothing here is required. A checkout running under ``pytest``, or an image
+    built by hand without the build arguments, reports ``None`` for every field,
+    and every surface shows the null rather than inventing a value -- "not
+    stamped" is an answer, and a fabricated one is not.
+
+    ``__version__`` is a source-tree constant, so every image of a commit answers
+    the same thing for as long as the version is not bumped; these three facts
+    are what answer "is the deployment the commit I pushed ten minutes ago?".
+    """
+
+    #: The commit the image was built from, as passed by the publishing workflow.
+    REVISION_ENV: ClassVar[str] = "GHAT_BUILD_REVISION"
+    #: The CI build number (the publishing workflow's run number).
+    NUMBER_ENV: ClassVar[str] = "GHAT_BUILD_NUMBER"
+    #: When the image was built, ISO 8601 UTC.
+    BUILT_AT_ENV: ClassVar[str] = "GHAT_BUILD_BUILT_AT"
+
+    revision: str | None = None
+    number: str | None = None
+    built_at: str | None = None
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> BuildSettings:
+        """Read the stamp from the ``GHAT_BUILD_*`` variables."""
+        values = os.environ if environ is None else environ
+        return cls(
+            revision=cls.clean(values.get(cls.REVISION_ENV)),
+            number=cls.clean(values.get(cls.NUMBER_ENV)),
+            built_at=cls.clean(values.get(cls.BUILT_AT_ENV)),
+        )
+
+    @staticmethod
+    def clean(value: str | None) -> str | None:
+        """Empty and whitespace-only values are not a build stamp."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
 class IdentitySystem(str, Enum):
     """The identity system a deployment selected for its whole lifetime.
 
@@ -474,6 +518,40 @@ class AuthSettings:
 
 
 @dataclass(frozen=True)
+class StepUpSettings:
+    """The evidence a sensitive decision needs, and where to renew it.
+
+    :func:`~rhosocial.github_actions_tracker.agentplane_app.require_step_up`
+    compares the verified access token's ``auth_time`` and ``acr`` against this
+    block, and sends a session that no longer qualifies to the issuer's
+    re-authentication page. How recent "recent" is, and which authentication
+    context counts as strong, are deployment coordinates: a bank wants 60
+    seconds and ``gold``, a homelab wants 300 and nothing.
+    """
+
+    #: ``GHAT_DELEGATED_STEP_UP_MAX_AGE``: how old the token's ``auth_time`` may
+    #: be, in seconds, for a decision that changes something.
+    max_age_seconds: int = 300
+    #: ``GHAT_DELEGATED_STEP_UP_ACR``: the ``acr`` the token must carry, e.g. an
+    #: MFA context. Empty accepts any authentication context.
+    required_acr: str = ""
+    #: ``GHAT_STEP_UP_URL``: where a session that must re-authenticate is sent.
+    #: Empty derives it from the login URL (``/auth/continue`` ->
+    #: ``/auth/step-up``), which is the user app's own layout.
+    url: str = ""
+
+    @classmethod
+    def from_env(cls) -> StepUpSettings:
+        """Build settings from the ``GHAT_DELEGATED_STEP_UP_*`` and
+        ``GHAT_STEP_UP_URL`` variables."""
+        return cls(
+            max_age_seconds=_int_env("GHAT_DELEGATED_STEP_UP_MAX_AGE", 300),
+            required_acr=os.getenv("GHAT_DELEGATED_STEP_UP_ACR", ""),
+            url=os.getenv("GHAT_STEP_UP_URL", ""),
+        )
+
+
+@dataclass(frozen=True)
 class ServiceSettings:
     """Endpoint and secret settings."""
 
@@ -515,6 +593,11 @@ class ServiceSettings:
     directory_sync_token: str = ""
     api_key: str = ""
     webhook_url: str = ""
+    #: The ambient GitHub token the two ``python -m`` debug entry points fall
+    #: back on when no ``--token`` is given (``GITHUB_FINE_GRAINED_TOKEN``).
+    #: No request path reads it: it exists so a debugging command does not have
+    #: to reach for the environment itself.
+    debug_github_token: str = ""
     #: TLS material for the webhook listener. GitHub requires an https callback
     #: URL with a publicly trusted certificate, so the receiver terminates TLS
     #: itself: a full-chain PEM (leaf first, then intermediates) plus its private
@@ -596,6 +679,7 @@ class ServiceSettings:
             directory_sync_token=os.getenv("GHAT_DIRECTORY_SYNC_TOKEN", ""),
             api_key=os.getenv("GHAT_API_KEY", ""),
             webhook_url=os.getenv("GHAT_WEBHOOK_URL", ""),
+            debug_github_token=os.getenv("GITHUB_FINE_GRAINED_TOKEN", ""),
             webhook_ssl_certfile=os.getenv("GHAT_WEBHOOK_SSL_CERTFILE", ""),
             webhook_ssl_keyfile=os.getenv("GHAT_WEBHOOK_SSL_KEYFILE", ""),
             rest_ssl_certfile=os.getenv("GHAT_REST_SSL_CERTFILE", ""),
@@ -631,6 +715,8 @@ class Settings:
     logs: LogSettings = field(default_factory=LogSettings.from_env)
     capture: CaptureSettings = field(default_factory=CaptureSettings.from_env)
     auth: AuthSettings = field(default_factory=AuthSettings.from_env)
+    step_up: StepUpSettings = field(default_factory=StepUpSettings.from_env)
+    build: BuildSettings = field(default_factory=BuildSettings.from_env)
 
 
 @lru_cache(maxsize=1)

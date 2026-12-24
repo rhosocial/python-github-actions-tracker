@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from collections.abc import Coroutine
 from pathlib import Path
@@ -26,14 +25,18 @@ from typing import Any
 from rhosocial.activerecord.backend.impl.postgres.async_support import run_coroutine
 
 
-def _load_token(explicit: str | None) -> str:
-    """Resolve the GitHub token from the flag, environment or local.env."""
+def _load_token(explicit: str | None, configured: str) -> str:
+    """Resolve the GitHub token from the flag, the settings, or local.env.
+
+    ``configured`` is ``ServiceSettings.debug_github_token``, which
+    ``config`` read from ``GITHUB_FINE_GRAINED_TOKEN``: this entry point is an
+    operator command, and it still does not reach for the environment itself.
+    """
     if explicit:
         return explicit.strip()
 
-    env = os.getenv("GITHUB_FINE_GRAINED_TOKEN")
-    if env:
-        return env.strip()
+    if configured:
+        return configured.strip()
 
     for candidate in (Path.cwd() / "local.env", Path.cwd().parent / "local.env"):
         if candidate.is_file():
@@ -152,7 +155,10 @@ async def _dispatch_inner(args: argparse.Namespace, as_json: bool, container: An
     if args.action == "token":
         service = container.token
         if args.token_command == "add":
-            token = await service.add_token(name=args.name, token=_load_token(args.token))
+            token = await service.add_token(
+                name=args.name,
+                token=_load_token(args.token, container.settings.service.debug_github_token),
+            )
             print(f"Stored token '{token.name}' (id={token.id}).")
         elif args.token_command == "list":
             _dump(await service.list_tokens(), as_json)

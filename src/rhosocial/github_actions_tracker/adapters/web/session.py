@@ -11,6 +11,10 @@ against a cached JWKS. The request path never calls the issuer.
 
 Failure is ordinary: no cookie, an expired token, a wrong audience or a wrong
 issuer all resolve to ``None``, and the page treats the visitor as anonymous.
+
+The cookie's name is not a default here: the user-facing app decides what it
+publishes, the identity block (``IdentitySettings.access_cookie``) is the one
+place that reads it, and the composition root passes it in.
 """
 
 from __future__ import annotations
@@ -20,11 +24,6 @@ from typing import Protocol
 
 from rhosocial.agentplane.security.async_ import AsyncPrincipalResolver
 from rhosocial.agentplane.security.base import Principal
-
-#: The cookie the user-facing app sets with the Keycloak access token. It is
-#: deliberately not the app's own HMAC session cookie: this service is a
-#: resource server and must verify a token it can check locally.
-DEFAULT_SESSION_COOKIE = "RHOSOCIAL_ACCESS"
 
 
 class BrowserRequest(Protocol):
@@ -44,7 +43,7 @@ class WebSessionIdentity:
         self,
         resolver: AsyncPrincipalResolver,
         *,
-        cookie_name: str = DEFAULT_SESSION_COOKIE,
+        cookie_name: str,
     ) -> None:
         self._resolver = resolver
         self._cookie_name = cookie_name
@@ -81,4 +80,4 @@ class WebSessionIdentity:
         return request.cookies.get(self._cookie_name)
 
 
-__all__ = ["DEFAULT_SESSION_COOKIE", "WebSessionIdentity"]
+__all__ = ["WebSessionIdentity"]

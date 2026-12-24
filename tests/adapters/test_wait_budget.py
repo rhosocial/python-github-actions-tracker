@@ -22,7 +22,7 @@ from typing import Any
 
 from agentplane_support import register_tools
 
-from rhosocial.github_actions_tracker.adapters.mcp.tools import query as query_tools
+from rhosocial.github_actions_tracker.config import ServiceSettings
 from rhosocial.github_actions_tracker.views import DurationSample, RunView, RunWaitView
 
 SAMPLE = DurationSample(samples=5, p50_seconds=120.0, p90_seconds=240.0)
@@ -100,7 +100,7 @@ def test_the_suggestion_is_capped_and_says_so() -> None:
 
     payload = asyncio.run(tools["wait_for_run"](repository="acme/demo", run_id=90_003))
 
-    assert payload["suggested_timeout_seconds"] == query_tools.MAX_WAIT_SECONDS
+    assert payload["suggested_timeout_seconds"] == ServiceSettings().wait_max_seconds
     assert "more than one wait" in payload["hint"]
 
 

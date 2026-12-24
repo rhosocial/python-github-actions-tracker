@@ -26,6 +26,7 @@ from mcp.server import MCPServer
 
 from ... import __version__
 from ...build import build_info
+from ...config import BuildSettings
 from .scopes import SCOPES, TOOL_SCOPES
 
 log = logging.getLogger(__name__)
@@ -576,8 +577,8 @@ class _DatabaseBoundApp:
         if scope.get("method") in ("GET", "HEAD") and path == LIVEZ_PATH:
             # No I/O: liveness answers "is the process running", and a probe
             # that touched the database would turn an outage into a restart
-            # loop. The build stamp is an environment read, not I/O.
-            await _send_json(send, 200, _probe_body("alive"))
+            # loop. The build stamp is a value the settings already hold, not I/O.
+            await _send_json(send, 200, _probe_body("alive", self._get_settings().build))
             return
         if scope.get("method") in ("GET", "HEAD") and path in READYZ_PATHS:
             await self._send_readiness(send)
@@ -633,14 +634,17 @@ class _DatabaseBoundApp:
             database = await self._connection_pool()
             await self._ensure_services(database)
         if not self._services.bound:
-            await _send_json(send, 503, _probe_body("not_ready"))
+            await _send_json(send, 503, _probe_body("not_ready", self._get_settings().build))
             return
         report = await self._services.readiness(surface="mcp")
         ready = bool(report["ready"])
         await _send_json(
             send,
             200 if ready else 503,
-            {**_probe_body("ready" if ready else "not_ready"), "checks": report["checks"]},
+            {
+                **_probe_body("ready" if ready else "not_ready", self._get_settings().build),
+                "checks": report["checks"],
+            },
         )
 
     async def _connection_pool(self) -> Any:
@@ -707,18 +711,19 @@ def _host_header(scope: Any) -> str:
     return ""
 
 
-def _probe_body(status: str) -> dict[str, Any]:
+def _probe_body(status: str, stamp: BuildSettings) -> dict[str, Any]:
     """The part of a probe answer that never depends on the database.
 
     A probe is also the cheapest place to ask "which build is this?", so the
     commit, the build number and the build time travel with it. They come from
-    the environment (see :mod:`rhosocial.github_actions_tracker.build`), which means
-    the liveness answer still touches nothing.
+    the settings the process read at startup (see
+    :mod:`rhosocial.github_actions_tracker.config`), which means the liveness
+    answer still touches nothing.
     """
     return {
         "status": status,
         "version": __version__,
-        "build": build_info().as_dict(),
+        "build": build_info(stamp).as_dict(),
     }
 
 

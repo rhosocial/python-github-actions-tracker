@@ -40,7 +40,7 @@ from ..models.webhook_secret import (
 )
 from ..services.github.payloads import GithubPayloads
 from ..services.github.protocols import RepositoryReader, RunReader, WebhookManager
-from ..views import BindingSummary, RunRecord, _clean_str, _webhook_defaults
+from ..views import BindingSummary, RunRecord, _clean_str
 from .mixins import DatabaseConnectionMixin
 from .protocols import ConnectionSource, RecordReader
 from .run import RunData
@@ -84,6 +84,10 @@ class RepositoryController(DatabaseConnectionMixin):
         data: The controller that owns repository rows.
         runs_data: The controller that owns run rows.
         query: Used to shape the runs a pull-request lookup returns.
+        webhook_url: The callback URL this service publishes
+            (``GHAT_WEBHOOK_URL``), handed in by the composition root. A hook
+            whose ``config.url`` differs from it is somebody else's, and is
+            left alone.
         credential: The ambient credential, when the process has one. It wins
             over a caller-supplied id, because in a single-PAT deployment every
             repository is bound to it.
@@ -99,6 +103,7 @@ class RepositoryController(DatabaseConnectionMixin):
         data: RepositoryData,
         runs_data: RunData,
         query: RecordReader,
+        webhook_url: str,
         credential: Any | None = None,
         kind: str = CREDENTIAL_KIND,
         on_secret_change: Callable[[], None] | None = None,
@@ -113,6 +118,10 @@ class RepositoryController(DatabaseConnectionMixin):
         self._query = query
         self._credential = credential
         self._kind = kind
+        #: The callback URL this service publishes (``GHAT_WEBHOOK_URL``). It
+        #: is passed in rather than read here: the value is a deployment
+        #: coordinate, and this layer never touches the environment.
+        self._webhook_url = webhook_url
         #: Told after a secret is written, so the process-wide authorization
         #: snapshot stops answering from the row it just replaced. A callback
         #: rather than an imported service: this layer decides *when* the fact
@@ -148,7 +157,8 @@ class RepositoryController(DatabaseConnectionMixin):
                 secret to GitHub. Requires the Administration **write**
                 permission; when GitHub refuses, the secret is returned for the
                 operator to paste instead.
-            webhook_url: Callback URL; defaults to ``GHAT_WEBHOOK_URL``.
+            webhook_url: Callback URL; defaults to the deployment's
+                ``GHAT_WEBHOOK_URL``.
             webhook_secret: The secret to register. When omitted a fresh one is
                 generated -- the point of a per-repository secret is that nobody
                 has to invent one.
@@ -679,7 +689,7 @@ class RepositoryController(DatabaseConnectionMixin):
         operator pastes it.
         """
         secret = _clean_str(supplied) or AsyncRepoWebhookSecret.generate_secret()
-        url = webhook_url or _webhook_defaults()["url"]
+        url = _clean_str(webhook_url) or _clean_str(self._webhook_url)
 
         state = STATE_UNKNOWN if _clean_str(supplied) else STATE_PENDING_USER
         async with self.connection():
@@ -775,7 +785,7 @@ class RepositoryController(DatabaseConnectionMixin):
         Best effort: a GitHub failure must not stop the local teardown, or the
         orphaned subscription could never be removed.
         """
-        prefix = _webhook_defaults()["url"]
+        prefix = _clean_str(self._webhook_url)
         if not prefix:
             logger.debug("No webhook URL configured; keeping remote hooks of '%s'", repo.full_name)
             return
