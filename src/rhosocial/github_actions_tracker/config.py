@@ -6,6 +6,13 @@ that needs a value goes through :func:`get_settings` instead of reading
 ``os.environ`` itself, so the vocabulary of variables lives in exactly one
 place.
 
+The identity block is the exception that proves the rule:
+:class:`IdentitySettings` is one object because every application of this
+organisation reads the same canonical names (``<APP>_IDENTITY_SYSTEM``,
+``<APP>_IDENTITY_OAUTH_*``, ``<APP>_IDENTITY_RESOURCE``, ``<APP>_PUBLIC_URL``),
+and a deployment that still exports one of the previous spellings must be
+understood without a second resolution path.
+
 The database defaults match the ``postgres_18`` scenario of
 ``python-activerecord-postgres/tests/config/postgres_scenarios.yaml``.
 """
@@ -13,9 +20,12 @@ The database defaults match the ``postgres_18`` scenario of
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from functools import lru_cache
 from pathlib import Path
+from typing import ClassVar
 
 
 def _load_dotenv() -> None:
@@ -80,6 +90,195 @@ def _bool_env(name: str, default: bool) -> bool:
     if raw in ("0", "false", "no", "off"):
         return False
     return default
+
+
+class ConfigurationError(ValueError):
+    """The environment describes a deployment that cannot exist."""
+
+
+class IdentitySystem(str, Enum):
+    """The identity system a deployment selected for its whole lifetime.
+
+    ``agentplane`` verifies a short-lived JWT locally against the issuer's
+    cached JWKS; ``local`` compares the static operator key. A deployment
+    selects exactly one, and no request ever selects it again.
+    """
+
+    AGENTPLANE = "agentplane"
+    LOCAL = "local"
+
+    @classmethod
+    def parse(cls, value: str) -> IdentitySystem:
+        """The member a deployment named, refused unless it is registered."""
+        selected = (value or "").strip().lower()
+        try:
+            return cls(selected)
+        except ValueError as exc:
+            allowed = ", ".join(member.value for member in cls)
+            raise ConfigurationError(
+                f"GHAT_IDENTITY_SYSTEM={value!r} is not a registered identity "
+                f"system; choose one of: {allowed}"
+            ) from exc
+
+
+@dataclass(frozen=True)
+class IdentitySettings:
+    """The canonical identity block, and the one place its names are read.
+
+    Canonical names (the same block every application of the organisation
+    publishes, prefix aside):
+
+    ``GHAT_IDENTITY_SYSTEM``
+        ``agentplane`` or ``local``. Unset is inferred from what the deployment
+        configured -- an issuer means ``agentplane``, anything else ``local`` --
+        which is what keeps a deployment that has not adopted the selector yet
+        working unchanged.
+    ``GHAT_IDENTITY_OAUTH_ISSUER``
+        The authorization server whose signatures are trusted.
+    ``GHAT_IDENTITY_OAUTH_AUDIENCE``
+        The ``aud`` a token must carry. Default ``ghat``, the id the issuer
+        binds to this application.
+    ``GHAT_IDENTITY_OAUTH_JWKS_URI``
+        Where the issuer publishes its keys. Default issuer +
+        ``/protocol/openid-connect/certs``, the Keycloak layout.
+    ``GHAT_IDENTITY_RESOURCE``
+        This surface's RFC 8707 identifier. Default ``<public_url>/mcp`` for the
+        MCP surface, the bare public URL elsewhere.
+    ``GHAT_PUBLIC_URL``
+        The deployment's own name for this host.
+
+    Deprecated aliases (kept for one release, mapped here and nowhere else):
+
+    ``GHAT_OAUTH_ISSUER``, ``GHAT_OAUTH_AUDIENCE``, ``GHAT_RESOURCE_URL`` and
+    ``GHAT_PUBLIC_BASE_URL``. **A canonical name wins** whenever it holds a
+    non-empty value; an empty canonical value counts as unset, so a deployment
+    that exports the canonical name as a blank placeholder and the alias with a
+    value still works.
+
+    Three runtime modes follow from this object, not from separate flags:
+
+    1. ``agentplane`` -- OAuth; the operator key is not consulted at all;
+    2. ``local`` with ``GHAT_API_KEY`` set -- the static operator key;
+    3. ``local`` with no key -- the unauthenticated development fallback.
+    """
+
+    #: Canonical names.
+    SYSTEM_ENV: ClassVar[str] = "GHAT_IDENTITY_SYSTEM"
+    ISSUER_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_ISSUER"
+    AUDIENCE_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_AUDIENCE"
+    JWKS_URI_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_JWKS_URI"
+    RESOURCE_ENV: ClassVar[str] = "GHAT_IDENTITY_RESOURCE"
+    PUBLIC_URL_ENV: ClassVar[str] = "GHAT_PUBLIC_URL"
+    #: The static operator key, read only in ``local`` mode.
+    OPERATOR_KEY_ENV: ClassVar[str] = "GHAT_API_KEY"
+    #: Deprecated aliases, canonical name first in every lookup below.
+    ISSUER_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_OAUTH_ISSUER",)
+    AUDIENCE_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_OAUTH_AUDIENCE",)
+    RESOURCE_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_RESOURCE_URL",)
+    PUBLIC_URL_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_PUBLIC_BASE_URL",)
+    #: The audience id the central issuer binds to this application.
+    DEFAULT_AUDIENCE: ClassVar[str] = "ghat"
+    #: Keycloak's key publication path, below the realm issuer.
+    JWKS_PATH: ClassVar[str] = "/protocol/openid-connect/certs"
+    #: Where the MCP endpoint is mounted; the default resource appends it.
+    MCP_PATH: ClassVar[str] = "/mcp"
+
+    system: IdentitySystem = IdentitySystem.LOCAL
+    issuer: str = ""
+    audience: str = DEFAULT_AUDIENCE
+    jwks_uri: str = ""
+    resource: str = ""
+    public_url: str = ""
+    #: Resolved only in ``local`` mode; always empty under ``agentplane``.
+    operator_key: str = ""
+
+    def __post_init__(self) -> None:
+        system = (
+            self.system
+            if isinstance(self.system, IdentitySystem)
+            else IdentitySystem.parse(str(self.system))
+        )
+        object.__setattr__(self, "system", system)
+        object.__setattr__(self, "issuer", self.issuer.strip().rstrip("/"))
+        object.__setattr__(self, "audience", self.audience.strip() or self.DEFAULT_AUDIENCE)
+        object.__setattr__(self, "jwks_uri", self.jwks_uri.strip())
+        object.__setattr__(self, "resource", self.resource.strip().rstrip("/"))
+        object.__setattr__(self, "public_url", self.public_url.strip().rstrip("/"))
+        if system is IdentitySystem.AGENTPLANE:
+            if not self.issuer:
+                raise ConfigurationError(
+                    f"{self.SYSTEM_ENV}={system.value} needs {self.ISSUER_ENV}"
+                )
+            if not self.surface_resource:
+                raise ConfigurationError(
+                    f"{self.SYSTEM_ENV}={system.value} needs {self.RESOURCE_ENV} "
+                    f"(or {self.PUBLIC_URL_ENV})"
+                )
+            # One deployment selects exactly one identity system: the static key
+            # is neither a fallback nor something to compare against later.
+            object.__setattr__(self, "operator_key", "")
+        else:
+            # ``local`` trusts no issuer, so it keeps no OAuth coordinate around:
+            # a value nobody verified is exactly what a later request would fall
+            # back to by accident.
+            object.__setattr__(self, "issuer", "")
+            object.__setattr__(self, "jwks_uri", "")
+        if not self.jwks_uri and self.issuer:
+            object.__setattr__(self, "jwks_uri", self.issuer + self.JWKS_PATH)
+
+    @property
+    def uses_oauth(self) -> bool:
+        """Whether tokens are verified locally against the issuer's JWKS."""
+        return self.system is IdentitySystem.AGENTPLANE
+
+    @property
+    def surface_resource(self) -> str:
+        """The RFC 8707 identifier: declared, else ``<public_url>/mcp``."""
+        if self.resource:
+            return self.resource
+        if self.public_url:
+            return self.public_url + self.MCP_PATH
+        return ""
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> IdentitySettings:
+        """Read the block, canonical names first, aliases second."""
+        values = os.environ if environ is None else environ
+        issuer = cls.lookup(values, (cls.ISSUER_ENV, *cls.ISSUER_ALIASES))
+        declared = cls.lookup(values, (cls.SYSTEM_ENV,))
+        system = IdentitySystem.parse(declared) if declared else cls.infer_system(issuer)
+        return cls(
+            system=system,
+            issuer=issuer,
+            audience=cls.lookup(values, (cls.AUDIENCE_ENV, *cls.AUDIENCE_ALIASES)),
+            jwks_uri=cls.lookup(values, (cls.JWKS_URI_ENV,)),
+            resource=cls.lookup(values, (cls.RESOURCE_ENV, *cls.RESOURCE_ALIASES)),
+            public_url=cls.lookup(values, (cls.PUBLIC_URL_ENV, *cls.PUBLIC_URL_ALIASES)),
+            operator_key=(
+                cls.lookup(values, (cls.OPERATOR_KEY_ENV,))
+                if system is IdentitySystem.LOCAL
+                else ""
+            ),
+        )
+
+    @classmethod
+    def infer_system(cls, issuer: str) -> IdentitySystem:
+        """The system an unset selector implies.
+
+        ``agentplane`` is what a deployment that already trusts an issuer means;
+        everything else is ``local``, and no key on top of it is the
+        unauthenticated development fallback.
+        """
+        return IdentitySystem.AGENTPLANE if issuer else IdentitySystem.LOCAL
+
+    @staticmethod
+    def lookup(values: Mapping[str, str], names: tuple[str, ...]) -> str:
+        """The first non-empty value among *names*, canonical name first."""
+        for name in names:
+            raw = (values.get(name) or "").strip()
+            if raw:
+                return raw
+        return ""
 
 
 @dataclass(frozen=True)
@@ -409,6 +608,7 @@ class ServiceSettings:
 class Settings:
     """All service settings, assembled once per process."""
 
+    identity: IdentitySettings = field(default_factory=IdentitySettings.from_env)
     database: DatabaseSettings = field(default_factory=DatabaseSettings.from_env)
     pool: PoolSettings = field(default_factory=PoolSettings.from_env)
     service: ServiceSettings = field(default_factory=ServiceSettings.from_env)

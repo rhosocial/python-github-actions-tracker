@@ -28,7 +28,17 @@ class _Inner:
 
 @pytest.fixture(autouse=True)
 def _anonymous_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("GHAT_API_KEY", "GHAT_OAUTH_ISSUER", "GHAT_RESOURCE_URL"):
+    for name in (
+        "GHAT_API_KEY",
+        "GHAT_OAUTH_ISSUER",
+        "GHAT_RESOURCE_URL",
+        "GHAT_IDENTITY_SYSTEM",
+        "GHAT_IDENTITY_OAUTH_ISSUER",
+        "GHAT_IDENTITY_OAUTH_AUDIENCE",
+        "GHAT_IDENTITY_OAUTH_JWKS_URI",
+        "GHAT_IDENTITY_RESOURCE",
+        "GHAT_PUBLIC_URL",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 

@@ -12,7 +12,7 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
 | `GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `GHAT_POOL_MIN/MAX` | `1` / `10` | pool; scoped **per database operation** — a controller wraps each SQL statement in `async with self.connection()`. `wait_for_run` holds no connection while waiting on GitHub; only concurrent SQL needs a slot |
-| `GHAT_API_KEY` | empty | Bearer for REST / MCP; empty means no auth (warns at startup) |
+| `GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup). **Not consulted under `GHAT_IDENTITY_SYSTEM=agentplane`** |
 | `GHAT_AUTH_CACHE_TTL_SECONDS` | `30` | lifetime of the auth snapshot. `0` disables the cache and falls back to the per-request lookup (a rollback switch); see the [probes section of operations](operations.md#probes) |
 | `GHAT_AUTH_CACHE_MAX_ENTRIES` | `50000` | cap on repositories in the snapshot; exceeding it is reported, not silently dropped |
 | `GHAT_AUTH_CACHE_REFRESH_BACKOFF_SECONDS` | `5` | how long a failed refresh waits before another request may retry |
@@ -27,7 +27,7 @@ values follow the session time zone, which is the server's setting.
   `webhook rotate-secret --name owner/repo`, which also pushes it to the hook.
   A repository without one is refused with `secret_not_configured`. |
 | `GHAT_WEBHOOK_URL` | empty | default callback URL |
-| `GHAT_PUBLIC_BASE_URL` | empty | prefix for absolute action URLs |
+| `GHAT_PUBLIC_URL` | empty | the deployment's own absolute URL: prefix for absolute action URLs, the default basis of the MCP resource, and the hostname the webhook certificate is checked against |
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook TLS; empty means plain HTTP |
 | `GHAT_REST_SSL_CERTFILE/KEYFILE` | empty | REST TLS; empty means plain HTTP |
 | `GHAT_MCP_SSL_CERTFILE/KEYFILE` | empty | MCP TLS; empty means plain HTTP |
@@ -37,7 +37,11 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_WEBHOOK_SSL_CRLFILE` | empty | revocation list to consult (local, no network) |
 | `GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS` | `30` | how near expiry is worth a warning |
 | `GHAT_WEBHOOK_SSL_CHECK_OCSP` | `0` | `1` asks the responder about revocation, bounded and soft-fail |
-| `GHAT_RESOURCE_URL` | empty | the full URL this MCP server is published as, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required when MCP is public**: it derives the Host/Origin allowlist the SDK enforces, and the check cannot derive it any other way |
+| `GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) or `local` (the static operator key). Unset follows what the deployment configured: an issuer means `agentplane`, anything else `local`; `local` with no key is the unauthenticated development fallback. One deployment selects one system |
+| `GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens this service verifies (cached JWKS, never a call back to the issuer on the request path). Required when the system is `agentplane` |
+| `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
+| `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
+| `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | this surface's RFC 8707 resource identifier, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required when MCP is public**: it derives the Host/Origin allowlist the SDK enforces |
 | `GHAT_MCP_ALLOWED_HOSTS` | empty | extra `Host` values (comma-separated, `example.com:*` for a wildcard port). Defaults to the resource's host plus loopback |
 | `GHAT_MCP_ALLOWED_ORIGINS` | empty | extra `Origin` values. Defaults to the resource's origin; only checked when a request carries an `Origin` |
 | `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed events |
@@ -68,3 +72,21 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_BUILD_REVISION` | empty | written by the image build; reported by `/livez`, `/readyz` and `ci_status` |
 | `GHAT_BUILD_NUMBER` | empty | the publishing workflow's run number |
 | `GHAT_BUILD_BUILT_AT` | empty | build timestamp, ISO 8601 UTC |
+
+### Deprecated identity names
+
+One release keeps these spellings working, mapped onto the canonical block above
+in one place (`config.IdentitySettings`). A canonical name holding a non-empty
+value wins; a blank canonical value counts as unset, so a deployment that only
+exports the old spelling keeps running.
+
+| deprecated | replaced by |
+|---|---|
+| `GHAT_OAUTH_ISSUER` | `GHAT_IDENTITY_OAUTH_ISSUER` |
+| `GHAT_OAUTH_AUDIENCE` | `GHAT_IDENTITY_OAUTH_AUDIENCE` |
+| `GHAT_RESOURCE_URL` | `GHAT_IDENTITY_RESOURCE` |
+| `GHAT_PUBLIC_BASE_URL` | `GHAT_PUBLIC_URL` |
+
+`GHAT_MCP_ALLOWED_HOSTS` / `GHAT_MCP_ALLOWED_ORIGINS` are **not** aliases: they
+stay as explicit overrides of the transport allowlist.
+

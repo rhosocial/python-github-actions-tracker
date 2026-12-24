@@ -178,10 +178,11 @@ def _transport_security(resource: str) -> Any | None:
     server-side log line naming the cause.
 
     The allowlist is derived from the resource this app is published as
-    (``GHAT_RESOURCE_URL``), which is the one value a public deployment already
-    has to get right; ``GHAT_MCP_ALLOWED_HOSTS`` / ``GHAT_MCP_ALLOWED_ORIGINS``
-    override it for unusual shapes. Loopback entries are always kept, because a
-    local probe is the first thing anyone runs after a deploy.
+    (``GHAT_IDENTITY_RESOURCE``, else ``<GHAT_PUBLIC_URL>/mcp``), which is the
+    one value a public deployment already has to get right;
+    ``GHAT_MCP_ALLOWED_HOSTS`` / ``GHAT_MCP_ALLOWED_ORIGINS`` override it for
+    unusual shapes. Loopback entries are always kept, because a local probe is
+    the first thing anyone runs after a deploy.
 
     Returns ``None`` when nothing names a public host, which leaves the
     library's own loopback default in place instead of narrowing it.
@@ -208,34 +209,37 @@ def _transport_security(resource: str) -> Any | None:
     )
 
 
-def _oauth_verifier(issuer: str, resource: str, audience: str | None) -> Any:
+def _oauth_verifier(identity: Any) -> Any:
     """A JWKS-backed verifier for the configured issuer.
 
     The MCP SDK verifies tokens itself; this adapter is what turns the central
-    issuer into that verification. The audience is the logical API id when the
-    deployment configures one, because Keycloak binds ``aud`` to a client
-    scope rather than to the endpoint URL.
+    issuer into that verification. It is built from the canonical identity
+    block (:class:`~rhosocial.github_actions_tracker.config.IdentitySettings`),
+    so the issuer, the key publication URL and the audience are the same values
+    the web surface verifies against. The audience is the logical API id
+    (``ghat``) the deployment configures, because Keycloak binds ``aud`` to a
+    client scope rather than to the endpoint URL.
     """
-    from rhosocial.agentplane.security import JwksCache, JwtTokenVerifier
+    from rhosocial.agentplane.security import AsyncJwksCache, JwtTokenVerifier
 
-    jwks = JwksCache(issuer.rstrip("/") + "/protocol/openid-connect/certs")
+    jwks = AsyncJwksCache(identity.jwks_uri)
     # The verifier refuses a plain-http resource that is not loopback, because a
     # token's audience could then be swapped in transit. Local development still
     # serves this endpoint over http on a LAN name, so the *identifier* handed to
     # the verifier is a stable https one; aud is checked against the configured
     # audience, and the SDK's resource comparison is disabled for this service.
-    identifier = resource
-    if resource.startswith("http://") and not any(
-        marker in resource for marker in ("localhost", "127.0.0.1", "[::1]")
+    identifier = identity.surface_resource
+    if identifier.startswith("http://") and not any(
+        marker in identifier for marker in ("localhost", "127.0.0.1", "[::1]")
     ):
         # Keep the same host and path; only the scheme changes, so the verifier
         # still identifies this one deployment.
-        identifier = "https://" + resource[len("http://") :]
+        identifier = "https://" + identifier[len("http://") :]
     return JwtTokenVerifier(
         jwks,
-        issuer=issuer,
+        issuer=identity.issuer,
         resource=identifier,
-        audience=[audience] if audience else None,
+        audience=[identity.audience] if identity.audience else None,
     )
 
 
@@ -251,24 +255,29 @@ def create_mcp_app(
 ) -> Any:
     """Create MCP ASGI application.
 
-    Three authentication modes, chosen by what the deployment configured:
+    Three authentication modes, chosen by the identity block the deployment
+    selected (:class:`~rhosocial.github_actions_tracker.config.IdentitySettings`):
 
-    OAuth 2.1
-        ``verifier`` and ``GHAT_OAUTH_ISSUER`` are both set.  The central
-        authorization server is the source of identity.
+    OAuth 2.1 (``GHAT_IDENTITY_SYSTEM=agentplane``)
+        A verifier and the canonical issuer are both resolved. The central
+        authorization server is the source of identity, verified locally. The
+        static operator key is **not consulted** in this mode.
 
-    static bearer
-        ``GHAT_API_KEY`` is set.  The MCP endpoint enforces the same
-        ``Authorization: Bearer`` key REST uses.  This is the mode used until
-        an authorization server exists.
+    static bearer (``GHAT_IDENTITY_SYSTEM=local`` with ``GHAT_API_KEY``)
+        The MCP endpoint enforces the same ``Authorization: Bearer`` key REST
+        uses.
 
     unauthenticated (development only)
-        Neither is configured.  The server serves every tool to every caller,
-        so a warning is logged and the deployment must not expose it.
+        ``local`` mode with no key. The server serves every tool to every
+        caller, so a warning is logged and the deployment must not expose it.
 
     Args:
-        verifier: CredentialSource for OAuth token verification.
-        resource_url: Public URL of this MCP resource server.
+        verifier: CredentialSource for OAuth token verification. ``None``
+            builds one from the identity block when that block selects
+            ``agentplane``.
+        resource_url: Public URL of this MCP resource server. ``None`` reads
+            the identity block (``GHAT_IDENTITY_RESOURCE``, else
+            ``<GHAT_PUBLIC_URL>/mcp``).
         container: The controllers to serve from, when the caller already built
             them (``serve all``, a test). Without one the app builds them on the
             first request, which is the ``serve mcp`` path.
@@ -292,9 +301,9 @@ def create_mcp_app(
     from rhosocial.agentplane.security import ServiceConfig
     from rhosocial.agentplane.shell.mcp import auth_settings, build_mcp_app
 
-    if backchannel is None:
-        from ...config import get_settings
+    from ...config import IdentitySettings, get_settings
 
+    if backchannel is None:
         backchannel = get_settings().service.mcp_backchannel
     if backchannel:
         session_idle_timeout = _backchannel_idle_timeout(session_idle_timeout, delegated_store)
@@ -303,16 +312,11 @@ def create_mcp_app(
     if container is not None:
         services.bind(container)
 
-    configured_resource = resource_url or os.getenv("GHAT_RESOURCE_URL")
-    issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
-    audience = os.getenv("GHAT_OAUTH_AUDIENCE", "")
+    identity = IdentitySettings.from_env()
+    configured_resource = resource_url or identity.surface_resource
 
-    if verifier is None and issuer:
-        verifier = _oauth_verifier(
-            issuer,
-            configured_resource or "https://tracker.example.com/mcp",
-            audience or None,
-        )
+    if verifier is None and identity.uses_oauth:
+        verifier = _oauth_verifier(identity)
 
     # What the authenticated branches add on top of the library's defaults. A
     # bare ``None`` for the session cap means "leave the library's", not
@@ -324,14 +328,14 @@ def create_mcp_app(
         if max_sessions is not None:
             transport["max_sessions"] = max_sessions
 
-    if verifier is not None and issuer:
-        resource = configured_resource or "https://tracker.example.com/mcp"
+    if verifier is not None and identity.uses_oauth:
+        resource = configured_resource or identity.surface_resource
         config = ServiceConfig(
             resource=resource,
             scopes=SCOPES,
             tool_scopes=TOOL_SCOPES,
         )
-        auth = auth_settings(issuer, resource)
+        auth = auth_settings(identity.issuer, resource)
         server = create_mcp_server(
             auth=auth,
             token_verifier=verifier,
@@ -351,7 +355,9 @@ def create_mcp_app(
             delegated_store=delegated_store,
         )
 
-    api_key = os.getenv("GHAT_API_KEY", "")
+    # ``local`` mode: the operator key, and nothing else. In ``agentplane`` mode
+    # this value is already empty, so the key is never even compared.
+    api_key = identity.operator_key
     if api_key:
         from ...authorization import AuthorizationService
         from .auth import StaticBearerCredentialSource
@@ -392,9 +398,10 @@ def create_mcp_app(
         )
 
     log.warning(
-        "MCP bearer verification is disabled: no static bearer key and no OAuth "
-        "verifier are configured, so every tool is reachable without a "
-        "credential. Set GHAT_API_KEY before exposing this port publicly."
+        "MCP bearer verification is disabled: GHAT_IDENTITY_SYSTEM is not "
+        "agentplane and GHAT_API_KEY is empty, so every tool is reachable "
+        "without a credential. Set GHAT_API_KEY before exposing this port "
+        "publicly, or configure the canonical identity block."
     )
     # The access feature speaks agentplane's principal (``subject`` / ``scopes``),
     # not the library's token-shaped one: this is the identity a tool sees.

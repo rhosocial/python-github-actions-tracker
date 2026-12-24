@@ -197,6 +197,7 @@ def test_repository_errors_do_not_send_a_user_to_the_operator_rest_path(monkeypa
     ``action_url`` is published for repository/credential errors.
     """
     monkeypatch.delenv("GHAT_PUBLIC_BASE_URL", raising=False)
+    monkeypatch.delenv("GHAT_PUBLIC_URL", raising=False)
     set_request_origin("https", "tracker.example.com")
 
     assert error_result(RepositoryNotFoundError("x"))["error"].get("action_url") is None

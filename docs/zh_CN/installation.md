@@ -281,7 +281,12 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听 |
 | *(webhook secret)* | — | **不是环境变量。** 每个仓库在 `ghat_repo_webhook_secrets` 里有自己的 secret；用 `webhook rotate-secret --name owner/repo` 生成/轮换，该命令会同时推送到该仓库的 hook。没有 secret 的仓库会被以 `secret_not_configured` 拒绝 |
 | `GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时的默认回调 URL |
-| `GHAT_PUBLIC_BASE_URL` | 空 | MCP action URL 的绝对前缀 |
+| `GHAT_PUBLIC_URL` | 空 | 部署对自己的绝对 URL：action URL 前缀、MCP resource 的默认来源、证书主机名的来源 |
+| `GHAT_IDENTITY_SYSTEM` | 推断 | `agentplane`（中心发行者 JWT，本地验签）/ `local`（静态密钥）。未设置时有 issuer 即 `agentplane`，否则 `local` |
+| `GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 本地验签的发行者；`agentplane` 模式必填 |
+| `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud` |
+| `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
+| `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | 本面的 RFC 8707 resource 标识；也是 MCP Host/Origin 白名单的依据 |
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | 空 | webhook 的 fullchain 与私钥路径；空表示明文 HTTP |
 | `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | 订阅的 webhook 事件 |
 | `GHAT_WAIT_MAX_SECONDS` | `300` | `wait_for_run` 或 `wait_for_job` 单次可等待的上限（`timeout_seconds` 默认 45 秒，超过会被截断）。工具回报的 `p50/p90` 与 `suggested_timeout_seconds` 也受它约束 |
@@ -303,18 +308,21 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_IMAGE` | 发布镜像 | compose 使用的镜像；本地构建后设为 `github-actions-tracker:local` |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | 宿主发布的 webhook 端口（容器内固定 18080） |
 | `GHAT_MCP_PORT_HOST` | `8001` | 宿主发布的 MCP 端口（容器内固定 8001） |
-| `GHAT_OAUTH_ISSUER` | 空 | 浏览器/OAuth issuer，如 `https://auth.example.com/realms/rhosocial`；与 `GHAT_OAUTH_AUDIENCE` 同时设置时，web 监听器本地验证 user-app 的 `RHOSOCIAL_ACCESS` cookie |
-| `GHAT_OAUTH_AUDIENCE` | 空 | 期望的 access token audience，如 `ghat` |
+| `GHAT_OAUTH_ISSUER`、`GHAT_OAUTH_AUDIENCE` | 已弃用 | `GHAT_IDENTITY_OAUTH_ISSUER` / `GHAT_IDENTITY_OAUTH_AUDIENCE` 的别名；canonical 非空时压过别名 |
 | `GHAT_LOGIN_URL` | 空 | 匿名浏览器跳转的 user-app 入口，如 `http://<host>:8081/auth/continue`；tracker 会附加 `next=<url>`，留空则匿名页面保持匿名 |
-| `GHAT_RESOURCE_URL` | 空 | 本服务对外发布的完整 URL，如 `https://tracker-mcp.example.com:8001/mcp`。**公网部署 MCP 时必须设置**：`GHAT_RESOURCE_URL` 既是 OAuth 模式下的 resource 标识，也是推导 Host 白名单（防 DNS rebinding）的唯一依据；不设置则只有 loopback 的 Host 能通过，公网请求会得到 `421 Invalid Host header` |
-| `GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 `GHAT_RESOURCE_URL` 推导并附带 loopback |
-| `GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`（逗号分隔）。默认由 `GHAT_RESOURCE_URL` 推导；只在请求带 `Origin` 头时校验 |
+| `GHAT_RESOURCE_URL` | 已弃用 | `GHAT_IDENTITY_RESOURCE` 的别名；canonical 非空时压过别名 |
+| `GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 resource 推导并附带 loopback |
+| `GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`（逗号分隔）。默认由 resource 推导；只在请求带 `Origin` 头时校验 |
+
+`GHAT_PUBLIC_BASE_URL` 是 `GHAT_PUBLIC_URL` 的已弃用别名：再保留一个发布周期，
+canonical 名称非空时压过它。
 
 ## 凭据方式
 
-本服务的 REST 与 MCP **只提供静态 Bearer 鉴权**（`GHAT_API_KEY`）。浏览器/OAuth 是独立模式：
-设置 `GHAT_OAUTH_ISSUER` 与 `GHAT_OAUTH_AUDIENCE` 后，web 监听器读取 user-app 的
-`RHOSOCIAL_ACCESS` cookie，并用 realm 的 JWKS 本地验签。只设置 issuer 时仍按 Bearer 模式启动。
+身份块选 `local` 时，REST 与 MCP 接受**静态操作员密钥**（`GHAT_API_KEY`）；选
+`agentplane` 时接受 **Keycloak 签发的 JWT**，此时静态密钥完全不参与。web 监听器读取
+user-app 的 `RHOSOCIAL_ACCESS` cookie，并用同一身份块（同 issuer / audience / JWKS
+地址）在本地验签，因此两个面不会指向不同的部署。
 
 capture 控制台接受带 `ghat.admin:admin` scope 或 Keycloak realm 角色 `service-admin` 的主体。
 运维人员应在 Keycloak 中分配该角色；user-app 的本地 RBAC 只在 user-app 内生效。

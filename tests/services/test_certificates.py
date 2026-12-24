@@ -381,6 +381,7 @@ class TestWhereTheHostnameComesFrom:
         from types import SimpleNamespace
 
         monkeypatch.delenv("GHAT_PUBLIC_BASE_URL", raising=False)
+        monkeypatch.delenv("GHAT_PUBLIC_URL", raising=False)
         settings = SimpleNamespace(
             service=SimpleNamespace(
                 webhook_ssl_hostname="", webhook_url="https://ci.example.com:18080/hook"
@@ -393,6 +394,7 @@ class TestWhereTheHostnameComesFrom:
         from types import SimpleNamespace
 
         monkeypatch.delenv("GHAT_PUBLIC_BASE_URL", raising=False)
+        monkeypatch.delenv("GHAT_PUBLIC_URL", raising=False)
         settings = SimpleNamespace(service=SimpleNamespace(webhook_ssl_hostname="", webhook_url=""))
 
         assert hostname_of(settings) is None

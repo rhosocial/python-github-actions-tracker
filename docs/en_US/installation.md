@@ -293,13 +293,18 @@ default prefix for the webhook callback URL.
 | `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
 | `GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `GHAT_POOL_MIN/MAX` | `1` / `10` | pool scoped per database operation; long waits hold none; see [the pool](operations.md#connections-and-webhook-capture) |
-| `GHAT_API_KEY` | empty | Bearer for REST / MCP; empty means no auth (warns at startup), mandatory on the public internet |
+| `GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup), mandatory on the public internet. Not consulted under `GHAT_IDENTITY_SYSTEM=agentplane` |
 | `GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST listener |
 | `GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP listener |
 | `GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
 | *(webhook secret)* | — | **Not an environment variable.** Each repository stores its own secret in `ghat_repo_webhook_secrets`; create or rotate it with `webhook rotate-secret --name owner/repo`, which also pushes it to the hook. A repository without one is refused with `secret_not_configured` |
 | `GHAT_WEBHOOK_URL` | empty | default callback URL for creating a webhook |
-| `GHAT_PUBLIC_BASE_URL` | empty | absolute prefix for MCP action URLs |
+| `GHAT_PUBLIC_URL` | empty | the deployment's absolute URL: prefix for action URLs, default basis of the MCP resource, certificate hostname source |
+| `GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) / `local` (static key). Unset: an issuer means `agentplane`, anything else `local` |
+| `GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens are verified locally; required for `agentplane` |
+| `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
+| `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
+| `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | this surface's RFC 8707 resource identifier; also the basis of the MCP Host/Origin allowlist |
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook fullchain and key paths; empty means plain HTTP |
 | `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed webhook events |
 | `GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call (`timeout_seconds` defaults to 45 seconds); reported `p50`/`p90` and `suggested_timeout_seconds` follow it |
@@ -323,21 +328,25 @@ default prefix for the webhook callback URL.
 | `GHAT_IMAGE` | published image | the image compose uses; set to `github-actions-tracker:local` for a local build |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | host-published webhook port (18080 in the container) |
 | `GHAT_MCP_PORT_HOST` | `8001` | host-published MCP port (8001 in the container) |
-| `GHAT_OAUTH_ISSUER` | empty | browser/OAuth issuer, e.g. `https://auth.example.com/realms/rhosocial`. With `GHAT_OAUTH_AUDIENCE` set, the web listener verifies the user-app's `RHOSOCIAL_ACCESS` cookie locally |
-| `GHAT_OAUTH_AUDIENCE` | empty | expected access-token audience, e.g. `ghat` |
+| `GHAT_OAUTH_ISSUER`, `GHAT_OAUTH_AUDIENCE` | deprecated | aliases of `GHAT_IDENTITY_OAUTH_ISSUER` / `GHAT_IDENTITY_OAUTH_AUDIENCE`; canonical names win when non-empty |
 | `GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status`; empty disables the endpoint |
 | `GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
-| `GHAT_RESOURCE_URL` | empty | the full URL this MCP server is published as, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required for a public MCP deployment**: it is both the resource identifier for an OAuth verifier, when one is configured, and the only basis for deriving the Host allowlist (DNS rebinding protection). Without it only a loopback `Host` passes and public requests receive `421 Invalid Host header` |
+| `GHAT_RESOURCE_URL` | deprecated | alias of `GHAT_IDENTITY_RESOURCE`; canonical name wins when non-empty |
 | `GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |
 | `GHAT_MCP_ALLOWED_ORIGINS` | empty | extra allowed `Origin` values. Defaults to the derived resource origin; checked only when a request carries `Origin` |
 
+`GHAT_PUBLIC_BASE_URL` is the deprecated alias of `GHAT_PUBLIC_URL`; it keeps
+working for one release, with the canonical name winning whenever it holds a
+non-empty value.
+
 ## Credential shape
 
-Only **static Bearer authentication** (`GHAT_API_KEY`) is provided for REST and
-MCP. The optional browser/OAuth mode is separate: the web listener reads the
-user-app's `RHOSOCIAL_ACCESS` cookie and verifies it locally against the realm's
-JWKS when `GHAT_OAUTH_ISSUER` and `GHAT_OAUTH_AUDIENCE` are set. Setting only
-`GHAT_OAUTH_ISSUER` still starts the service in Bearer mode.
+REST and MCP accept the **static operator key** (`GHAT_API_KEY`) when the
+identity block selects `local`, or a **Keycloak-issued JWT** when it selects
+`agentplane`; in that mode the static key is not consulted at all. The web
+listener reads the user-app's `RHOSOCIAL_ACCESS` cookie and verifies it locally
+against the realm's JWKS using the same issuer, audience and key URL, so the two
+surfaces never name a different deployment.
 
 The capture console admits a principal with the `ghat.admin:admin` scope or the
 Keycloak realm role `service-admin`. Assign that role to operators in Keycloak;

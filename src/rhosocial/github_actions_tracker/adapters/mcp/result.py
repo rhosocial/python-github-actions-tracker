@@ -13,7 +13,7 @@ failure looks like:
 The envelope carries a machine-readable ``code``, a human ``message``, an
 actionable ``hint`` and, when the fix is a settings page, an ``action_url`` that
 is absolute when the service knows its own origin
-(``GHAT_PUBLIC_BASE_URL``, else the request's own ``Host``).
+(``GHAT_PUBLIC_URL``, else the request's own ``Host``).
 
 Errors are the part worth pinning down. The rules come from how the service
 fails in practice: a repository that is not subscribed, a PAT that was revoked,
@@ -31,13 +31,13 @@ permission is what actually decides.
 from __future__ import annotations
 
 import json
-import os
 from contextvars import ContextVar
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from ...config import IdentitySettings
 from ...core.exceptions import (
     AttemptNotFoundError,
     GhatError,
@@ -68,9 +68,9 @@ from ...core.exceptions import (
 SETTINGS_PATH = "/api/v1/repositories"
 
 #: The request's origin (:func:`origin`), published per request. A per-request
-#: value beats ``GHAT_PUBLIC_BASE_URL`` only when that variable is unset:
-#: an operator who tells the service where it lives should not be overruled by
-#: whatever a caller put in its ``Host`` header.
+#: value beats ``GHAT_PUBLIC_URL`` only when that variable is unset: an operator
+#: who tells the service where it lives should not be overruled by whatever a
+#: caller put in its ``Host`` header.
 _request_origin: ContextVar[str] = ContextVar("ghat_request_origin", default="")
 
 
@@ -88,12 +88,12 @@ def set_request_origin(scheme: str = "", host: str = "") -> None:
 def origin() -> str:
     """The service's own origin, or "" when nothing names one.
 
-    ``GHAT_PUBLIC_BASE_URL`` wins when set, because it is the one value
-    that is true behind a proxy that rewrites ``Host``. Without it the request's
-    own origin is used, which is correct for a direct connection and wrong only
-    where the caller reached a different name than the operator published.
+    ``GHAT_PUBLIC_URL`` wins when set, because it is the one value that is true
+    behind a proxy that rewrites ``Host``. Without it the request's own origin is
+    used, which is correct for a direct connection and wrong only where the
+    caller reached a different name than the operator published.
     """
-    configured = os.getenv("GHAT_PUBLIC_BASE_URL", "").strip().rstrip("/")
+    configured = IdentitySettings.from_env().public_url
     if configured:
         return configured
     return _request_origin.get()

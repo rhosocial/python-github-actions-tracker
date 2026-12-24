@@ -6,7 +6,8 @@ allowlist, and that allowlist is loopback unless someone fills it. A deployment
 published under a public hostname therefore fails on every request with a status
 that says nothing about the cause -- the client sees "connection error" and the
 operator sees a healthy ``/readyz``. These tests pin the derivation so that
-setting ``GHAT_RESOURCE_URL`` is enough.
+setting ``GHAT_IDENTITY_RESOURCE`` -- or ``GHAT_PUBLIC_URL``, whose ``/mcp``
+default the identity block applies -- is enough.
 """
 
 from __future__ import annotations

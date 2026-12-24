@@ -428,25 +428,34 @@ def _delegated_base(settings: Any, web_port: int) -> str:
 
 
 def _web_identity() -> Any:
-    """The browser session resolver, when Keycloak is configured.
+    """The browser session resolver, when the identity block selects Keycloak.
 
-    The login itself happens in the user-facing app: this service only reads
-    the session cookie and verifies the JWT locally (cached JWKS, no call to
-    the issuer on the request path). Without an issuer and audience there is no
-    session to read, and the pages treat every visitor as anonymous.
+    The login itself happens in the user-facing app: this service only reads the
+    session cookie (``RHOSOCIAL_ACCESS``) and verifies the JWT locally (cached
+    JWKS, no call to the issuer on the request path). The issuer, the audience
+    and the key publication URL come from the canonical identity block, so this
+    surface verifies against the same values as the MCP listener -- the
+    framework's ``AsyncKeycloakResolver`` (backed by ``AsyncJwksCache``) is the
+    verifier, not a second implementation. Outside ``agentplane`` mode there is
+    no session to read, and the pages treat every visitor as anonymous.
     """
-    import os
+    from ....config import IdentitySettings
 
-    issuer = os.getenv("GHAT_OAUTH_ISSUER", "")
-    audience = os.getenv("GHAT_OAUTH_AUDIENCE", "") or os.getenv("GHAT_RESOURCE_URL", "")
-    if not issuer or not audience:
+    identity = IdentitySettings.from_env()
+    if not identity.uses_oauth:
         return None
     from rhosocial.agentplane.security.keycloak import AsyncKeycloakResolver, KeycloakConfig
 
     from ...web.session import WebSessionIdentity
 
     return WebSessionIdentity(
-        AsyncKeycloakResolver(KeycloakConfig(issuer=issuer, audience=audience))
+        AsyncKeycloakResolver(
+            KeycloakConfig(
+                issuer=identity.issuer,
+                audience=identity.audience,
+                jwks_uri=identity.jwks_uri,
+            )
+        )
     )
 
 

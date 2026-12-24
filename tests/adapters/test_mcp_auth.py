@@ -1,16 +1,18 @@
 # tests/adapters/test_mcp_auth.py
 """Static bearer wiring for the MCP adapter.
 
-The key is the only credential until an authorization server exists, so these
-tests pin three things: the comparison accepts exactly one string, the SDK sees
-the scopes the ASGI layers check, and the app chooses the authenticated stack
-only when a key is configured.
+The key is the credential ``local`` mode uses, so these tests pin three things:
+the comparison accepts exactly one string, the SDK sees the scopes the ASGI
+layers check, and the app chooses the authenticated stack only when a key is
+configured (the canonical ``agentplane`` block is covered by
+``tests/app/test_identity_settings.py``).
 """
 
 from __future__ import annotations
 
 import asyncio
 
+import pytest
 from rhosocial.agentplane.security import SELF_ISSUED
 from rhosocial.agentplane.shell.mcp import ResourceEndpoints
 
@@ -22,6 +24,28 @@ from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.mcp.server import create_mcp_app
 
 KEY = "sm_test_key"
+
+#: Every name the identity block reads -- canonical and deprecated. Clearing
+#: them makes each test's own environment the only input, so an ambient export
+#: of the console block cannot put the process into OAuth mode behind its back.
+IDENTITY_NAMES = (
+    "GHAT_IDENTITY_SYSTEM",
+    "GHAT_IDENTITY_OAUTH_ISSUER",
+    "GHAT_IDENTITY_OAUTH_AUDIENCE",
+    "GHAT_IDENTITY_OAUTH_JWKS_URI",
+    "GHAT_IDENTITY_RESOURCE",
+    "GHAT_PUBLIC_URL",
+    "GHAT_OAUTH_ISSUER",
+    "GHAT_OAUTH_AUDIENCE",
+    "GHAT_RESOURCE_URL",
+    "GHAT_PUBLIC_BASE_URL",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in IDENTITY_NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def _layers(app: object) -> list[object]:
@@ -71,7 +95,6 @@ def test_sdk_token_carries_the_scopes() -> None:
 def test_api_key_selects_the_authenticated_stack(monkeypatch) -> None:
     """A configured key must produce the ASGI layers, not the bare SDK app."""
     monkeypatch.setenv("GHAT_API_KEY", KEY)
-    monkeypatch.delenv("GHAT_OAUTH_ISSUER", raising=False)
 
     assert any(isinstance(layer, ResourceEndpoints) for layer in _layers(create_mcp_app()))
 
@@ -79,6 +102,5 @@ def test_api_key_selects_the_authenticated_stack(monkeypatch) -> None:
 def test_without_credentials_the_development_fallback_stays(monkeypatch) -> None:
     """No key and no issuer is the unauthenticated local-only mode."""
     monkeypatch.delenv("GHAT_API_KEY", raising=False)
-    monkeypatch.delenv("GHAT_OAUTH_ISSUER", raising=False)
 
     assert not any(isinstance(layer, ResourceEndpoints) for layer in _layers(create_mcp_app()))

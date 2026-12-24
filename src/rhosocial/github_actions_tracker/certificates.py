@@ -24,7 +24,6 @@ the local alternative.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import socket
 from dataclasses import dataclass, field
@@ -32,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from .config import IdentitySettings
 
 logger = logging.getLogger(__name__)
 
@@ -854,17 +855,17 @@ def hostname_of(settings: Any) -> str | None:
     Nothing names one, so the answer is ``None`` and the hostname check is
     skipped -- a hostname nobody declared is not a hostname to verify.
 
-    ``public_base_url`` is read from the environment rather than from the
+    ``public_base_url`` is read from the identity block rather than from the
     settings object, because that is where the MCP layer reads it from
-    (:func:`~rhosocial.github_actions_tracker.adapters.mcp.result.settings_url`): one
-    source, so the two cannot name different hosts.
+    (:func:`~rhosocial.github_actions_tracker.adapters.mcp.result.settings_url`):
+    one source, so the two cannot name different hosts.
     """
     service = settings.service if hasattr(settings, "service") else settings
     explicit = (getattr(service, "webhook_ssl_hostname", "") or "").strip()
     if explicit:
         return explicit
     candidates = [
-        os.getenv("GHAT_PUBLIC_BASE_URL", ""),
+        IdentitySettings.from_env().public_url,
         getattr(service, "webhook_url", ""),
     ]
     for value in candidates:

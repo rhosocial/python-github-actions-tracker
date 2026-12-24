@@ -54,6 +54,16 @@ class WebSessionIdentity:
         """The cookie this adapter reads."""
         return self._cookie_name
 
+    @property
+    def resolver(self) -> AsyncPrincipalResolver:
+        """The verifier each credential is handed to.
+
+        Exposed so a deployment check can assert the pages verify against the
+        same identity block as the other surfaces, instead of trusting a second
+        construction site that happens to look similar.
+        """
+        return self._resolver
+
     async def __call__(self, request: BrowserRequest) -> Principal | None:
         """Resolve the request's session, or ``None`` when it has none."""
         return await self._resolver.resolve(self.credential(request))

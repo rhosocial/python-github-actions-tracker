@@ -48,11 +48,22 @@ x-app: &app
     GHAT_DB_NAME: ${GHAT_DB_NAME:-github_actions_tracker}
     GHAT_DB_SSLMODE: ${GHAT_DB_SSLMODE:-prefer}
     GHAT_API_KEY: ${GHAT_API_KEY:-}
-    GHAT_PUBLIC_BASE_URL: ${GHAT_PUBLIC_BASE_URL:-}
+    # The canonical identity block (same names every application of the
+    # organisation uses). An unset GHAT_IDENTITY_SYSTEM is inferred: an issuer
+    # means agentplane, anything else local.
+    GHAT_IDENTITY_SYSTEM: ${GHAT_IDENTITY_SYSTEM:-}
+    GHAT_IDENTITY_OAUTH_ISSUER: ${GHAT_IDENTITY_OAUTH_ISSUER:-}
+    GHAT_IDENTITY_OAUTH_AUDIENCE: ${GHAT_IDENTITY_OAUTH_AUDIENCE:-}
+    GHAT_IDENTITY_OAUTH_JWKS_URI: ${GHAT_IDENTITY_OAUTH_JWKS_URI:-}
+    GHAT_IDENTITY_RESOURCE: ${GHAT_IDENTITY_RESOURCE:-}
+    GHAT_PUBLIC_URL: ${GHAT_PUBLIC_URL:-}
     GHAT_WEBHOOK_URL: ${GHAT_WEBHOOK_URL:-}
-    # OAuth mode (Keycloak). Empty keeps the static-bearer mode.
+    # Deprecated for one release: mapped onto the canonical block above, with
+    # the canonical name winning when both are set.
+    GHAT_PUBLIC_BASE_URL: ${GHAT_PUBLIC_BASE_URL:-}
     GHAT_OAUTH_ISSUER: ${GHAT_OAUTH_ISSUER:-}
     GHAT_OAUTH_AUDIENCE: ${GHAT_OAUTH_AUDIENCE:-}
+    GHAT_RESOURCE_URL: ${GHAT_RESOURCE_URL:-}
     # Where a delegated link points. Empty means the MCP listener does not
     # offer the delegated tools (a link nobody can open is worse than none).
     GHAT_DELEGATED_WEB_URL: ${GHAT_DELEGATED_WEB_URL:-}
@@ -213,7 +224,6 @@ services:
       GHAT_INITDB: "skip"
       GHAT_MCP_HOST: 0.0.0.0
       GHAT_MCP_PORT: "8001"
-      GHAT_RESOURCE_URL: ${GHAT_RESOURCE_URL:-}
     ports:
       - "127.0.0.1:${GHAT_MCP_PORT_HOST:-8001}:8001"
     healthcheck:

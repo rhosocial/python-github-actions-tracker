@@ -13,21 +13,53 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 4. **被动式双通道**：webhook 推送只降低延迟、补历史，不是权威来源。无后台轮询、无定时任务、无队列
 5. **探针分开**：`/livez` 只证明进程活着（**零 I/O**，失败才该重启）；`/readyz` 证明这个实例现在能接请求（**一次数据库往返**，失败只摘流）。`/health`、`/healthz` 是 `/readyz` 的别名。数据库只进 readiness；GitHub 两个都不进（第三方抖动不该摘掉全部实例，探针还会烧配额，GitHub 可达性归 `ci_status`）
 
-### 部署身份模式：静态令牌 或 Keycloak OAuth
+### 部署身份模式：canonical `agentplane` 或 `local`
 
 本项目**始终基于 python-agentplane**，但对 **python-user 与 Keycloak 是可选依赖**：
-同一份代码支持两种身份模式，由部署装配时选择，业务核心不变。
+同一份代码支持三种运行时形态，由部署装配时选择，业务核心不变。选择与坐标来自**统一
+身份块**（组织约定：每个应用同名、只换前缀），解析只有一处
+——`config.IdentitySettings`，适配层与 CLI 不得自行读这些变量。
 
-| 模式 | 适用 | 身份来源 | 用户管理 |
+| 运行时形态 | `GHAT_IDENTITY_SYSTEM` | 身份来源 | 用户管理 |
 |---|---|---|---|
-| **A. 静态令牌**（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY` / 固定 bearer | CLI 手动管理（operator） |
-| **B. OAuth** | 小型组织 | Keycloak 签发 JWT，agentplane 本地验签 | python-user 身份库 + 登记关系 |
+| **agentplane**（console） | `agentplane` | Keycloak 签发 JWT；本地 JWKS 验签（`AsyncJwksCache` + `JwtTokenVerifier`，仅非对称算法），请求路径不回源发行者 | user_app + 登记关系（console 管理） |
+| **local**（静态操作员密钥，默认） | `local` | `GHAT_API_KEY` / 固定 bearer | CLI 手动管理（operator） |
+| **无认证开发回退** | `local` 且未设 `GHAT_API_KEY` | 无 | 无（仅本机，启动时告警） |
 
-- 模式 A 不要求安装或运行 python-user、Keycloak；没有用户目录、没有登记、没有墓碑流程，operator 是唯一主体。
-- 模式 B 是显式配置：它替换适配层与装配（PrincipalResolver、身份/登记/委托页面），不改变 models / controllers / services 的流程。
+身份块（canonical 名称）：
+
+| 变量 | 默认 | 含义 |
+|---|---|---|
+| `GHAT_IDENTITY_SYSTEM` | 由已配置的凭据推断：有 issuer 即 `agentplane`，否则 `local` | 该部署唯一的身份体系；选定后不按请求切换 |
+| `GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 受信任的发行者（Keycloak realm）；`agentplane` 模式必填 |
+| `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud`（发行者绑定到本应用的 API id） |
+| `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
+| `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp`（MCP 面）或 public URL 本身 | 本面的 RFC 8707 resource 标识；`agentplane` 模式必填其一 |
+| `GHAT_PUBLIC_URL` | 空 | 部署对自己的称呼（绝对 action URL、manifest、证书主机名共用同一来源） |
+
+已弃用别名（**仅保留一个发布周期**，映射写在 `IdentitySettings` 一处，不得在别处复制）：
+
+| 已弃用 | 取代者 |
+|---|---|
+| `GHAT_OAUTH_ISSUER` | `GHAT_IDENTITY_OAUTH_ISSUER` |
+| `GHAT_OAUTH_AUDIENCE` | `GHAT_IDENTITY_OAUTH_AUDIENCE` |
+| `GHAT_RESOURCE_URL` | `GHAT_IDENTITY_RESOURCE` |
+| `GHAT_PUBLIC_BASE_URL` | `GHAT_PUBLIC_URL` |
+
+**优先级规则**：canonical 名称为**非空**时压过别名；空值视为未设置，因此只导出旧
+拼写的部署仍可继续运行。`GHAT_MCP_ALLOWED_HOSTS` / `GHAT_MCP_ALLOWED_ORIGINS` **不是
+别名**，它们是传输层白名单的显式覆盖项，继续有效。
+
+- `agentplane` 模式**不读取静态密钥**：`IdentitySettings` 在该模式下解析出的
+  `operator_key` 恒为空，MCP 装配也只走 OAuth 分支（静态 bearer 的 key 比较不会被装上）。
+- `local` 模式**不保留 issuer / jwks 坐标**：一个部署只选一套身份体系，不存在"另一套
+  还能当回退"的状态。
+- Web 面的会话凭据是 `RHOSOCIAL_ACCESS`；它由同一身份块（同 issuer / audience / JWKS）
+  经 agentplane 的 `AsyncKeycloakResolver`（背后是 `AsyncJwksCache`）验签，不是第二套实现。
 - 业务代码不得 import `rhosocial.user`；确有需要时通过注入的服务或可选适配层，并且延迟 import，缺包时给出明确错误而不是 import 崩溃。
 - Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
-- 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）。
+- 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）与
+  `tests/app/test_identity_settings.py`（canonical 名称压过别名、`agentplane` 模式不读 `GHAT_API_KEY`、Web 面同一验证器）。
 
 ### 委托链接：事由必填，且只能从服务词表里选
 

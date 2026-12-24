@@ -4,13 +4,18 @@
 The login itself belongs to the user-facing application (python-user): it runs
 the authorization-code + PKCE flow and sets the session cookie. This check
 covers the tracker's half -- reading that cookie and verifying the JWT locally
-against the realm's JWKS, with no call to the issuer on the request path.
+against the realm's JWKS, with no call to the issuer on the request path. It
+goes through the same seam ``serve web`` uses (``_web_identity``), which reads
+the canonical identity block, so the check cannot pass against a second
+construction site the deployment does not actually use.
 
 Enable with::
 
     AP_KEYCLOAK_E2E=1 \
-    GHAT_OAUTH_ISSUER=https://<auth-domain>/realms/rhosocial \
-    GHAT_OAUTH_AUDIENCE=ghat \
+    GHAT_IDENTITY_SYSTEM=agentplane \
+    GHAT_IDENTITY_OAUTH_ISSUER=https://<auth-domain>/realms/rhosocial \
+    GHAT_IDENTITY_OAUTH_AUDIENCE=ghat \
+    GHAT_PUBLIC_URL=https://<tracker-host> \
     GHAT_E2E_SESSION_JWT=<access token from the user-app login> \
     pytest tests/integration/test_keycloak_web_session.py
 
@@ -23,25 +28,24 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from rhosocial.agentplane.security.keycloak import AsyncKeycloakResolver, KeycloakConfig
 
-from rhosocial.github_actions_tracker.adapters.web.session import WebSessionIdentity
+from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_identity
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AP_KEYCLOAK_E2E") != "1",
-    reason="set AP_KEYCLOAK_E2E=1 (and the GHAT_OAUTH_* / session token) to run",
+    reason="set AP_KEYCLOAK_E2E=1 (and the identity block / session token) to run",
 )
 
 
 async def test_the_session_cookie_verifies_against_the_realm_jwks() -> None:
-    issuer = os.environ.get("GHAT_OAUTH_ISSUER", "")
-    audience = os.environ.get("GHAT_OAUTH_AUDIENCE", "")
     token = os.environ.get("GHAT_E2E_SESSION_JWT", "")
-    if not issuer or not audience or not token:
-        pytest.skip("GHAT_OAUTH_ISSUER, GHAT_OAUTH_AUDIENCE and GHAT_E2E_SESSION_JWT are required")
+    if not token:
+        pytest.skip("GHAT_E2E_SESSION_JWT is required")
 
-    resolver = AsyncKeycloakResolver(KeycloakConfig(issuer=issuer, audience=audience))
-    identity = WebSessionIdentity(resolver, cookie_name="RHOSOCIAL_ACCESS")
+    identity = _web_identity()
+    if identity is None:
+        pytest.skip("the canonical identity block does not select agentplane")
+
     request = SimpleNamespace(
         headers={},
         cookies={"RHOSOCIAL_ACCESS": token},
@@ -49,8 +53,8 @@ async def test_the_session_cookie_verifies_against_the_realm_jwks() -> None:
     try:
         principal = await identity(request)
     finally:
-        await resolver.aclose()
+        await identity.resolver.aclose()
 
     assert principal is not None
     assert principal.subject
-    assert principal.claims.get("iss") == issuer
+    assert principal.claims.get("iss") == identity.resolver.config.issuer

@@ -33,7 +33,7 @@ from rhosocial.agentplane.registry import (
 )
 
 from ... import __version__
-from ...config import get_settings
+from ...config import IdentitySettings, get_settings
 from ..mcp.scopes import SCOPES, WEBHOOK_SCOPE
 
 
@@ -52,13 +52,6 @@ class TrackerManifest:
     #: Where the document is published. The web middleware lets this path
     #: through without a session: the management plane holds none.
     PATH = "/.well-known/agent-app.json"
-
-    #: Values the process carries in its environment rather than in a settings
-    #: object; they are the same ones the MCP listener and the certificate
-    #: checks already read, so the manifest cannot name a different host.
-    PUBLIC_BASE_ENV = "GHAT_PUBLIC_BASE_URL"
-    RESOURCE_URL_ENV = "GHAT_RESOURCE_URL"
-    AUDIENCE_ENV = "GHAT_OAUTH_AUDIENCE"
 
     REST_SUFFIX = "/api/v1"
     HEALTH_LIVE = "/livez"
@@ -94,6 +87,7 @@ class TrackerManifest:
     ) -> None:
         self._settings = get_settings() if settings is None else settings
         self._environ = os.environ if environ is None else environ
+        self._identity = IdentitySettings.from_env(self._environ)
 
     def service_settings(self) -> Any:
         """The service settings, whether the whole ``Settings`` or that half was given."""
@@ -109,8 +103,8 @@ class TrackerManifest:
         return text
 
     def public_base_url(self) -> str:
-        """The deployment's own name for this host, as the environment declares it."""
-        return self.declared_url(self._environ.get(self.PUBLIC_BASE_ENV, ""))
+        """The deployment's own name for this host (``GHAT_PUBLIC_URL``)."""
+        return self.declared_url(self._identity.public_url)
 
     def web_base_url(self) -> str:
         """Where the browser end is reachable.
@@ -124,13 +118,17 @@ class TrackerManifest:
         return delegated or self.public_base_url()
 
     def resource_url(self) -> str:
-        """The public URL of the MCP resource server, when one was declared."""
-        return self.declared_url(self._environ.get(self.RESOURCE_URL_ENV, ""))
+        """The MCP resource this deployment publishes, when it names one.
+
+        ``GHAT_IDENTITY_RESOURCE`` names it exactly; the public URL plus ``/mcp``
+        stands in when only that is configured, which is the same default the
+        identity block gives the verifier.
+        """
+        return self.declared_url(self._identity.surface_resource)
 
     def audience(self) -> str:
-        """The ``aud`` a token must carry: the configured API id, else the resource URL."""
-        configured = self._environ.get(self.AUDIENCE_ENV, "").strip()
-        return configured or self.resource_url()
+        """The ``aud`` a token must carry (``GHAT_IDENTITY_OAUTH_AUDIENCE``)."""
+        return self._identity.audience
 
     def entry_points(self) -> dict[str, str]:
         """The ends this deployment can name; an unknown address is left out."""
