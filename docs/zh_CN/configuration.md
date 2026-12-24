@@ -28,6 +28,7 @@
 | `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud` |
 | `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
 | `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | 本面的 RFC 8707 resource 标识，例如 `https://tracker-mcp.example.com:8001/mcp`。**MCP 需要公网访问时必须设置**：SDK 强制的 Host/Origin 白名单由该地址推导 |
+| `GHAT_ACCESS_COOKIE` | `RHOSOCIAL_ACCESS` | Web 面读取的浏览器会话 cookie 名，与 user_app 签发的名称一致。只有整套栈重命名共享 cookie 时才需要改 |
 | `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | 空 | webhook TLS 证书与私钥。为空表示明文 HTTP |
 | `GHAT_REST_SSL_CERTFILE/KEYFILE` | 空 | REST TLS 证书与私钥。为空表示明文 HTTP |
 | `GHAT_MCP_SSL_CERTFILE/KEYFILE` | 空 | MCP TLS 证书与私钥。为空表示明文 HTTP |

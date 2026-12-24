@@ -1,10 +1,11 @@
 # tests/app/test_identity_settings.py
 """The canonical identity block, and the one release the aliases get.
 
-Every application of this organisation publishes the same six names, prefix
+Every application of this organisation publishes the same seven names, prefix
 aside: ``_IDENTITY_SYSTEM``, ``_IDENTITY_OAUTH_ISSUER``,
 ``_IDENTITY_OAUTH_AUDIENCE``, ``_IDENTITY_OAUTH_JWKS_URI``,
-``_IDENTITY_RESOURCE`` and ``_PUBLIC_URL``. This module pins four things:
+``_IDENTITY_RESOURCE``, ``_PUBLIC_URL`` and ``_ACCESS_COOKIE``. This module
+pins four things:
 
 1. the canonical name wins over the deprecated alias it replaces, and an empty
    canonical value leaves the alias working (a deployment that still exports
@@ -49,6 +50,7 @@ IDENTITY_NAMES = (
     IdentitySettings.JWKS_URI_ENV,
     IdentitySettings.RESOURCE_ENV,
     IdentitySettings.PUBLIC_URL_ENV,
+    IdentitySettings.ACCESS_COOKIE_ENV,
     IdentitySettings.OPERATOR_KEY_ENV,
     *IdentitySettings.ISSUER_ALIASES,
     *IdentitySettings.AUDIENCE_ALIASES,
@@ -318,3 +320,31 @@ def test_the_web_session_is_anonymous_outside_agentplane(monkeypatch: pytest.Mon
     monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, "static-key")
 
     assert _web_identity() is None
+
+
+def test_the_default_access_cookie_is_the_one_the_user_app_sets() -> None:
+    """No configuration: ``RHOSOCIAL_ACCESS``, the name the user app publishes."""
+    from rhosocial.github_actions_tracker.adapters.web.session import (
+        DEFAULT_SESSION_COOKIE,
+    )
+
+    assert IdentitySettings().access_cookie == "RHOSOCIAL_ACCESS"
+    # One value, two definitions: the block and the adapter must agree.
+    assert IdentitySettings().access_cookie == DEFAULT_SESSION_COOKIE
+
+
+def test_the_access_cookie_name_is_read_from_the_identity_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``GHAT_ACCESS_COOKIE`` reaches ``WebSessionIdentity``, not a literal."""
+    from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_identity
+
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
+    monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
+    monkeypatch.setenv(IdentitySettings.PUBLIC_URL_ENV, PUBLIC)
+    monkeypatch.setenv(IdentitySettings.ACCESS_COOKIE_ENV, "ghat_access")
+
+    session = _web_identity()
+
+    assert session is not None
+    assert session.cookie_name == "ghat_access"

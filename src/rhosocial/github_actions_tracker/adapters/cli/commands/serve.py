@@ -431,13 +431,14 @@ def _web_identity() -> Any:
     """The browser session resolver, when the identity block selects Keycloak.
 
     The login itself happens in the user-facing app: this service only reads the
-    session cookie (``RHOSOCIAL_ACCESS``) and verifies the JWT locally (cached
-    JWKS, no call to the issuer on the request path). The issuer, the audience
-    and the key publication URL come from the canonical identity block, so this
-    surface verifies against the same values as the MCP listener -- the
-    framework's ``AsyncKeycloakResolver`` (backed by ``AsyncJwksCache``) is the
-    verifier, not a second implementation. Outside ``agentplane`` mode there is
-    no session to read, and the pages treat every visitor as anonymous.
+    session cookie (``GHAT_ACCESS_COOKIE``, default ``RHOSOCIAL_ACCESS``) and
+    verifies the JWT locally (cached JWKS, no call to the issuer on the request
+    path). The issuer, the audience and the key publication URL come from the
+    canonical identity block, so this surface verifies against the same values
+    as the MCP listener -- the framework's ``AsyncKeycloakResolver`` (backed by
+    ``AsyncJwksCache``) is the verifier, not a second implementation. Outside
+    ``agentplane`` mode there is no session to read, and the pages treat every
+    visitor as anonymous.
     """
     from ....config import IdentitySettings
 
@@ -455,7 +456,8 @@ def _web_identity() -> Any:
                 audience=identity.audience,
                 jwks_uri=identity.jwks_uri,
             )
-        )
+        ),
+        cookie_name=identity.access_cookie,
     )
 
 

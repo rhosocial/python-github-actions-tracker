@@ -146,6 +146,10 @@ class IdentitySettings:
         MCP surface, the bare public URL elsewhere.
     ``GHAT_PUBLIC_URL``
         The deployment's own name for this host.
+    ``GHAT_ACCESS_COOKIE``
+        The cookie the user-facing app sets with the Keycloak access token and
+        this service's browser surface reads. Default ``RHOSOCIAL_ACCESS``, the
+        name the user app publishes.
 
     Deprecated aliases (kept for one release, mapped here and nowhere else):
 
@@ -169,6 +173,8 @@ class IdentitySettings:
     JWKS_URI_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_JWKS_URI"
     RESOURCE_ENV: ClassVar[str] = "GHAT_IDENTITY_RESOURCE"
     PUBLIC_URL_ENV: ClassVar[str] = "GHAT_PUBLIC_URL"
+    #: The browser session cookie this service reads (set by the user app).
+    ACCESS_COOKIE_ENV: ClassVar[str] = "GHAT_ACCESS_COOKIE"
     #: The static operator key, read only in ``local`` mode.
     OPERATOR_KEY_ENV: ClassVar[str] = "GHAT_API_KEY"
     #: Deprecated aliases, canonical name first in every lookup below.
@@ -182,6 +188,8 @@ class IdentitySettings:
     JWKS_PATH: ClassVar[str] = "/protocol/openid-connect/certs"
     #: Where the MCP endpoint is mounted; the default resource appends it.
     MCP_PATH: ClassVar[str] = "/mcp"
+    #: The cookie name the user-facing app publishes today.
+    DEFAULT_ACCESS_COOKIE: ClassVar[str] = "RHOSOCIAL_ACCESS"
 
     system: IdentitySystem = IdentitySystem.LOCAL
     issuer: str = ""
@@ -189,6 +197,8 @@ class IdentitySettings:
     jwks_uri: str = ""
     resource: str = ""
     public_url: str = ""
+    #: The session cookie this service's pages read; set by the user app.
+    access_cookie: str = DEFAULT_ACCESS_COOKIE
     #: Resolved only in ``local`` mode; always empty under ``agentplane``.
     operator_key: str = ""
 
@@ -204,6 +214,11 @@ class IdentitySettings:
         object.__setattr__(self, "jwks_uri", self.jwks_uri.strip())
         object.__setattr__(self, "resource", self.resource.strip().rstrip("/"))
         object.__setattr__(self, "public_url", self.public_url.strip().rstrip("/"))
+        object.__setattr__(
+            self,
+            "access_cookie",
+            self.access_cookie.strip() or self.DEFAULT_ACCESS_COOKIE,
+        )
         if system is IdentitySystem.AGENTPLANE:
             if not self.issuer:
                 raise ConfigurationError(
@@ -254,6 +269,7 @@ class IdentitySettings:
             jwks_uri=cls.lookup(values, (cls.JWKS_URI_ENV,)),
             resource=cls.lookup(values, (cls.RESOURCE_ENV, *cls.RESOURCE_ALIASES)),
             public_url=cls.lookup(values, (cls.PUBLIC_URL_ENV, *cls.PUBLIC_URL_ALIASES)),
+            access_cookie=cls.lookup(values, (cls.ACCESS_COOKIE_ENV,)),
             operator_key=(
                 cls.lookup(values, (cls.OPERATOR_KEY_ENV,))
                 if system is IdentitySystem.LOCAL

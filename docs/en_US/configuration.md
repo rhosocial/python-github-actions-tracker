@@ -42,6 +42,7 @@ values follow the session time zone, which is the server's setting.
 | `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
 | `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
 | `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | this surface's RFC 8707 resource identifier, e.g. `https://tracker-mcp.example.com:8001/mcp`. **Required when MCP is public**: it derives the Host/Origin allowlist the SDK enforces |
+| `GHAT_ACCESS_COOKIE` | `RHOSOCIAL_ACCESS` | the browser session cookie the web listener reads, as the user-facing app sets it. Change it only when the deployment renames the cookie the whole stack shares |
 | `GHAT_MCP_ALLOWED_HOSTS` | empty | extra `Host` values (comma-separated, `example.com:*` for a wildcard port). Defaults to the resource's host plus loopback |
 | `GHAT_MCP_ALLOWED_ORIGINS` | empty | extra `Origin` values. Defaults to the resource's origin; only checked when a request carries an `Origin` |
 | `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed events |

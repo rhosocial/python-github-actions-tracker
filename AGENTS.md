@@ -36,6 +36,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 | `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
 | `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp`（MCP 面）或 public URL 本身 | 本面的 RFC 8707 resource 标识；`agentplane` 模式必填其一 |
 | `GHAT_PUBLIC_URL` | 空 | 部署对自己的称呼（绝对 action URL、manifest、证书主机名共用同一来源） |
+| `GHAT_ACCESS_COOKIE` | `RHOSOCIAL_ACCESS` | Web 面读取的浏览器会话 cookie 名，与 user_app 签发的名称一致 |
 
 已弃用别名（**仅保留一个发布周期**，映射写在 `IdentitySettings` 一处，不得在别处复制）：
 
