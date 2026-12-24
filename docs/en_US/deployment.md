@@ -30,7 +30,7 @@ read-only at `/docker-entrypoint-init.d` — the same mechanism as the MySQL ima
 
 | Script | Role |
 |---|---|
-| `docker/init.d/10-schema.sh` | runs `rhosocial-github-actions-tracker-db init`: creates the database if absent, then all tables; idempotent |
+| `docker/init.d/10-schema.sh` | prints the schema's named queries (`rhosocial-github-actions-tracker-db schema --commands`) and applies each through the backend CLI: idempotent |
 | `docker/init.d/20-pat.sh` | when a PAT is configured, runs `credential pat ensure`: adds the credential or rotates it in place |
 
 "First" is decided by database state, not the container filesystem. The runner first

@@ -130,7 +130,7 @@ class TestTheRealEngine:
         # engine's own: not a sum of estimates pretending to be bytes.
         assert report.database_bytes and report.database_bytes > 0
         assert report.tables, "the tables the schema just built are listed"
-        assert report.trgm_installed is True, "create_all enables pg_trgm"
+        assert report.trgm_installed is True, "provisioning enables pg_trgm"
         # Zero, and an int rather than ``None``: the growth query is bound to
         # the connection this report opened, so the answer is "nothing stored
         # in the last day" instead of "nobody asked".

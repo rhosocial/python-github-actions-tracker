@@ -36,7 +36,7 @@ from ..base import (
     normalize_capabilities,
     register_provider,
 )
-from .schema import DDL, TABLES
+from .schema import STATEMENTS, TABLES
 
 if TYPE_CHECKING:
     from .client import AsyncGithubClient
@@ -612,7 +612,7 @@ sync_provider = PatProvider()
 register_provider(async_provider, sync_provider, default=True)
 
 __all__ = [
-    "DDL",
+    "STATEMENTS",
     "TABLES",
     "AsyncPatProvider",
     "PatProvider",

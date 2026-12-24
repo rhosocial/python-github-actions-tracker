@@ -1,19 +1,21 @@
 # src/rhosocial/github_actions_tracker/credentials/pat/schema.py
 """Schema contribution of the PAT provider.
 
-The table is defined once, in :mod:`schema.model` (``PAT_SCHEMA``), so both
-schema renderers see it. This module is the seam the provider registry reads:
-it names the table this provider owns and exposes the rendered statements for
-tooling that wants a provider in isolation.
+The table is defined once, in :mod:`schema.model` (``PAT_SCHEMA``), so the
+provider and the whole-schema provisioning see one definition. This module is the
+seam the provider registry reads: it names the table this provider owns and the
+**named queries** that create it.
 
-Keeping the definition in one place is what stops the provider's table from
-drifting out of the schema that ``reset`` actually builds.
+It deliberately carries no rendered SQL. A second rendering of the same table
+could only ever be *nearly* the same schema -- and the deploy applies the named
+queries for every table, this one included, so a copy here would be a fragment
+nobody runs.
 """
 
 from __future__ import annotations
 
-from ...schema.ddl_postgres import render_create_index, render_create_table
 from ...schema.model import PAT_SCHEMA
+from ...schema.provisioning import NamedStatement
 
 #: The table this provider owns.
 TABLE = PAT_SCHEMA
@@ -21,15 +23,13 @@ TABLE = PAT_SCHEMA
 #: Table names this provider owns, for teardown ordering.
 TABLES: tuple[str, ...] = (PAT_SCHEMA.name,)
 
-#: The rendered statements for this provider's table and indexes, as text for
-#: review. One renderer now (see ``schema.ddl_postgres``), so the review copy and
-#: the executed copy are the same statements.
-DDL: str = "\n\n".join([render_create_table(PAT_SCHEMA), *render_create_index(PAT_SCHEMA)])
-
-#: The same statements, individually: what the service executes.
-DDL_STATEMENTS: tuple[str, ...] = (
-    render_create_table(PAT_SCHEMA),
-    *render_create_index(PAT_SCHEMA),
+#: The named queries that create this provider's table, table first and its
+#: indexes after it. The same :class:`NamedStatement` shape provisioning plans
+#: with, so a caller that wants this provider in isolation applies exactly the
+#: statements the whole-schema deploy does.
+STATEMENTS: tuple[NamedStatement, ...] = (
+    NamedStatement("create_table", {"table": PAT_SCHEMA.name}),
+    *(NamedStatement("create_index", {"index": index.name}) for index in PAT_SCHEMA.indexes),
 )
 
-__all__ = ["DDL", "DDL_STATEMENTS", "TABLE", "TABLES"]
+__all__ = ["STATEMENTS", "TABLE", "TABLES"]

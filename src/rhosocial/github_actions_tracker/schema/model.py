@@ -2,11 +2,11 @@
 """The schema as data: tables, columns, constraints, indexes.
 
 This module holds *what* the schema is, with no dialect and no SQL text.
-:mod:`schema.ddl_postgres` renders it through the Postgres expression system,
-which is what the service actually executes -- and what a reviewer reads when
-reviewing a change. A second, plain-text rendering used to sit beside it and was
-deleted with partitioning: it could not express ``PARTITION BY``, and two
-renderings that cannot always agree are worse than one.
+:mod:`schema.named_queries` renders it through the Postgres backend's own DDL --
+typed statements a deploy applies by dotted name, which is also what a reviewer
+reads when reviewing a change. A second, plain-text rendering used to sit beside
+it and was deleted with partitioning: it could not express ``PARTITION BY``, and
+two renderings that cannot always agree are worse than one.
 
 Keeping the intent as data is what settles the question of whether the
 expression system can express this schema: if a feature cannot be described
@@ -168,7 +168,7 @@ class Table:
     indexes: tuple[Index, ...] = ()
     #: How the table is partitioned, when it is. A partitioned table cannot be
     #: created empty and filled by ``ALTER`` -- it has to be declared as one --
-    #: and ``create_all`` is the only place that knows the whole schema, so this
+    #: and provisioning is the only place that knows the whole schema, so this
     #: is where the shape belongs.
     partition: PartitionSpec | None = None
 
@@ -218,6 +218,49 @@ class Schema:
     def all_tables(self) -> tuple[Table, ...]:
         """Core then provider tables, in creation order."""
         return (*self.tables, *self.provider_tables)
+
+    def table(self, name: str) -> Table:
+        """The table called ``name``.
+
+        A lookup rather than a second list of names: the declarations above stay
+        the only list, and a name that is not there is an error instead of a
+        statement that silently applies nothing.
+
+        Raises:
+            KeyError: No table has that name.
+        """
+        for table in self.all_tables():
+            if table.name == name:
+                return table
+        raise KeyError(f"no table named '{name}' in the schema")
+
+    def index(self, name: str) -> tuple[Table, Index]:
+        """The table and index called ``name``.
+
+        An index is declared on its table, so the table comes back with it: the
+        statement needs both, and a caller that had to search again could
+        disagree about which table owns the name.
+
+        Raises:
+            KeyError: No table declares an index of that name.
+        """
+        for table in self.all_tables():
+            for index in table.indexes:
+                if index.name == name:
+                    return table, index
+        raise KeyError(f"no index named '{name}' in the schema")
+
+    def table_names(self) -> tuple[str, ...]:
+        """Every table, in creation order."""
+        return tuple(table.name for table in self.all_tables())
+
+    def index_names(self) -> tuple[str, ...]:
+        """Every index, in declaration order (table by table)."""
+        return tuple(index.name for table in self.all_tables() for index in table.indexes)
+
+    def partitioned_tables(self) -> tuple[str, ...]:
+        """Every partitioned table, in declaration order."""
+        return tuple(table.name for table in self.all_tables() if table.partition is not None)
 
     def drop_order(self) -> tuple[str, ...]:
         """Table names in safe teardown order: dependants before their parents.
@@ -667,14 +710,14 @@ CORE_SCHEMA = Schema(
                 # (job, month) is the address; see ``ghat_step_logs``.
                 Index("idx_job_logs_job", ("job_id", "attempt_created_at")),
                 # The accelerator for "which job printed this": a trigram index
-                # over the merged document. **Declared here and created by
-                # ``schema.ensure_accelerator_indexes``**: the expression system
-                # renders plain column names, and a GIN index needs an operator
-                # class on the column (``gin_trgm_ops``) to answer substring
-                # matches, so this entry is the declaration of intent and the
-                # schema package owns the statement. It is on the *parent*, so
-                # PostgreSQL builds it on every partition and keeps it in step
-                # as months attach and detach.
+                # over the merged document. The access method and the operator
+                # class are declared here and rendered by the named query
+                # (``create_index``): a GIN index needs an operator class on the
+                # column (``gin_trgm_ops``) to answer substring matches, and the
+                # head's Postgres index statement takes both as typed arguments,
+                # so the declaration is the whole definition. It is on the
+                # *parent*, so PostgreSQL builds it on every partition and keeps
+                # it in step as months attach and detach.
                 #
                 # Only this table: the merged document is the full text, so a
                 # second index over the step split would double the size and add

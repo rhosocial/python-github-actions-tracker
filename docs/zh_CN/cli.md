@@ -108,7 +108,8 @@ secret 只在“已生成但尚未推送到 GitHub”时显示一次。需要再
 
 | 命令 | 必填参数 | 可选参数 | 输出 |
 |---|---|---|---|
-| `init` | 无 | `--no-create-database`、`--maintenance-db` | 建库建表；可重复执行 |
+| `init` | 无 | `--no-create-database`、`--maintenance-db` | 应用 schema 的命名查询（建库、建表、索引、分区）；可重复执行 |
+| `schema` | 无 | `--statements` | 打印部署会应用的命名查询——默认是 backend CLI 命令，加 `--statements` 打印渲染后的 SQL；不执行任何语句 |
 | `is-initialized` | 无 | 无 | 退出码 `0` 表示已初始化，`1` 表示尚未初始化 |
 | `reset` | `--yes` | 无 | 删除并重建全部 `ghat_*` 表 |
 | `drop` | `--yes` | `--maintenance-db` | 删除整个数据库 |

@@ -9,7 +9,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 
 1. **GitHub 是 run 状态的源头，数据库是它的缓存与历史**：run 级问题（存在性、状态、列表、latest）每次都回源 GitHub，接口不可访问就报错，绝不降级返回缓存；响应与本地不同则写回。服务实例无状态
 2. **用户自带令牌**：每个用户提供自己的 GitHub Fine-grained PAT，系统加密存储，不维护中心令牌池。进程没有 ambient PAT 时，按 `ghat_repository_bindings` 逐仓库解析；未绑定即匿名读
-3. **单向分层**：`adapters（MCP / REST / CLI）→ controllers → services → models`，只允许向下调用。例外是三个横切包：`authorization/`（认证快照，见"谁可以读模型"）被适配层在控制器之前调用、`credentials/` 由 controller 使用、`schema/` 只被启动路径使用；它们各自只有一个 import `models` 的文件，且都只读不写
+3. **单向分层**：`adapters（MCP / REST / CLI）→ controllers → services → models`，只允许向下调用。例外是三个横切包：`authorization/`（认证快照，见"谁可以读模型"）被适配层在控制器之前调用、`credentials/` 由 controller 使用、`schema/` 只被启动检查与部署命令使用；它们各自只有一个 import `models` 的文件，且都只读不写
 4. **被动式双通道**：webhook 推送只降低延迟、补历史，不是权威来源。无后台轮询、无定时任务、无队列
 5. **探针分开**：`/livez` 只证明进程活着（**零 I/O**，失败才该重启）；`/readyz` 证明这个实例现在能接请求（**一次数据库往返**，失败只摘流）。`/health`、`/healthz` 是 `/readyz` 的别名。数据库只进 readiness；GitHub 两个都不进（第三方抖动不该摘掉全部实例，探针还会烧配额，GitHub 可达性归 `ci_status`）
 
@@ -54,7 +54,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 | `/readyz`、`/healthz`、`/health` | 这个实例能接请求吗 | `Database.ping()`（`SELECT 1`，2 秒上限） | 摘流，不重启 |
 
 - 探针路径豁免 API key，也豁免任何数据库连接（探针要么零 I/O，要么自带一次短查询，不借用控制器的连接）。
-- schema 一次性在启动时检查（`missing_tables`），结果写进 `/readyz` 的 body，但**不参与就绪判定**：建表是 `init` 的事，摘流不会把表建出来。
+- schema 一次性在启动时检查（`missing_tables`），结果写进 `/readyz` 的 body，但**不参与就绪判定**：建表是部署的事（命名查询由 backend CLI 应用），摘流不会把表建出来。
 - ambient PAT 缺失、台账为空都**不算** not-ready：前者是按仓库绑定的正常模式，后者只是还没收到投递。
 - `/readyz` 的 `auth_cache` 只对 **webhook 面**生效：webhook 的每次投签都从内存快照验，快照从未加载说明它无法回答任何投递，因此 webhook 面 503；快照过期但已加载仍 ready（旧的照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们用静态 key，与快照无关。
 - 各面通过 `Container.readiness(surface=...)` 传入自己是哪一个（`rest` / `webhook` / `mcp`）；REST 与 webhook 共用同一个 `create_app` 外壳（中间件、探针、metrics），但**路由不相交**：REST 只挂 `/api/v1/*`，webhook 只挂 `/webhooks/github`。
@@ -604,7 +604,35 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 7. **绝不手写 SQL，也绝不直接操纵后端**：数据存取一律先定义 ActiveRecord 模型，再通过模型
    与查询构造器（`where` / `update_all` / `delete_all` / `aggregate` / …）封装操作，由
    controller 组织流程、adapter 只调 controller。连接、驱动、语句文本都不是应用代码的事。
-   **唯一例外是 schema/迁移**：DDL 由 `schema/` 用库的表达式系统渲染（这是暂时的）。
+   **例外只有建表**：见"建表：命名查询 + 部署应用"。
+
+### 建表：命名查询 + 部署应用
+
+建表（含索引、schema、扩展、分区）**不在运行时代码里发生**，也不由本应用渲染 SQL 文本：
+
+- 定义在 `schema/named_queries.py`：可导入模块里的普通函数，第一个参数是**该后端方言**，返回
+  **PostgreSQL 类型化 DDL 语句**（`CreateTableStatement` / `PostgresCreateIndexExpression` /
+  `PostgresCreateExtensionStatement` / `PostgresCreatePartitionStatement` / `DropTableStatement`）。
+  语法与选项全部走该后端自己的 DDL，不新造跨后端抽象，也不复活模型级 `create_table` 一类入口。
+- 应用由 `schema/provisioning.py` 决定：哪些语句、什么顺序、带什么参数，经
+  `resolve_named_expression` 解析同一批点名后执行；`db init` / `db reset` / 测试夹具 / 部署脚本
+  都只走这一条。
+- 部署用 backend CLI 应用，**不经过应用代码**：
+
+  ```sh
+  python -m rhosocial.activerecord.backend.impl.postgres named-expression \
+      rhosocial.github_actions_tracker.schema.named_queries.create_table \
+      --force --param table=ghat_users --param schema=ghat
+  ```
+
+  `--force` 是必需的（CLI 默认拒绝非 SELECT 语句）；`--list` / `--describe` / `--dry-run` 用来读
+  定义而不执行。`rhosocial-github-actions-tracker-db schema --commands` 按顺序打印整批命令，
+  `--statements` 打印渲染后的 SQL（供评审），两者都不执行。
+- 本项目的 schema 只有**一份**：`schema/model.py` 是数据，命名查询是它的 PostgreSQL 拼写，
+  不存在第二份渲染供人对照。
+- **唯一待在运行时的是月度分区**：写入落在哪个月取决于该次执行的触发时间（回填、跨月都可能），
+  部署时无法预知，因此仍由 `schema/partitions.py` 在需要时创建（库的类型化分区维护）。
+  这是有意的例外，不是漏网的 DDL。
 
 ## 测试规范
 
