@@ -14,8 +14,9 @@ from rhosocial.activerecord.backend.impl.postgres.async_support import run_corou
 from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBackend
 from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
 
-from ...schema import TABLES, create_all, missing_tables, reset_all
+from ...schema import TABLES, missing_tables, schema_identifier
 from ...schema.partitions import shift_months
+from ...schema.provisioning import Provisioning
 
 
 def get_connection_config() -> PostgresConnectionConfig:
@@ -37,58 +38,107 @@ def _run(coro: Coroutine[Any, Any, None]) -> None:
     run_coroutine(coro)
 
 
-async def cmd_init(args: argparse.Namespace) -> None:
-    """Initialize database tables.
+async def cmd_ensure_database(args: argparse.Namespace) -> None:
+    """Create the database itself when the server does not have it.
 
-    By default the database itself is created first when the server does not
-    have it: this project keeps no migrations, so a first deployment -- the
-    container's init.d schema script included -- must be able to converge against
-    a database name that does not exist yet. ``--no-create-database`` assumes it
-    does.
+    Database lifecycle, not schema: this is the ``CREATE DATABASE`` a first
+    deployment needs before any statement can be applied, and it is why the
+    container's init script runs it before the named queries. Typed statements
+    from the backend's own DDL, like the schema, and no table is touched.
     """
-    config = get_connection_config()
-    if not args.no_create_database:
-        from ...database import PostgresServer
+    from ...database import PostgresServer
 
-        created = await PostgresServer(config, args.maintenance_db).ensure()
-        if created:
-            print(f"Database '{config.database}' did not exist; created it.")
-        else:
-            print(f"Database '{config.database}' already exists.")
-    backend = AsyncPostgresBackend(connection_config=config)
+    config = get_connection_config()
+    created = await PostgresServer(config, args.maintenance_db).ensure()
+    if created:
+        print(f"Database '{config.database}' did not exist; created it.")
+    else:
+        print(f"Database '{config.database}' already exists.")
+
+
+async def cmd_init(args: argparse.Namespace) -> None:
+    """Apply the schema's named queries: database, schema, tables, indexes, partitions.
+
+    By default the database itself is created first when the server does not have
+    it: this project keeps no migrations, so a first deployment -- the container's
+    init.d schema script included -- must be able to converge against a database
+    name that does not exist yet. ``--no-create-database`` assumes it does.
+
+    The tables are not created here by this package: they are the named queries in
+    :mod:`...schema.named_queries`, applied in the order
+    :class:`...schema.provisioning.Provisioning` decides. That is the same list a
+    deploy gets from ``db schema --commands`` and runs through the backend CLI, so
+    there is one definition rather than one per entry point.
+    """
+    if not args.no_create_database:
+        await cmd_ensure_database(args)
+    backend = AsyncPostgresBackend(connection_config=get_connection_config())
     try:
         await backend.connect()
-        # DDL creation — partition maintenance in particular — is gated on the
-        # server version, which the dialect only knows after introspection.
-        # The test fixture does this too; a bare connect() leaves the version
-        # unknown and partition DDL fails with UnsupportedFeatureError.
+        # Every statement is rendered by the dialect, and a partition or identity
+        # clause is gated on the server version -- which the dialect only learns
+        # in introspect_and_adapt(). The test fixture does this too; a bare
+        # connect() leaves the version unknown and the DDL fails with
+        # UnsupportedFeatureError.
         await backend.introspect_and_adapt()
-        await create_all(backend)
+        from ...config import get_settings
+
+        schema = schema_identifier(get_settings().database.schema_name) or ""
+        await Provisioning(backend.dialect, schema).create_all(backend)
         print("Database initialized successfully.")
     finally:
         await backend.disconnect()
 
 
 async def cmd_reset(args: argparse.Namespace) -> None:
-    """Drop and recreate every table.
+    """Drop and recreate every table, through the same named queries.
 
-    This project keeps no migrations: the DDL is the single source of truth, so
-    a schema change is applied by rebuilding the database rather than by
+    This project keeps no migrations: the named queries are the single source of
+    truth, so a schema change is applied by rebuilding the database rather than by
     altering it in place.
     """
     backend = AsyncPostgresBackend(connection_config=get_connection_config())
     try:
         await backend.connect()
-        # reset_all rebuilds partitions, whose DDL needs the server version.
+        # The drop and the recreate are rendered by the dialect, so the server
+        # version has to be known first.
         await backend.introspect_and_adapt()
         if not args.yes:
             print("This drops every ghat_* table and all stored CI history.")
             print("Re-run with --yes to confirm.")
             return
-        await reset_all(backend)
+        from ...config import get_settings
+
+        schema = schema_identifier(get_settings().database.schema_name) or ""
+        await Provisioning(backend.dialect, schema).reset(backend)
         print("Database reset: all tables dropped and recreated.")
     finally:
         await backend.disconnect()
+
+
+def cmd_schema(args: argparse.Namespace) -> None:
+    """Print what a deploy applies, without applying it.
+
+    Two shapes, because they answer different questions: ``--commands`` is the
+    backend-CLI invocation per named query (what CI and the container's init
+    script run), and the default is the rendered SQL (what a reviewer reads). No
+    connection is opened, so this is safe to run anywhere -- and it never issues
+    DDL, which is the whole reason provisioning is deploy work.
+    """
+    from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
+
+    from ...config import get_settings
+    from ...schema import named_queries
+
+    dialect = PostgresDialect(named_queries.POSTGRES_VERSION)
+    schema = schema_identifier(get_settings().database.schema_name) or ""
+    plan = Provisioning(dialect, schema)
+    if args.statements:
+        for sql, _params in plan.statements():
+            print(f"{sql};")
+        return
+    for command in plan.commands():
+        print(command)
 
 
 async def cmd_is_initialized(args: argparse.Namespace) -> None:
@@ -501,7 +551,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # init
     init_parser = subparsers.add_parser(
-        "init", help="Initialize database tables (creates the database itself)"
+        "init", help="Apply the schema's named queries (creates the database itself)"
     )
     init_parser.add_argument(
         "--no-create-database",
@@ -509,6 +559,28 @@ def main(argv: list[str] | None = None) -> None:
         help="Assume the database exists; never create it",
     )
     init_parser.add_argument(
+        "--maintenance-db",
+        default="postgres",
+        help="Existing database to connect through when creating (default: postgres)",
+    )
+
+    # schema: print what a deploy applies, never apply it
+    schema_parser = subparsers.add_parser(
+        "schema",
+        help="Print the named queries a deploy applies (no DDL is executed)",
+    )
+    schema_parser.add_argument(
+        "--statements",
+        action="store_true",
+        help="Print the rendered SQL instead of the backend-CLI commands",
+    )
+
+    # ensure-database: the CREATE DATABASE a first deploy needs, and nothing else
+    ensure_parser = subparsers.add_parser(
+        "ensure-database",
+        help="Create the database itself when the server does not have it",
+    )
+    ensure_parser.add_argument(
         "--maintenance-db",
         default="postgres",
         help="Existing database to connect through when creating (default: postgres)",
@@ -625,6 +697,10 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.command == "init":
             _run(cmd_init(args))
+        elif args.command == "schema":
+            cmd_schema(args)
+        elif args.command == "ensure-database":
+            _run(cmd_ensure_database(args))
         elif args.command == "is-initialized":
             _run(cmd_is_initialized(args))
         elif args.command == "reset":

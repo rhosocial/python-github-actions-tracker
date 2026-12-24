@@ -64,7 +64,7 @@ import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Annotated, ClassVar
 
-from rhosocial.activerecord.base.ddl import IdentityAttribute, UseColumnAttributes
+from rhosocial.activerecord.base import IdentityAttribute, UseColumnAttributes
 from rhosocial.activerecord.base.field_proxy import FieldProxy
 from rhosocial.activerecord.field import CompositePKMixin
 from rhosocial.activerecord.field.timestamp import DefaultTimestampMixin, UtcTimestampMixin

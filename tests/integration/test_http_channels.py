@@ -57,7 +57,7 @@ from rhosocial.github_actions_tracker.models import (
     AsyncWorkflowRun,
 )
 from rhosocial.github_actions_tracker.models.webhook_secret import STATE_UNKNOWN
-from rhosocial.github_actions_tracker.schema import create_all
+from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 
 #: The gate: unset in the default suite, ``1`` in the CI channels job.
 REQUIRES_POSTGRES = "GHAT_E2E_POSTGRES"
@@ -145,7 +145,7 @@ def _seed_database(db: dict[str, Any]) -> _Seed:
         for model in MODELS:
             model.__backend__ = backend
         try:
-            await create_all(backend)
+            await Provisioning(backend.dialect, "").create_all(backend)
 
             credential = AsyncPatCredential(
                 name=f"e2e-{seed.tag}",

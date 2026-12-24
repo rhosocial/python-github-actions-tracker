@@ -59,7 +59,8 @@ from rhosocial.github_actions_tracker.models import (
     AsyncWorkflow,
     AsyncWorkflowRun,
 )
-from rhosocial.github_actions_tracker.schema import TABLES, create_all
+from rhosocial.github_actions_tracker.schema import TABLES
+from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 
 #: Every async model bound by the :func:`bound` fixture.
 #: The session-scoped backend :func:`bound_schema` reuses. None until the
@@ -875,7 +876,10 @@ async def bound_schema(
         )
         if (remaining.data or [{}])[0].get("n"):
             raise RuntimeError("the schema was not empty after being rebuilt")
-        await create_all(backend)
+        # The schema is the same set of named queries a deploy applies; a test
+        # fixture applies them programmatically rather than starting a container,
+        # so what the tests exercise is what the deploy creates.
+        await Provisioning(backend.dialect, "").create_all(backend)
         # A partitioned table is created with no partitions, and the write path
         # refuses a row it cannot place -- which is exactly what a test that
         # writes a log needs to be able to do. The same ``ensure`` the capture

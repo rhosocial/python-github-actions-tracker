@@ -20,7 +20,7 @@ from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBa
 from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
 
 from rhosocial.github_actions_tracker.database import PostgresServer
-from rhosocial.github_actions_tracker.schema import create_all
+from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 
 REQUIRES_POSTGRES = "GHAT_E2E_POSTGRES"
 
@@ -55,7 +55,7 @@ def test_ensure_database_creates_builds_and_cleans_up() -> None:
         backend = AsyncPostgresBackend(connection_config=config)
         await backend.connect()
         try:
-            await create_all(backend)
+            await Provisioning(backend.dialect, "").create_all(backend)
             rows = await backend.execute(
                 "SELECT to_regclass('ghat_repositories') IS NOT NULL AS table_exists"
             )

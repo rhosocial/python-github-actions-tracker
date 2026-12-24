@@ -5,7 +5,7 @@
 
 | 脚本 | 作用 |
 |---|---|
-| `10-schema.sh` | 建库建表（`rhosocial-github-actions-tracker-db init`，幂等） |
+| `10-schema.sh` | 应用 schema 的命名查询（脚本内循环调用 backend CLI，幂等） |
 | `20-pat.sh` | 配置了 PAT 时新增或原地轮换凭据（`credential pat ensure`） |
 
 要点：

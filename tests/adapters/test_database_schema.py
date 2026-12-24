@@ -1,15 +1,16 @@
 # tests/adapters/test_database_schema.py
-"""The schema an application owns: selected at connect time, created at boot."""
+"""The schema an application owns: selected at connect time, applied by a deploy."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import pytest
+from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 
 from rhosocial.github_actions_tracker.config import DatabaseSettings
 from rhosocial.github_actions_tracker.database import _startup_options
-from rhosocial.github_actions_tracker.schema import schema_statement
+from rhosocial.github_actions_tracker.schema import named_queries, schema_identifier
 
 
 def _settings(schema: str) -> SimpleNamespace:
@@ -20,7 +21,7 @@ def test_a_private_schema_is_selected_once_as_a_startup_option() -> None:
     options = _startup_options(_settings("ghat"))
 
     # One physical connection, one search_path: no SET per statement, and no
-    # schema name in the queries or in the DDL.
+    # schema name in the queries.
     assert options == {"timezone": "UTC", "search_path": "ghat,public"}
 
 
@@ -29,16 +30,25 @@ def test_public_keeps_the_servers_default_path() -> None:
         assert _startup_options(_settings(schema)) == {"timezone": "UTC"}
 
 
-def test_the_schema_statement_is_created_before_the_tables() -> None:
-    assert schema_statement("ghat") == 'CREATE SCHEMA IF NOT EXISTS "ghat"'
-    # public exists in every database; creating it is not this application's job.
-    assert schema_statement("public") is None
-    assert schema_statement("") is None
+def test_the_schema_named_query_creates_the_schema_before_the_tables() -> None:
+    """The name is an identifier the deploy passes to a named query.
+
+    ``public`` exists in every database, so it is not created -- and an empty
+    name means "place objects unqualified", the same thing.
+    """
+    assert schema_identifier("ghat") == "ghat"
+    assert schema_identifier("public") is None
+    assert schema_identifier("") is None
+
+    dialect = PostgresDialect(named_queries.POSTGRES_VERSION)
+    assert named_queries.create_schema(dialect, "ghat").to_sql()[0] == (
+        'CREATE SCHEMA IF NOT EXISTS "ghat"'
+    )
 
 
 def test_a_schema_name_is_an_identifier_not_a_value() -> None:
     with pytest.raises(ValueError):
-        schema_statement("ghat; DROP SCHEMA public CASCADE")
+        schema_identifier("ghat; DROP SCHEMA public CASCADE")
 
 
 def test_the_schema_setting_comes_from_the_environment(

@@ -37,7 +37,7 @@ docker compose -f docker-compose.yml -f docker-compose.bundled.yml \
 
 | 脚本 | 作用 |
 |---|---|
-| `docker/init.d/10-schema.sh` | 执行 `rhosocial-github-actions-tracker-db init`：数据库不存在时先创建数据库，再创建全部表，操作是幂等的 |
+| `docker/init.d/10-schema.sh` | 打印 schema 的命名查询（`rhosocial-github-actions-tracker-db schema --commands`），再逐条交给 backend CLI 应用；操作幂等 |
 | `docker/init.d/20-pat.sh` | 配置了 PAT 时执行 `credential pat ensure`：不存在则新增，存在则原地轮换 |
 
 “首次”由数据库状态判定，而不是由容器文件系统判定。runner 先执行

@@ -109,21 +109,24 @@ def _backend():
     return AsyncRepository.__backend__
 
 
-class TestTheAcceleratorIndex:
+class TestTheTrigramIndex:
     async def test_the_trgm_index_is_created_on_the_parent(self, bound) -> None:
-        """A GIN index with an operator class is not expressible in the schema
-        renderer, so the schema package creates it explicitly; this is the proof
-        that the statement works against a real server.
+        """The index is a named query: the typed statement carries the access
+        method and the operator class, so nothing has to be written by hand.
+        This is the proof that the statement works against a real server.
         """
-        from rhosocial.github_actions_tracker.schema import ensure_accelerator_indexes
+        from rhosocial.github_actions_tracker.schema import named_queries
 
-        created = await ensure_accelerator_indexes(_backend())
+        backend = _backend()
+        statement = named_queries.create_index(backend.dialect, "idx_job_logs_trgm")
+        await backend.execute(statement.to_sql()[0])
 
-        assert "idx_job_logs_trgm" in created
-        rows = await _backend().execute(
+        rows = await backend.execute(
             "SELECT indexdef FROM pg_indexes WHERE indexname = %s", ("idx_job_logs_trgm",)
         )
-        assert "gin" in ((rows.data or [{}])[0].get("indexdef") or "").lower()
+        definition = ((rows.data or [{}])[0].get("indexdef") or "").lower()
+        assert "gin" in definition
+        assert "gin_trgm_ops" in definition
 
     async def test_a_new_partition_inherits_it(self, bound) -> None:
         """Declared on the parent, PostgreSQL builds the index on every partition
@@ -133,10 +136,11 @@ class TestTheAcceleratorIndex:
         the assertion matches on the *definition* (a GIN index over
         ``log_content``) rather than on a name the server rewrites.
         """
-        from rhosocial.github_actions_tracker.schema import ensure_accelerator_indexes
+        from rhosocial.github_actions_tracker.schema import named_queries
 
         backend = _backend()
-        await ensure_accelerator_indexes(backend)
+        statement = named_queries.create_index(backend.dialect, "idx_job_logs_trgm")
+        await backend.execute(statement.to_sql()[0])
         await partitions.ensure_month(backend, FIRST)
 
         rows = await backend.execute(

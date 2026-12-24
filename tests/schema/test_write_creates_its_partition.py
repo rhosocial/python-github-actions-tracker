@@ -9,9 +9,9 @@ That reached the surface as ``IntegrityError`` in the ledger's "capture failed".
 
 Two duties follow, and each is pinned here on its own:
 
-* :func:`create_all` -- what ``db init`` calls -- leaves a schema that is
-  writable *now*, so a fresh deployment's first capture cannot fail on a
-  partition;
+* :meth:`schema.provisioning.Provisioning.create_all` -- what ``db init`` and
+  the deploy's init script apply -- leaves a schema that is writable *now*, so a
+  fresh deployment's first capture cannot fail on a partition;
 * the write path creates the month *it* writes in, because a log can belong to a
   month no boot prepared (a backfill, or a deployment created long ago).
 
@@ -26,7 +26,8 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from rhosocial.github_actions_tracker.schema import create_all, partitions
+from rhosocial.github_actions_tracker.schema import partitions
+from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 
 #: A month no boot would prepare: months behind "now", so it can only exist
 #: because a write created it.
@@ -45,7 +46,7 @@ async def _backend():
 async def freshly_initialized(bound):
     """The state ``db init`` leaves, minus nothing.
 
-    Re-running ``create_all`` proves the function itself is what produces a
+    Re-applying the named queries proves provisioning itself is what produces a
     writable schema, rather than the suite's own scaffolding.
 
     Dropping the partitioned tables also drops every month the session scaffold
@@ -56,7 +57,7 @@ async def freshly_initialized(bound):
     backend = await _backend()
     for table in ("ghat_step_logs", "ghat_job_logs"):
         await backend.execute(f'DROP TABLE IF EXISTS "{table}" CASCADE')
-    await create_all(backend)
+    await Provisioning(backend.dialect, "").create_all(backend)
     yield backend
     from datetime import date
 

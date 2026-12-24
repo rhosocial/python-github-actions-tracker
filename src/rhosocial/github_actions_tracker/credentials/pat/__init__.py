@@ -7,8 +7,8 @@ from ...models.pat_credential import PROVIDER_KIND, AsyncPatCredential, PatCrede
 from . import schema
 from .provider import AsyncPatProvider, PatProvider, async_provider, sync_provider
 
-#: DDL fragment this provider contributes.
-PROVIDER_DDL = schema.DDL
+#: Named queries this provider contributes (its table, then its indexes).
+PROVIDER_STATEMENTS = schema.STATEMENTS
 
 #: Tables this provider owns.
 PROVIDER_TABLES = schema.TABLES
@@ -20,7 +20,7 @@ PROVIDER_MODELS = (AsyncPatCredential,)
 pat_provider = async_provider
 
 __all__ = [
-    "PROVIDER_DDL",
+    "PROVIDER_STATEMENTS",
     "PROVIDER_KIND",
     "PROVIDER_MODELS",
     "PROVIDER_TABLES",

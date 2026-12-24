@@ -6,9 +6,9 @@ and query-builder API; adapters call controllers, controllers call models. A SQL
 string literal in ``src`` means some layer reached around that, so the guard
 scans the source for statement-shaped string constants.
 
-The schema package is the one exception, and it is temporary: DDL is rendered
-by the library's expression system from the schema described as data. The
-migration path is the only place allowed to talk about statements.
+The schema package is the one exception: DDL is rendered there from the schema
+described as data, through the backend's own typed statements (and applied by a
+deploy, never by a request path).
 
 Docstrings are not scanned -- prose may name a statement without executing one.
 Tests are not scanned either: a fixture may seed a row with a statement, and

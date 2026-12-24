@@ -125,7 +125,8 @@ rotate.
 
 | Command | Required | Optional | Output |
 |---|---|---|---|
-| `init` | none | `--no-create-database`, `--maintenance-db` | creates the database and tables; repeatable |
+| `init` | none | `--no-create-database`, `--maintenance-db` | applies the schema's named queries (database, tables, indexes, partitions); repeatable |
+| `schema` | none | `--statements` | prints the named queries a deploy applies — the backend-CLI commands by default, the rendered SQL with `--statements`; executes nothing |
 | `is-initialized` | none | none | exit `0` when initialized, `1` when not |
 | `reset` | `--yes` | none | drops and rebuilds every `ghat_*` table |
 | `drop` | `--yes` | `--maintenance-db` | drops the whole database |
