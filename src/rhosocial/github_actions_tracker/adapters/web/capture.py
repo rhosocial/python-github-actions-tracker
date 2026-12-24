@@ -36,7 +36,7 @@ from rhosocial.agentplane.security.csrf.base import (
     check,
     cookie_header,
 )
-from rhosocial.webui import WebUiAssets
+from rhosocial.webui import WebUIAssets
 
 from ...controllers.capture import CaptureQueueData
 from ...views import CAPTURE_STATE_NAMES
@@ -141,7 +141,7 @@ def build_capture_web_app(
     app = FastAPI(title="GitHub Actions Tracker capture queue", docs_url=None, redoc_url=None)
     app.mount(
         WEBUI_PREFIX,
-        StaticFiles(directory=str(WebUiAssets.static_directory())),
+        StaticFiles(directory=str(WebUIAssets.static_directory())),
         name="webui",
     )
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

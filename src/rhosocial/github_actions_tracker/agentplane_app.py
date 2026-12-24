@@ -103,7 +103,7 @@ from rhosocial.agentplane.shell.web.delegated_json import (
 )
 from rhosocial.agentplane.shell.web.pages.async_ import AsyncDelegatedPages
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
-from rhosocial.webui import WebUiAssets
+from rhosocial.webui import WebUIAssets
 
 from . import __version__
 from .adapters.cli.commands.status import status_payload
@@ -3790,7 +3790,7 @@ def build_delegated_web_app(
     # /static would otherwise swallow /static/webui and /static/agentplane.
     web.mount(
         WEBUI_PREFIX,
-        StaticFiles(directory=str(WebUiAssets.static_directory())),
+        StaticFiles(directory=str(WebUIAssets.static_directory())),
         name="webui",
     )
     # The framework ships the one delegated-page script; the application only
