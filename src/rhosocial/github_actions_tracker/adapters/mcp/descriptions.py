@@ -57,4 +57,13 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "wait_for_run": (
         "Wait a bounded time for a run to finish, then return its state. Prefer this over calling get_run repeatedly: it is one request that blocks for at most about 50 seconds. When the run is still in flight at the deadline it returns timed_out=true; call it again to keep waiting. A run that already finished costs one refresh."
     ),
+    "task_request": (
+        "Ask the person to perform one bounded action in their own browser session: binding or rotating a stored PAT, or registering/unregistering one repository. Returns the task's uuid, URL and expiry. The task grants nothing -- the person submits the page, which is where the secret is typed and where the action's own scope and sign-in evidence are checked. If a task for the same target is already waiting, the same task is returned with reused=true. Give the person the URL and do not open it yourself; after they confirm, call task_wait (or task_status) rather than assuming the change happened."
+    ),
+    "task_wait": (
+        "Wait for one task to end: completed (source executed or observed, with outcome.status succeeded or failed), declined, or expired. A timed_out answer is not an error: the task is still waiting and you may call again. `observed` means the postcondition was already true when this call checked -- someone did the work by another route (the CLI or the management page) -- so the wait ends instead of hanging. Never report the action as done unless this answer says completed."
+    ),
+    "task_status": (
+        "Read one task's current state without waiting. An unknown uuid reads as invalid. Use it when the person is away from the browser, or to re-check after they say they finished; the task row is the only authority on completion."
+    ),
 }

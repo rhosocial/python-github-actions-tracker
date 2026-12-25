@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import state_badge %}
+
+{% block title %}{{ gettext("Tasks") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Tasks") }}{% endblock %}
+
+{% block subtitle %}
+<p class="page-subtitle">
+  {{ gettext("Things an assistant asked you to do. Each one is a single action on a single target, and it grants nothing: the work happens here, in your session.") }}
+</p>
+{% endblock %}
+
+{% block content %}
+{% if tasks %}
+<section class="card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">{{ gettext("What") }}</th>
+        <th scope="col">{{ gettext("Target") }}</th>
+        <th scope="col">{{ gettext("Why") }}</th>
+        <th scope="col">{{ gettext("Expires") }}</th>
+        <th scope="col">{{ gettext("State") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for task in tasks %}
+      <tr>
+        <td><a href="{{ static_prefix }}/{{ task.uuid }}">{{ gettext(task.action_id) }}</a></td>
+        <td><code>{{ task.target_key }}</code></td>
+        <td class="muted">{{ task.intent }}</td>
+        <td>{% if task.expires_at %}<time datetime="{{ task.expires_at|instant_iso }}">{{ task.expires_at|instant }}</time>{% else %}—{% endif %}</td>
+        <td>{{ state_badge(task.state) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<p class="empty">{{ gettext("Nothing is waiting for you.") }}</p>
+{% endif %}
+{% endblock %}

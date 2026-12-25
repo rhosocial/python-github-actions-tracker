@@ -42,6 +42,7 @@ from .pat_credential import AsyncPatCredential, PatCredential
 from .repository import AsyncRepository, Repository
 from .run import AsyncWorkflowRun, WorkflowRun
 from .step import AsyncStep, Step
+from .task_event import AsyncTaskEvent, EVENTS, EVENT_COMPLETED, EVENT_CREATED, EVENT_DECLINED, TaskEvent
 from .user import (
     AsyncGhatUser,
     AsyncGhatUserTombstone,
@@ -160,6 +161,7 @@ __all__ = [
     "DelegatedLinkUseRecord",
     "DelegationEvent",
     "UserTask",
+    "TaskEvent",
     # async twins
     "AsyncPatCredential",
     "AsyncCredentialRepositoryCapability",
@@ -181,6 +183,7 @@ __all__ = [
     "AsyncDelegatedLinkUseRecord",
     "AsyncDelegationEvent",
     "AsyncUserTask",
+    "AsyncTaskEvent",
     "identity_fingerprint",
     # constants
     "EVENT_WORKFLOW_JOB",

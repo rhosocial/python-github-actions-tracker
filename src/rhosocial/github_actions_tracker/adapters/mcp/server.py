@@ -84,6 +84,7 @@ def create_mcp_server(
     *,
     anonymous_principal: Any = None,
     delegated_store: Any = None,
+    task_store: Any = None,
 ) -> MCPServer:
     """Create and configure the MCP Server.
 
@@ -119,6 +120,7 @@ def create_mcp_server(
         services,
         anonymous_principal=anonymous_principal,
         delegated_store=delegated_store,
+        task_store=task_store,
     ).mount_mcp(server)
 
     return server
@@ -245,6 +247,7 @@ def create_mcp_app(
     container: Any | None = None,
     *,
     delegated_store: Any | None = None,
+    task_store: Any | None = None,
     backchannel: bool | None = None,
     session_idle_timeout: float | None = None,
     max_sessions: int | None = None,
@@ -360,6 +363,7 @@ def create_mcp_app(
             token_verifier=verifier,
             container=services,
             delegated_store=delegated_store,
+            task_store=task_store,
         )
         return _serving(
             build_mcp_app(
@@ -376,6 +380,7 @@ def create_mcp_app(
             ),
             services,
             delegated_store=delegated_store,
+            task_store=task_store,
         )
 
     # ``local``: opaque local tokens, verified against ``local_tokens`` and the
@@ -396,6 +401,7 @@ def create_mcp_app(
         token_verifier=local_identity,
         container=services,
         delegated_store=delegated_store,
+        task_store=task_store,
     )
     return _serving(
         build_mcp_app(
@@ -412,6 +418,7 @@ def create_mcp_app(
         ),
         services,
         delegated_store=delegated_store,
+        task_store=task_store,
         local_identity=late_local_identity,
     )
 
@@ -476,6 +483,7 @@ class _DatabaseBoundApp:
         services: Any,
         *,
         delegated_store: Any | None = None,
+        task_store: Any | None = None,
         local_identity: Any | None = None,
     ) -> None:
         from ...config import get_settings
@@ -488,6 +496,10 @@ class _DatabaseBoundApp:
         self._database_class = Database
         self._publish_origin = set_request_origin
         self._delegated_store = delegated_store
+        #: The task store, mounted before the container existed; bound to the
+        #: same pool in :meth:`_ensure_services` so requesting a task here and
+        #: completing it in the Web process share one table.
+        self._task_store = task_store
         #: The standalone identity a ``serve mcp`` process built before its
         #: pool existed. Bound in :meth:`_ensure_services`, once the database
         #: the tools read is the database this verifier reads through.
@@ -591,6 +603,8 @@ class _DatabaseBoundApp:
                 # redeeming it in the Web process see the same rows.
                 if self._delegated_store is not None:
                     self._delegated_store.bind(database)
+                if self._task_store is not None:
+                    self._task_store.bind(database)
                 # The standalone identity was built before the pool existed;
                 # it reads ``local_tokens`` and the account row through this
                 # database from now on.
@@ -728,6 +742,7 @@ def _serving(
     services: Any,
     *,
     delegated_store: Any | None = None,
+    task_store: Any | None = None,
     local_identity: Any | None = None,
 ) -> Any:
     """Serve ``app`` with the process database and controllers available to every tool."""
@@ -735,6 +750,7 @@ def _serving(
         app,
         services,
         delegated_store=delegated_store,
+        task_store=task_store,
         local_identity=local_identity,
     )
 

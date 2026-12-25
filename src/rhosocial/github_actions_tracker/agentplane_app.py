@@ -2127,6 +2127,7 @@ def build_application(
     *,
     anonymous_principal: Any = None,
     delegated_store: AsyncDelegatedLinkStore | None = None,
+    task_store: Any | None = None,
 ) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice.
 
@@ -2151,6 +2152,13 @@ def build_application(
         actions.extend(
             AsyncMountedAction(spec=spec, surface="mcp")
             for spec in delegated_link_specs(delegated_store)
+        )
+    if task_store is not None:
+        from .user_task_tools import task_tool_specs
+
+        actions.extend(
+            AsyncMountedAction(spec=spec, surface="mcp")
+            for spec in task_tool_specs(task_store, container)
         )
     return AsyncApplication(
         title="GitHub Actions Tracker",

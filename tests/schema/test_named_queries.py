@@ -70,6 +70,7 @@ EXPECTED_TABLES = (
     "ghat_delegated_link_uses",
     "ghat_delegation_events",
     "ghat_user_tasks",
+    "ghat_task_events",
     "ghat_pat_credentials",
     "ghat_credential_repository_capabilities",
 )

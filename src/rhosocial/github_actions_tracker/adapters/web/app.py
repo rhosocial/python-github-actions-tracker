@@ -30,6 +30,7 @@ from fastapi import FastAPI
 
 from ...agentplane_app import build_delegated_web_app
 from .capture import AdminCheck, build_capture_web_app
+from .self_service import build_manage_web_app, build_task_web_app
 
 #: Where the queue console lives inside this app.
 ADMIN_PREFIX = "/admin"
@@ -39,6 +40,7 @@ def create_web_app(
     container: Any,
     *,
     store: Any,
+    task_store: Any | None = None,
     identity_resolver: Any = None,
     authorize: AdminCheck | None = None,
     login_url: str = "",
@@ -83,6 +85,32 @@ def create_web_app(
         login_surface=login_surface,
         **({} if step_up is None else {"step_up": step_up}),
     )
+    # The task pages are mounted before the capture app: Starlette matches the
+    # first route that fits, and ``/admin`` is a prefix mount that would
+    # otherwise swallow ``/admin/tasks`` and ``/admin/manage``.
+    if task_store is not None:
+        app.mount(
+            "/admin/tasks",
+            build_task_web_app(
+                container,
+                store=task_store,
+                identity_resolver=identity_resolver,
+                login_url=target,
+                step_up=step_up,
+                asset_base_url=asset_base_url,
+            ),
+        )
+        app.mount(
+            "/admin/manage",
+            build_manage_web_app(
+                container,
+                authorize=authorize,
+                identity_resolver=identity_resolver,
+                login_url=target,
+                step_up=step_up,
+                asset_base_url=asset_base_url,
+            ),
+        )
     app.mount(
         ADMIN_PREFIX,
         build_capture_web_app(

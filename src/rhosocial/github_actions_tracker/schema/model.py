@@ -276,6 +276,7 @@ class Schema:
             "ghat_delegated_link_uses",
             "ghat_delegated_links",
             "ghat_delegation_events",
+            "ghat_task_events",
             "ghat_user_tasks",
             "ghat_job_logs",
             "ghat_step_logs",
@@ -1054,6 +1055,26 @@ CORE_SCHEMA = Schema(
             indexes=(
                 # "What is waiting for me" and the inbox's state filter.
                 Index("idx_user_tasks_subject_state", ("subject", "state")),
+            ),
+        ),
+        Table(
+            # Append-only trail of one task's life. No foreign key: cleaning up
+            # old tasks must not erase what they did, and the trail is read
+            # after the task row is gone. ``detail`` carries no secret.
+            name="ghat_task_events",
+            columns=(
+                _SERIAL,
+                Column("token", ColumnType.VARCHAR, length=64, nullable=False),
+                # created | completed | declined
+                Column("event", ColumnType.VARCHAR, length=32, nullable=False),
+                Column("at", ColumnType.TIMESTAMPTZ, nullable=False),
+                Column("actor", ColumnType.VARCHAR, length=255),
+                Column("subject", ColumnType.VARCHAR, length=255),
+                Column("detail", ColumnType.JSONB),
+            ),
+            indexes=(
+                Index("idx_task_events_token", ("token", "at")),
+                Index("idx_task_events_at", ("at",)),
             ),
         ),
     ),

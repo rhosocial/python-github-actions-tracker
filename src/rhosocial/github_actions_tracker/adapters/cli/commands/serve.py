@@ -268,9 +268,11 @@ def _serve_mcp(args: argparse.Namespace, settings: Any) -> None:
             base_url=settings.delegated_web_url,
             usages=DELEGATED_PURPOSES.values(),
         )
+    task_store = _task_store(settings, database=None)
     _serve(
         lambda: create_mcp_app(
             delegated_store=store,
+            task_store=task_store,
             backchannel=settings.mcp_backchannel,
             session_idle_timeout=settings.mcp_session_idle_timeout,
         ),
@@ -385,6 +387,8 @@ def _serve_many(
                     from ...web.local_login import LocalWebLogin
 
                     login = LocalWebLogin.from_container(container)
+                    from ....controllers.user_task import AsyncUserTaskStore
+
                     listeners.append(
                         (
                             uvicorn.Config(
@@ -393,6 +397,14 @@ def _serve_many(
                                     store=build_delegated_store(
                                         database=database,
                                         base_url=_delegated_base(settings, port),
+                                    ),
+                                    task_store=AsyncUserTaskStore(
+                                        database=database,
+                                        base_url=(
+                                            settings.task_web_url
+                                            or f"http://127.0.0.1:{port}"
+                                        ),
+                                        ttl_seconds=settings.task_ttl_seconds,
                                     ),
                                     identity_resolver=(
                                         login.resolve if login is not None else _web_identity()
@@ -407,7 +419,10 @@ def _serve_many(
                                     asset_base_url=settings.web_asset_base_url,
                                     step_up=require_step_up(
                                         step_up=step_up,
-                                        login_url=settings.login_url,
+                                        login_url=(
+                                            settings.login_url
+                                            or (login.login_path if login is not None else "")
+                                        ),
                                     ),
                                 ),
                                 host=host,
@@ -427,12 +442,14 @@ def _serve_many(
                             database=database,
                             base_url=settings.delegated_web_url,
                         )
+                    task_store = _task_store(settings, database=database)
                     listeners.append(
                         (
                             uvicorn.Config(
                                 create_mcp_app(
                                     container=container,
                                     delegated_store=mcp_store,
+                                    task_store=task_store,
                                     backchannel=settings.mcp_backchannel,
                                     session_idle_timeout=settings.mcp_session_idle_timeout,
                                 ),
@@ -457,6 +474,19 @@ def _serve_many(
 def _listen_sockets(host: str, port: int) -> list[socket.socket] | None:
     """The dual-stack socket for ``::``, or ``None`` to let uvicorn bind."""
     return [_dual_stack_socket(host, port)] if ":" in host else None
+
+
+def _task_store(settings: Any, *, database: Any) -> Any:
+    """The task store this deployment runs, or ``None`` when no URL is published."""
+    if not settings.task_web_url:
+        return None
+    from ....controllers.user_task import AsyncUserTaskStore
+
+    return AsyncUserTaskStore(
+        database=database,
+        base_url=settings.task_web_url,
+        ttl_seconds=settings.task_ttl_seconds,
+    )
 
 
 def _delegated_base(settings: Any, web_port: int) -> str:

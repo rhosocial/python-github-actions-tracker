@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+
+{% block title %}{{ gettext("Manage") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Manage") }}{% endblock %}
+
+{% block subtitle %}
+<p class="page-subtitle">
+  {{ gettext("Your credentials and repositories. Each form does one thing to one target; the secret is typed here and never shown again.") }}
+</p>
+{% endblock %}
+
+{% block content %}
+{% if message %}<p class="badge badge--ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="badge badge--danger">{{ error }}</p>{% endif %}
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("Credentials") }}</h2>
+  {% if credentials %}
+  <ul class="plain-list">
+    {% for credential in credentials %}
+    <li><code>{{ credential.name }}</code></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">{{ gettext("No credentials yet.") }}</p>
+  {% endif %}
+
+  <form method="post" action="{{ static_prefix }}/pat">
+    {{ csrf_input(csrf_field, csrf_token) }}
+    <div class="field">
+      <label for="pat-mode">{{ gettext("Operation") }}</label>
+      <select id="pat-mode" name="mode">
+        <option value="add">{{ gettext("add") }}</option>
+        <option value="rotate">{{ gettext("rotate") }}</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="pat-name">{{ gettext("Name") }}</label>
+      <input id="pat-name" name="name" type="text" required>
+    </div>
+    <div class="field">
+      <label for="pat-token">{{ gettext("GitHub token") }}</label>
+      <input id="pat-token" name="token" type="password" autocomplete="off" required>
+    </div>
+    <div class="toolbar">
+      <button class="button" type="submit">{{ gettext("Save") }}</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("Repositories") }}</h2>
+  {% if repositories %}
+  <ul class="plain-list">
+    {% for repository in repositories %}
+    <li><code>{{ repository }}</code></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">{{ gettext("No repositories registered yet.") }}</p>
+  {% endif %}
+
+  <form method="post" action="{{ static_prefix }}/repo">
+    {{ csrf_input(csrf_field, csrf_token) }}
+    <div class="field">
+      <label for="repo-operation">{{ gettext("Operation") }}</label>
+      <select id="repo-operation" name="operation">
+        <option value="register">{{ gettext("register") }}</option>
+        <option value="unregister">{{ gettext("unregister") }}</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="repo-name">{{ gettext("Repository") }}</label>
+      <input id="repo-name" name="repository" type="text" placeholder="owner/repo" required>
+    </div>
+    <div class="toolbar">
+      <button class="button" type="submit">{{ gettext("Save") }}</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

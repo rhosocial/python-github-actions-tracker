@@ -13,6 +13,12 @@ from __future__ import annotations
 
 #: Operator-only scope (credentials, repository subscriptions).
 ADMIN_SCOPE = "ghat.admin:admin"
+#: Asking a person to perform one task (PAT binding/rotation, repository
+#: registration). It grants the *request*, never the action: the person acts in
+#: their own session and the page enforces the action's own rules.
+TASK_WRITE_SCOPE = "ghat.tasks:write"
+#: Reading one task's state: ``task_wait`` and ``task_status``.
+TASK_READ_SCOPE = "ghat.tasks:read"
 #: Rotating one's own stored PAT through a delegated confirmation link.
 CREDENTIAL_SCOPE = "ghat.credentials:write"
 #: Registering/unregistering one's own access to a tracked repository through a
@@ -39,6 +45,8 @@ SCOPES: list[str] = [
     "ghat.runs:write",
     ADMIN_SCOPE,
     CREDENTIAL_SCOPE,
+    TASK_WRITE_SCOPE,
+    TASK_READ_SCOPE,
     DELEGATED_SCOPE,
     WEBHOOK_SCOPE,
 ]
@@ -67,6 +75,10 @@ TOOL_SCOPES: dict[str, str] = {
     "delegated_purposes": DELEGATED_SCOPE,
     "delegated_status": DELEGATED_SCOPE,
     "request_repo_management": REPOSITORY_WRITE_SCOPE,
+    # HITL task surface: asking is ``tasks:write``; observing is ``tasks:read``.
+    "task_request": TASK_WRITE_SCOPE,
+    "task_wait": TASK_READ_SCOPE,
+    "task_status": TASK_READ_SCOPE,
     # Write surface.
     "trigger_workflow": "ghat.runs:write",
     "cancel_run": "ghat.runs:write",

@@ -188,6 +188,11 @@ class LocalWebLogin:
             scopes=frozenset(SCOPES),
             client_id=SELF_ISSUED,
             issuer=LOCAL_ISSUER,
+            # The local analogue of the JWT's ``auth_time``: when this session
+            # was signed in. The framework's evidence check reads the same
+            # claim for both identity systems, so a sensitive action asks a
+            # stale local session to sign in again instead of refusing forever.
+            claims={"auth_time": int(session.issued_at)},
         )
 
     def _build_surface(self) -> Any:

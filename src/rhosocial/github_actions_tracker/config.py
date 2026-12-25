@@ -816,6 +816,10 @@ class ServiceSettings:
     #: Where an anonymous browser is sent to sign in (the user app's
     #: ``/auth/continue``). Empty keeps anonymous pages anonymous.
     login_url: str = ""
+    #: Where the task pages are reachable, so the MCP process can build a URL.
+    #: Empty means the task tools are not offered: a URL nobody can open is
+    #: worse than no URL at all.
+    task_web_url: str = ""
     #: How long a HITL task stays actionable, in seconds. A pending task past
     #: this deadline reads as ``expired``; no sweeper is involved.
     task_ttl_seconds: int = 900
@@ -942,6 +946,7 @@ class ServiceSettings:
             wait_max_seconds=env.number("WAIT_MAX_SECONDS", 300.0),
             pat_name=env.text("PAT_NAME", "default"),
             task_ttl_seconds=env.integer("TASK_TTL_SECONDS", 900),
+            task_web_url=env.text("TASK_WEB_URL", ""),
         )
 
 

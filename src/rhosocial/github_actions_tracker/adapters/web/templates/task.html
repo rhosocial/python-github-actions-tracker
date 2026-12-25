@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, state_badge %}
+
+{% block title %}{{ gettext("Task") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Task") }}{% endblock %}
+
+{% block subtitle %}
+<p class="page-subtitle">{{ gettext(task.action_id) }} — <code>{{ task.target_key }}</code></p>
+{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h2 class="card__title">{{ gettext("Why you are asked") }}</h2>
+  <p class="muted">{{ task.intent }}</p>
+  <p class="hint">{{ gettext("This text comes from the assistant and has not been verified. Read what the action will do before submitting.") }}</p>
+</section>
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("What will happen") }}</h2>
+  {% if task.action_id in ("pat_add", "pat_update") %}
+  <p>{{ gettext("The token you type is stored for your account and used only to reach GitHub. It is never shown again and never leaves this page.") }}</p>
+  {% elif task.action_id == "repo_register" %}
+  <p>{{ gettext("You gain access to this repository: it appears in your list and you can read and trigger its CI.") }}</p>
+  {% else %}
+  <p>{{ gettext("Your access to this repository is removed. The repository itself and its history stay tracked.") }}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("State") }}</h2>
+  <p>{{ state_badge(task.state) }}
+    {% if task.source %}<span class="muted">{{ gettext("source:") }} {{ gettext(task.source) }}</span>{% endif %}
+    {% if task.outcome and task.outcome.status %}<span class="muted">{{ gettext("result:") }} {{ gettext(task.outcome.status) }}
+      {% if task.outcome.error_code %} ({{ task.outcome.error_code }}){% endif %}</span>{% endif %}
+  </p>
+  {% if task.outcome and task.outcome.message %}<p class="muted">{{ task.outcome.message }}</p>{% endif %}
+  {% if task.expires_at %}<p class="muted">{{ gettext("Deadline:") }} <time datetime="{{ task.expires_at|instant_iso }}">{{ task.expires_at|instant }}</time></p>{% endif %}
+</section>
+
+{% if not terminal %}
+<section class="card">
+  <form method="post" action="{{ static_prefix }}/{{ task.uuid }}/complete">
+    {{ csrf_input(csrf_field, csrf_token) }}
+    {% if needs_secret %}
+    <div class="field">
+      <label for="token">{{ gettext("GitHub token") }}</label>
+      <input id="token" name="token" type="password" autocomplete="off" required>
+    </div>
+    {% endif %}
+    <div class="toolbar">
+      <button class="button" type="submit">{{ gettext("Complete") }}</button>
+    </div>
+  </form>
+  <form method="post" action="{{ static_prefix }}/{{ task.uuid }}/decline">
+    {{ csrf_input(csrf_field, csrf_token) }}
+    <div class="toolbar">
+      <button class="button button--quiet" type="submit">{{ gettext("Decline") }}</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+<p><a href="{{ static_prefix }}/">{{ gettext("All tasks") }}</a></p>
+{% endblock %}
