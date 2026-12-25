@@ -56,7 +56,9 @@ Every application variable is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` | empty | extra `Host` values (comma-separated, `example.com:*` for a wildcard port). Defaults to the resource's host plus loopback |
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` | empty | extra `Origin` values. Defaults to the resource's origin; only checked when a request carries an `Origin` |
 | `RHOSOCIAL_GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed events |
-| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call |
+| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call; also the cap on `task_wait`'s `timeout_seconds` |
+| `RHOSOCIAL_GHAT_TASK_WEB_URL` | empty | where a browser reaches the task pages; task URLs are built on it. Empty means the task tools are not offered |
+| `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` | `900` | how long a task stays actionable; past it a pending task reads `expired` |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE` | `1` | capture step logs at all; `0` falls back to merged job logs |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | how long after completion a capture is still attempted (measured: GitHub stops the split between 56 and 70 minutes) |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE_RETRIES` | `6` | attempts while the archive is still filling |

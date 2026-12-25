@@ -46,7 +46,7 @@ def _document() -> AppManifest:
     """The manifest a deployment with all three ends configured would publish."""
     settings = SimpleNamespace(
         service=ServiceSettings(
-            delegated_web_url=WEB,
+            task_web_url=WEB,
             directory_sync_token="sync-token-do-not-publish",
         )
     )

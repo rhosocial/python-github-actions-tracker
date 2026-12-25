@@ -71,7 +71,7 @@ agentplane 动作走同一条路径。GitHub 拒绝时（没有 Administration �
 距上次投递在 `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS`（默认 21600 秒，即六小时）内为
 `fresh`；通道静默、已发出一次 GitHub ping 为 `pinged`；ping 不通为 `failed`。失败只报告，
 绝不自动修复。用户自己选择 `webhook_register` 或 `webhook_unregister`；两者都是需要
-`ghat.credentials:write` 的明确 MCP 动作，都不是委托链接，也不携带 secret。
+`ghat.credentials:write` 的明确 MCP 动作，都不是任务，也不携带 secret。
 `webhook reconcile` 与 `webhook ping-all` 是运营者的一次性 CLI 命令，不是 watchdog。
 
 ## 两种身份模式，一个领域核心
@@ -90,6 +90,42 @@ agentplane 动作走同一条路径。GitHub 拒绝时（没有 Administration �
 模式是部署时的选择，没有运行时回退。身份永不作为领域动作的输入；服务只保存不透明的
 `(issuer, kind, subject)` 所有者键，与身份库之间没有共享表或外键。
 
+## 用户任务与自助页
+
+有些改动必须由人在浏览器里完成：把 GitHub 令牌放进本服务，以及登记或解除用户对某个仓库
+的访问。agent 做不了这两件事——它没有你的 PAT，而 MCP 通道在结构上不能携带机密。因此
+tracker 交给本人的是**用户任务（user task）**，不是一条授予权限的链接：
+
+| agent 做什么 | 人做什么 | 行记录什么 |
+|---|---|---|
+| `task_request` 指明一个动作（`pat_add`、`pat_update`、`repo_register`、`repo_unregister`）、一个目标与一段事由 | 在自己的会话里打开 `/admin/tasks/{uuid}`：读事由、看只读的目标、填写表单、提交或拒绝 | `pending` → `completed` / `declined` / `expired`，并带 `source` 与 `outcome` |
+| `task_wait`（有界长轮询）或 `task_status` | 完成后不必再做别的 | 同一行 |
+
+- **任务不携带任何能力。** 它是绑定到创建时 subject 的不可猜 uuid：不是签名令牌，也不授予
+  任何东西。打开它仍要认证本人的浏览器会话，动作以**本人的权限**执行，走与普通页面完全相同的
+  Action 与 scope 表。任务不新增权限路径。
+- **三个终态，失败不是其中之一。** `completed` 记录 `source`：页面执行了动作时为
+  `executed`，后置事实本来就已经成立时为 `observed`（例如本人用 CLI 做完了）。
+  `outcome.status` 为 `succeeded` 或 `failed`，失败时带 `error_code`。`declined` 立即结束
+  等待；`expired` 由 `expires_at` 推导（`RHOSOCIAL_GHAT_TASK_TTL_SECONDS`，默认 900 秒），
+  从不作为状态存储。`task_wait` 超时不是结果：任务仍是 pending。
+- **同一目标只允许一个等待中的任务。** 对同一归一化目标（仓库为 `owner/name`，令牌为
+  alias）再次 `task_request`，返回已经在等的那一个，而不是再建一条；因此同一仓库的登记与
+  解除不可能同时待办。
+- **收件箱找得到。** `/admin/tasks` 列出本主体等待中的任务，以及最近 24 小时内过期的任务。
+  已完成的历史属于审计与 agent，不进收件箱。
+- **自助页不需要任务。** `/admin/manage` 是本人的页面，做同一批事——PAT 列表、新增、轮换、
+  移除；仓库登记与解除——并显示 webhook 状态。
+
+页面原样显示 agent 的事由，并标明“由助手提供、未经核实”。目标是只读的，表单只包含该动作
+需要的字段，本人无法改变做什么、对谁做。页面就地提交；进入终态后不再接受提交。文案提供
+`en`、`zh_CN`、`ar`、`fr`、`ru`、`es` 六种语言，阿拉伯语页面输出 `dir="rtl"`。
+
+**证据来自身份模式，不来自页面。** console 检查 JWT 的 `auth_time` 与 `acr`；standalone
+没有 claims 可读，因此在会话超过阈值时要求本人重新输入密码。两种判定都在本地完成：这些
+路径上的任何请求都不回源 console 或 issuer。只有 `RHOSOCIAL_GHAT_TASK_WEB_URL` 指明了
+浏览器真正能打开的地址时，任务工具才会提供。
+
 ## 权限是测出来的，不是假设的
 
 fine-grained PAT 的 Actions 权限按仓库生效，因此凭据级的 `can_write_actions` 不等于对每个
@@ -98,16 +134,17 @@ fine-grained PAT 的 Actions 权限按仓库生效，因此凭据级的 `can_wri
 Actions 写入成功才为 true，实测被拒为 false；没有行时是未知——按 false 报告，并给出
 `capability not measured for this repository`。
 
-`add_pat` 探测用户登记的第一个仓库。探测失败时凭据保留，能力保持未知。
+`pat_add` 探测用户登记的第一个仓库。探测失败时凭据保留，能力保持未知。
 `credential pat refresh --name … --probe-repo owner/repo` 记录另一个仓库的答案；调用
 `trigger_workflow` 之前，先读工具的能力报告。本服务无法铸造或轮换 PAT——GitHub 没有这样的
-API——因此 PAT 经委托链接送达，`update_pat` 是一次安全的交接：用户自己创建并粘贴新令牌。
+API——因此令牌经任务页送达，由本人自己创建并粘贴；对本人已持有的令牌，`pat_update`
+就是这次交接。
 
 ## 自动化边界
 
 属于自动完成（本服务负责）：`repo subscribe` 成功时的 hook 与 secret；被动 `webhook` 检查
-与明确的 `webhook_register` / `webhook_unregister` 动作；凭据探测与按仓库记录能力；委托链接
-的生命周期。
+与明确的 `webhook_register` / `webhook_unregister` 动作；凭据探测与按仓库记录能力；
+任务的生命周期——创建、去重、过期与收件箱。
 
 不属于自动完成（运营者负责）：公网域名、DNS、TLS 证书、路由器/防火墙规则，以及网关端口
 转发 / UPnP / NAT。本服务只写 GitHub hook，从不与网关通信，也从不创建 DNS 记录、证书或

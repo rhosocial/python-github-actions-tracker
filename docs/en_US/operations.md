@@ -123,12 +123,20 @@ fault. Webhook signing secrets are stored separately from PATs (one per reposito
 Prefer `GHAT_BOOTSTRAP_PAT_FILE` over `_PAT`: an inline value is visible in
 `docker inspect`, and a leaked token should be revoked at GitHub immediately.
 
-A user who owns the credential can replace it without the operator: `update_pat`
-issues a 900-second link, the page authenticates the person and collects the new
-token, and the target action receives `user` from the link's subject, never from
-the form. The tracker cannot mint or rotate a PAT — GitHub has no API for that —
-so the user creates the token and pastes it. `add_pat` is the first binding; its
-link also lives 900 seconds, while `manage_repos` is a 300-second session window.
+A user who owns the credential can replace it without the operator: `task_request` with
+`action="pat_update"` creates a task, the page authenticates the person and collects the new
+token, and the action runs in their session. The tracker cannot mint or rotate a PAT — GitHub
+has no API for that — so the user creates the token and pastes it. `pat_add` is the first
+binding, and `repo_register` / `repo_unregister` work the same way for repository access.
+
+**A task needs no revocation.** It is bounded by `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` (900
+seconds by default): past the deadline a pending task reads `expired` and the page accepts no
+submission, so there is no stale request to cancel and no per-task operator command. Expiry is
+derived when the row is read, not swept by a timer. A task the person declines ends the wait
+immediately; one they complete carries `source` (`executed` / `observed`) and
+`outcome.status` (`succeeded` / `failed`), which is what the agent reads back. The inbox
+(`/admin/tasks`) keeps the last 24 hours of expired tasks visible so a person can tell "I was
+too late" from "it was never asked".
 
 ## Legacy / manual mode
 
@@ -215,7 +223,8 @@ Two lists, and a problem is much easier to place once you know which one it is i
   prints it once.
 - The passive check on `trigger_workflow` / `rerun_run`: `fresh` / `pinged` / `failed`, plus the
   explicit MCP choices `webhook_register` and `webhook_unregister`.
-- Credential probing and per-repository capability recording; delegated-link lifecycle.
+- Credential probing and per-repository capability recording; the task lifecycle (bounded by
+  `RHOSOCIAL_GHAT_TASK_TTL_SECONDS`, expired by reading, not by a sweeper).
 - `webhook reconcile` / `webhook ping-all` when an operator runs them. They are one-shot commands:
   no watchdog, no scheduled task, no background polling.
 

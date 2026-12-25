@@ -178,10 +178,17 @@ docker compose --env-file docker/stack.env run --rm -e GHAT_INITDB=force init
 docker compose --env-file docker/stack.env run --rm -e GHAT_INITDB=force init
 ```
 
-拥有该凭据的用户可以自己替换，不必经过运营者：`update_pat` 签发 900 秒有效的链接，页面
-认证本人并收集新令牌，目标动作收到的 `user` 来自链接的 subject，绝不来自表单。本服务无法
-铸造或轮换 PAT——GitHub 没有这样的 API——因此由用户创建令牌并粘贴。`add_pat` 是首次绑定，
-其链接同样 900 秒有效；`manage_repos` 则是 300 秒的会话窗口。
+拥有该凭据的用户可以自己替换，不必经过运营者：`task_request` 用 `action="pat_update"` 创建
+一条任务，页面认证本人并收集新令牌，动作在本人会话里执行。本服务无法铸造或轮换 PAT——
+GitHub 没有这样的 API——因此由用户创建令牌并粘贴。`pat_add` 是首次绑定，
+`repo_register` / `repo_unregister` 对仓库访问同理。
+
+**任务不需要撤销。** 它受 `RHOSOCIAL_GHAT_TASK_TTL_SECONDS`（默认 900 秒）约束：超过截止
+时间后 pending 任务读作 `expired`，页面不再接受提交，因此没有需要取消的陈旧请求，也没有
+按任务的运营者命令。过期在读取时推导，不由定时器清扫。本人拒绝的任务立即结束等待；完成的
+任务带 `source`（`executed` / `observed`）与 `outcome.status`（`succeeded` / `failed`），
+这就是 agent 读回的内容。收件箱（`/admin/tasks`）保留最近 24 小时内过期的任务，让人能区分
+“我点晚了”与“根本没有被请求过”。
 
 两种方式最终都执行 `credential pat ensure`，因此：
 
@@ -304,7 +311,8 @@ docker compose run --rm -e GHAT_INITDB=force init
   GitHub 拒绝时 secret 保持待推送并只显示一次。
 - `trigger_workflow` / `rerun_run` 上的被动检查：`fresh` / `pinged` / `failed`，以及显式的
   MCP 选择 `webhook_register` 与 `webhook_unregister`。
-- 凭据探测与按仓库记录能力；委托链接的生命周期。
+- 凭据探测与按仓库记录能力；任务的生命周期（受 `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` 约束，
+  过期由读取时推导，不靠清扫器）。
 - 运营者执行时的 `webhook reconcile` / `webhook ping-all`。它们是一次性命令：没有 watchdog、
   没有计划任务、也没有后台轮询。
 

@@ -64,7 +64,7 @@ x-app: &app
     RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE: ${RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE:-GHAT_CSRF}
     # Where a delegated link points. Empty means the MCP listener does not
     # offer the delegated tools (a link nobody can open is worse than none).
-    RHOSOCIAL_GHAT_DELEGATED_WEB_URL: ${RHOSOCIAL_GHAT_DELEGATED_WEB_URL:-}
+    RHOSOCIAL_GHAT_TASK_WEB_URL: ${RHOSOCIAL_GHAT_TASK_WEB_URL:-}
     # Exactly one process consumes the capture queue; the webhook is that
     # process by default. The lease makes a second safe, not useful.
     RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED: ${RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED:-0}

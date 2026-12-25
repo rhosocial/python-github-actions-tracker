@@ -84,8 +84,8 @@ return a `webhook` block: `fresh` when a delivery arrived within
 when the channel was silent and one GitHub ping was sent, `failed` when the ping
 did not work. A failure is reported, never repaired. The user chooses
 `webhook_register` or `webhook_unregister`; both are explicit MCP actions
-requiring `ghat.credentials:write`, neither is a delegated link, and neither
-carries a secret. `webhook reconcile` and `webhook ping-all` are operator one-shot
+requiring `ghat.credentials:write`, neither is a task, and neither carries a
+secret. `webhook reconcile` and `webhook ping-all` are operator one-shot
 CLI commands, not a watchdog.
 
 ## Two identity modes, one domain core
@@ -106,6 +106,57 @@ The mode is a deploy-time choice with no runtime fallback. Identity is never an
 input to a domain action; the service keeps an opaque `(issuer, kind, subject)`
 owner key, and no shared tables or foreign keys with an identity store.
 
+## User tasks, and a self-service page
+
+A few changes have to be made by a person in a browser: putting a GitHub token
+into this service, and registering or unregistering a user's access to a
+repository. An agent cannot do either — it holds no PAT of yours, and the MCP
+channel structurally must not carry a secret. So the tracker hands the person a
+**user task**, not a link that grants anything:
+
+| The agent does | The person does | The row records |
+|---|---|---|
+| `task_request` with one action (`pat_add`, `pat_update`, `repo_register`, `repo_unregister`), a target and an intent | opens `/admin/tasks/{uuid}` in their own session: reads the intent, sees the read-only target, fills the form, submits or declines | `pending` → `completed` / `declined` / `expired`, with `source` and `outcome` |
+| `task_wait` (a bounded long poll) or `task_status` | nothing more, once they are done | the same row |
+
+- **The task carries no capability.** It is an unguessable uuid bound to the
+  subject it was created for: not a signed token, and it grants nothing.
+  Opening it still authenticates that person's browser session, and the action
+  runs with **their** permissions, through the same Action and scope table the
+  ordinary pages use. A task adds no permission path.
+- **Three terminal states, and failure is not one of them.** `completed`
+  records `source`: `executed` when the page ran the action, `observed` when
+  the postcondition was already true (the person did it with the CLI, for
+  example). `outcome.status` is `succeeded` or `failed`, with `error_code` on
+  failure. `declined` ends the wait immediately, and `expired` is derived from
+  `expires_at` (`RHOSOCIAL_GHAT_TASK_TTL_SECONDS`, 900 seconds by default) —
+  it is never a stored state. A `task_wait` timeout is not an outcome: the task
+  is still pending.
+- **One waiting task per target.** A second `task_request` for the same
+  normalised target (`owner/name` for a repository, the alias for a token)
+  returns the task already waiting instead of creating another, so a register
+  and an unregister of one repository cannot both be pending.
+- **The inbox finds it.** `/admin/tasks` lists the subject's pending tasks and
+  the ones that expired within the last 24 hours. Completed history belongs to
+  the audit trail and to the agent, not to the inbox.
+- **The self-service page needs no task.** `/admin/manage` is the person's own
+  page for the same work — PAT list, add, rotate and remove; repository
+  register and unregister — with the webhook state in view.
+
+The page shows the agent's intent verbatim, labelled as provided by the assistant
+and unverified. The target is read-only, the form holds only the fields that
+action needs, and the person cannot change what is done or to whom. The page
+submits in place, and once the state is terminal it accepts no further
+submission. Labels are served in `en`, `zh_CN`, `ar`, `fr`, `ru` and `es`, and
+Arabic pages are rendered `dir="rtl"`.
+
+**Evidence comes from the identity mode, not from the page.** Console checks the
+JWT's `auth_time` and `acr`; standalone has no claims to read, so it asks the
+person to re-enter their password when the session is older than the threshold.
+Both judgements are local: no request on any of these paths calls the console or
+the issuer. The task tools are offered only when `RHOSOCIAL_GHAT_TASK_WEB_URL`
+names an address a browser can actually open.
+
 ## A permission is measured, not assumed
 
 A fine-grained PAT's Actions permission is repository-scoped, so a
@@ -116,20 +167,21 @@ per repository: true only after a measured Actions write, false after a measured
 refusal, and unknown when no row exists — reported false with `capability not
 measured for this repository`.
 
-`add_pat` probes the first repository the user registered. A failed probe leaves
+`pat_add` probes the first repository the user registered. A failed probe leaves
 the credential in place and the capability unknown. `credential pat refresh
 --name … --probe-repo owner/repo` records another repository's answer; before
 calling `trigger_workflow`, read the tool's capability report. The tracker
-cannot mint or rotate a PAT — GitHub has no API for that — so the PAT arrives
-through a delegated link and `update_pat` is a secure hand-off where the user
-creates and pastes the new token.
+cannot mint or rotate a PAT — GitHub has no API for that — so the token arrives
+through a task page, where the person creates and pastes it; `pat_update` is
+that hand-off for a token the person already owns.
 
 ## The automation boundary
 
 Automatic, because the service owns it: the hook and secret on a successful
 `repo subscribe`; the passive `webhook` check and the explicit
 `webhook_register` / `webhook_unregister` actions; credential probing and
-per-repository capability recording; delegated-link lifecycle.
+per-repository capability recording; the task lifecycle — creation, de-duplication,
+expiry and the inbox.
 
 Not automatic, because the operator owns it: the public domain, DNS, TLS
 certificates, router/firewall rules, and gateway port forwarding / UPnP / NAT.

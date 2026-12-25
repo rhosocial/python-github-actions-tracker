@@ -75,7 +75,7 @@ Contents read 权限。
 | `credential pat remove` | `--name` | 无 | 删除凭据；仍被仓库引用时拒绝 |
 
 `--probe-repo` 指定 `owner/repo` 形式的仓库，用于测量 Actions 写权限与 webhook 管理权限。
-两项能力都与仓库相关，不指定时保持未知。委托的 `add_pat` 动作会探测用户登记的第一个仓库；
+两项能力都与仓库相关，不指定时保持未知。`pat_add` 任务动作会探测用户登记的第一个仓库；
 `credential pat refresh --probe-repo` 会把另一个仓库的答案记录到
 `ghat_credential_repository_capabilities`。探测失败时凭据保留，能力保持未知。
 `ci_status.trigger_scope` 读取这份按仓库的答案，绝不把凭据级标记当成对每个仓库的权限。

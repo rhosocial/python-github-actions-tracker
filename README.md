@@ -33,12 +33,35 @@ the mode is fixed at startup and is never selected per request. Switching modes
 means a new deployment with a different identity schema, not an in-place
 upgrade.
 
-Both modes offer the same delegated links for binding or rotating a PAT and for
-registering repository access. The only difference is the login behind the page:
-the tracker's own login page in standalone, Keycloak in console. Subject
-binding, the browser session check, CSRF and step-up are identical. An operator
-can also do the same work directly with the CLI (`credential pat add`,
-`repo subscribe`) without issuing a link.
+Both modes hand a person the same **user task**. Some of the work cannot be done
+by the agent: only a person can put a GitHub token into this service, and only a
+person decides whether their access to a repository is registered here. The
+channel that carries MCP never carries a secret, so the agent asks instead of
+acting:
+
+- `task_request` names one action (`pat_add`, `pat_update`, `repo_register`,
+  `repo_unregister`), a read-only target and a short intent, and returns a
+  `uuid`, the `url` of the task page, `expires_at` and the page's
+  `display_origin`;
+- the person opens that page **in their own browser session**: it shows the
+  agent's stated reason, the target as read-only context, the form the action
+  needs, and a decline button;
+- nothing on the page grants anything. The task is an unguessable uuid bound to
+  that person, not a capability and not a token;
+- `task_wait` reads the terminal state — `completed` (with `source`
+  `executed` or `observed`, and `outcome.status` `succeeded` or `failed`),
+  `declined`, or `expired` — and `task_status` reads the same row without
+  waiting. A failed action is a completed task whose outcome says so, never a
+  fourth state.
+
+Both modes implement the same tasks; only the identity behind the page and the
+evidence for a sensitive action differ: console reads the JWT's `auth_time` and
+`acr`, standalone asks the person to re-enter their password once the session is
+older than the threshold. `/admin/tasks` is the person's inbox of waiting tasks
+and the ones that expired within the last 24 hours, and `/admin/manage` is the
+self-service page where the same work — PAT list, add, rotate, remove; repository
+register and unregister; webhook state — is done without a task. An operator can
+also use the CLI (`credential pat add`, `repo subscribe`).
 
 ## What it gives you
 
@@ -60,7 +83,8 @@ can also do the same work directly with the CLI (`credential pat add`,
   reads backfill from GitHub. The channel is checked passively when a trigger
   runs; it is never repaired behind your back.
 - **The same actions through MCP, REST and the CLI** — the Web surface carries
-  the one-time confirmation pages. A protocol adapter only translates.
+  the task pages and the self-service management page. A protocol adapter only
+  translates.
 
 ## Quick start
 
@@ -89,6 +113,7 @@ export RHOSOCIAL_GHAT_DB_NAME=github_actions_tracker
 export RHOSOCIAL_GHAT_IDENTITY_SYSTEM=local
 export RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET="$(openssl rand -base64 32)"
 export RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE=false   # only for loopback HTTP
+export RHOSOCIAL_GHAT_TASK_WEB_URL=http://127.0.0.1:8002   # where a browser reaches the task pages
 ```
 
 Create the schema, the first account and a local token. The identity CLI must
@@ -105,16 +130,17 @@ Start the listeners:
 ```bash
 rhosocial-github-actions-tracker serve all
 # or one listener at a time:
-#   serve rest      REST API          :8000
-#   serve web       login + links     :8002
-#   serve mcp       MCP               :8001
-#   serve webhook   GitHub callback   :18080
+#   serve rest      REST API            :8000
+#   serve web       login + task pages  :8002
+#   serve mcp       MCP                 :8001
+#   serve webhook   GitHub callback     :18080
 ```
 
 Sign in on the tracker's own login page (`serve web`). No Keycloak, no console
-and no parent-domain cookie are involved. Delegated links point at
-`http://127.0.0.1:8002` unless `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` names the
-address browsers should actually use.
+and no parent-domain cookie are involved. The task pages are served by that same
+listener; `RHOSOCIAL_GHAT_TASK_WEB_URL` is the address the `url` in a task
+carries, so it must be one a browser can actually reach. Empty means the task
+tools are not offered at all — a page nobody can open is worse than no page.
 
 ### Console
 
@@ -142,6 +168,7 @@ export RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE=ghat
 export RHOSOCIAL_GHAT_IDENTITY_RESOURCE=https://tracker.example.com/mcp
 export RHOSOCIAL_GHAT_ACCESS_COOKIE=RHOSOCIAL_ACCESS
 export RHOSOCIAL_GHAT_LOGIN_URL=https://user.example.com/auth/login
+export RHOSOCIAL_GHAT_TASK_WEB_URL=https://tracker.example.com   # where a browser reaches the task pages
 export RHOSOCIAL_GHAT_WEBHOOK_URL=https://tracker.example.com/webhooks/github
 ```
 
@@ -154,7 +181,8 @@ rhosocial-github-actions-tracker serve all
 `webhook` 18080); `serve rest|web|mcp|webhook` runs one of them. Users come
 from user_app and console; the tracker stores no local accounts.
 Sign in through the organization's login, and verify the Keycloak JWT locally
-with the configured issuer and audience.
+with the configured issuer and audience. The task pages are still the tracker's
+own, served by its `web` listener: console supplies the identity, not the page.
 
 ## Connect a coding agent
 
@@ -180,16 +208,18 @@ and send it as a bearer header (`oauth: false`):
 "headers": { "Authorization": "Bearer <local token>" }
 ```
 
-Reads need `ghat.status:read` and `ghat.runs:read`; PAT links need
-`ghat.credentials:write`; repository registration needs `ghat.repos:write`.
+Reads need `ghat.status:read` and `ghat.runs:read`; asking a person to do
+something needs `ghat.tasks:write`, and reading that task back needs
+`ghat.tasks:read`. Webhook registration needs `ghat.credentials:write`.
 
 **Console** uses the client's OAuth flow against Keycloak; the configuration
 keeps no token. The token must carry the `ghat` audience and the scopes of the
 tools the agent should use.
 
 Start with `ci_status` to see what the caller may do, then `find_runs` and
-`get_run`. A PAT is never typed into a chat: `delegated_request` gives the
-person a one-time page.
+`get_run`. A PAT is never typed into a chat: `task_request` asks the person to
+add or rotate it on a page in their own session, and `task_wait` reads the
+outcome — including when the person declined or the deadline passed.
 
 ## Webhooks: automatic registration, passive health
 

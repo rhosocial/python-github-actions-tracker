@@ -13,14 +13,14 @@ next. REST and CLI are described in [REST interface](rest.md) and [The CLI](cli.
   revoked token or a disabled profile is answered `401`. Each tool needs the scope listed below.
 - With `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set, the endpoint verifies an access token from that issuer instead (JWKS,
   locally, with `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` as the audience).
-- The delegated tools (`delegated_request`, `delegated_wait`, `delegated_purposes`, `delegated_status`,
-  `request_repo_management`) are offered only when `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` names the browser endpoint
-  that can open the links they issue.
+- The three task tools (`task_request`, `task_wait`, `task_status`) are offered only when
+  `RHOSOCIAL_GHAT_TASK_WEB_URL` names the browser address that serves the task pages; an empty value
+  means a task nobody can open, so the tools are not offered at all.
 
 ## Tools, inputs and outputs
 
-The 22 tools split into three groups: the read surface, the delegated-link and
-explicit-webhook surface, and the three write tools that spend CI minutes.
+The 20 tools split into three groups: the read surface, the user task and explicit-webhook
+surface, and the three write tools that spend CI minutes.
 
 | Tool | Main inputs | Main outputs | Scope |
 |---|---|---|---|
@@ -36,11 +36,9 @@ explicit-webhook surface, and the three write tools that spend CI minutes.
 | `get_run_failed_logs` | `run_id`; optional `repository`, `tail` | `groups[]`, `steps_without_logs`, `jobs_without_failed_steps` | `ghat.logs:read` |
 | `wait_for_run` | `run_id`, `repository`, `timeout_seconds`, `poll_interval_seconds`, `include_jobs` | final or current state, `observed`, `suggested_timeout_seconds`, `hint` | `ghat.runs:read` |
 | `wait_for_job` | `run_id`; optional `repository`, `job_id`, `job_name_prefix`, `failed_first`, `timeout_seconds`, `poll_interval_seconds`, `from_job_id` | one job's state, conclusion, attempt, `timings`, `cursor`; or `timed_out` with the candidate roster plus `observed` and `suggested_timeout_seconds` | `ghat.jobs:read` |
-| `delegated_purposes` | `purpose` (optional), `locale` (default `en`) | `purposes[]`: `ttl_seconds`, each purpose's reason codes with `label` and `risk`, `reason_cardinality`, `reason_max_selected`, `reason_version` | `ghat.delegated:read` |
-| `delegated_request` | `purpose`, `reason_codes[]`, plus the purpose's fields (`credential_name` for a PAT link) | `uuid`, `url`, `display_origin`, `purpose_label`, `expires_at`; `elicitation` only when the client can present a URL | `ghat.credentials:write` |
-| `request_repo_management` | `operation` (`register` / `unregister`), `repository`, `reason_codes[]` (at least one) | the same link projection as `delegated_request`; the link carries the one operation and repository its page is about | `ghat.repos:write` |
-| `delegated_status` | `token` (the link uuid) | `state`, `decision`, `error_code`, `error_message`, `link_expires_at`, `grant_expires_at`, `executions`, `max_executions`, `result_mode`, `result_available`, `result` | `ghat.delegated:read` |
-| `delegated_wait` | `token`, `timeout` (seconds, default 300) | `status` (`completed` / `declined` / `cancelled` / `failed` / `expired` / `timeout` / `invalid`), `data`, and on failure `error_code` / `error_message` | `ghat.delegated:read` |
+| `task_request` | `action` (`pat_add` / `pat_update` / `repo_register` / `repo_unregister`), `target` (the credential alias or `owner/repo`), `intent` (≤ 512 characters) | `uuid`, `url`, `action`, `target`, `intent`, `expires_at`, `display_origin`; `elicitation` only on a client that can present a URL | `ghat.tasks:write` |
+| `task_wait` | `uuid`, `timeout_seconds` (at most `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS`) | `completed` (with `source` and `outcome`), `declined`, `expired`, or `timeout` on a still-pending task | `ghat.tasks:read` |
+| `task_status` | `uuid` | the same state, read without waiting | `ghat.tasks:read` |
 | `trigger_workflow` | `repository`, `workflow`, `ref`, `inputs`, `if_absent`, `commit_sha` | `run_id`, `dispatched`, `attempt`, `typical_duration_seconds`, `webhook` (`fresh` / `pinged` / `failed`), `hint` | `ghat.runs:write` |
 | `rerun_run` | `repository`, `run_id`, `failed_only` | `attempt`, `previous_attempt`, `advanced`, `reran_jobs`, `webhook` (`fresh` / `pinged` / `failed`), `hint` | `ghat.runs:write` |
 | `cancel_run` | `repository`, `run_id` | cancellation result and `hint` | `ghat.runs:write` |
@@ -63,10 +61,15 @@ by a local token; a token carries exactly the scopes it was issued with.
 | `ghat.jobs:read` | `get_job`, `wait_for_job` |
 | `ghat.logs:read` | `get_job_log`, `search_job_log`, `get_run_failed_logs` |
 | `ghat.runs:write` | `trigger_workflow`, `rerun_run`, `cancel_run` — the permission to spend CI minutes and possibly deploy |
-| `ghat.credentials:write` | issuing a PAT link with `delegated_request`; the explicit `webhook_register` and `webhook_unregister` actions |
-| `ghat.repos:write` | issuing a repository link with `request_repo_management` |
-| `ghat.delegated:read` | observing a link: `delegated_purposes`, `delegated_status`, `delegated_wait` |
+| `ghat.tasks:write` | `task_request` — asking a person to add or rotate a token, or to register or unregister repository access |
+| `ghat.tasks:read` | `task_wait`, `task_status` |
+| `ghat.credentials:write` | the explicit `webhook_register` and `webhook_unregister` actions; the token actions a person performs on a task or management page |
+| `ghat.repos:write` | registering or unregistering repository access on a task or management page |
 | `ghat.admin:admin` | the operator surface: credential and subscription management over REST and the CLI |
+
+`ghat.tasks:write` only lets an agent **ask**. The action itself runs in the person's own session,
+against the scope the ordinary page uses: `ghat.credentials:write` for a token, `ghat.repos:write`
+for repository access. A task adds no permission path.
 
 Keep `ghat.runs:write` narrow: it is the only scope whose use can create a deployment. A caller that
 only reads logs needs `ghat.runs:read`, `ghat.jobs:read` and `ghat.logs:read`, nothing else.
@@ -81,7 +84,8 @@ only reads logs needs `ghat.runs:read`, `ghat.jobs:read` and `ghat.logs:read`, n
 - **With a credential that names no local user** the list holds every tracked repository, including
   rows that predate any user.
 - **An empty list is not "nothing is tracked".** It means this caller registered nothing; the register
-  step is `request_repo_management`, not an operator subscription.
+  step is a task (`task_request` with `action="repo_register"`), or the self-service page, not an
+  operator subscription.
 - **`repository=owner/repo`** returns that repository's details and its `workflows[]` (path, name,
   numeric id, state) instead of the list. Use a workflow's `path` — not its display name — as the
   `workflow` argument elsewhere: one workflow file can be named differently on different branches.
@@ -96,7 +100,7 @@ repository with `trigger_allowed` and a `reason`: true only after a measured Act
 repository, false after a measured refusal, and unknown when no
 `ghat_credential_repository_capabilities` row exists — reported false with `capability not measured
 for this repository`. The credential-level `can_write_actions` is the last probe result, not
-permission on every repository. `add_pat` probes the first repository the user registered; a failed
+permission on every repository. `pat_add` probes the first repository the user registered; a failed
 probe leaves the credential in place and the capability unknown. `credential pat refresh --probe-repo
 owner/repo` records another answer; before calling `trigger_workflow`, read the per-repository answer
 through this report. Never assume write.
@@ -115,72 +119,71 @@ the terminal reasons), one page of `jobs` under `state` / `limit` / `offset`, an
   use the queue's management routes (see [REST interface](rest.md#capture-queue)).
 - The tool answers `service_unavailable` when this process has no queue configured.
 
-## Delegated links
+## User tasks
 
-Some changes must happen in a browser, with the person present: binding or rotating a GitHub token,
-and registering a user's access to a repository. Two tools issue a one-time link instead of acting, one
-waits for it and two observe it; the three purposes they cover are below.
+A few changes must happen in a browser, with the person present: adding or rotating a GitHub token,
+and registering or unregistering a user's access to a repository. An agent cannot do either — it
+holds no PAT of the person, and the MCP channel must never carry a secret. It asks instead, with a
+**task**:
 
-| Purpose | Issued by | What the page does |
-|---|---|---|
-| `update_pat` | `delegated_request(purpose="update_pat", credential_name=…)` | replaces an existing stored token; the value is typed on the page |
-| `add_pat` | `delegated_request(purpose="add_pat", credential_name=…)` | binds a first token under an alias |
-| `manage_repos` | `request_repo_management(operation="register", repository=…)` | registers or unregisters the viewer's access to the one repository the link named |
+| Action | What the person does on the task page |
+|---|---|
+| `pat_add` | types a fine-grained PAT under an alias it does not have yet |
+| `pat_update` | replaces the token stored under an existing alias |
+| `repo_register` | registers their access to the named repository, choosing the credential |
+| `repo_unregister` | removes their access to the named repository |
 
-Rules that hold for all three:
+`task_request` takes the `action`, a `target` (the credential alias, or `owner/repo` for a
+repository) and an `intent` of at most 512 characters, and answers with `uuid`, `url`, `action`,
+`target`, `intent`, `expires_at` and `display_origin`.
 
-- **A reason is required, and it is a closed vocabulary.** `reason_codes` is part of the request; free
-  text, an empty selection, a code from another purpose or a duplicated code is refused. The four
-  stable codes are `delegation.reason_required`, `delegation.reason_unknown`,
-  `delegation.reason_duplicate` and `delegation.reason_cardinality`.
-- **Read the vocabulary before writing.** `delegated_purposes` returns each purpose's codes with their
-  localized `label` and `risk`, plus `reason_cardinality` (`exactly_one` / `one_or_more`, with
-  `reason_max_selected`) and `reason_version`. Codes can be added or retired without a schema change,
-  and a link keeps the labels it was issued with, so a list memorized into a prompt goes stale and then
-  every request fails with `delegation.reason_unknown`.
-- **The link is one-time and subject-bound.** `add_pat` and `update_pat` links expire after 900
-  seconds and can be redeemed once; `manage_repos` is a 300-second session window that can be used
-  more than once inside it. Any link is valid only for the subject it was issued to. A different
-  signed-in user gets an invalid/expired answer, not a form.
-- **Authentication, CSRF and the link are three different things.** Every page request and submit
-  authenticates the browser session (`RHOSOCIAL_ACCESS` in `agentplane` mode, the signed session
-  cookie in `local` mode) and checks the link's subject against the signed-in principal. A CSRF
-  double-submit token protects the form; CSRF is not authentication, and the link is not a
-  permission grant. The target action receives `user` from the link's subject, never from the form,
-  and a secret is typed on the page, never carried in MCP arguments or results.
-- **`add_pat` does not overwrite.** An alias that already exists is refused with `conflict`; the caller
-  must issue `update_pat` for a credential the user already owns, or choose a different alias.
-- **Sensitive decisions require a recent sign-in.** The page checks the token's `auth_time` against
-  `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE` (300 seconds by default) and, when `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` is
-  set, the token's `acr`. A stale session is redirected to re-authenticate and comes back to the same
-  pending link; nothing is decided on the way.
-- **The decision and the audit stay on the server.** `ghat_delegation_events` records issue, view,
-  decide and execute. No token value, and no link's private fields, ever crosses the MCP channel; the
-  tool answer is the public projection only.
-- **Labels are translated.** The purpose and reason labels are served in `en`, `zh_CN`, `ar`, `fr`,
-  `ru` and `es`; `zh-TW` and other Chinese tags resolve to `zh_CN`, and an unsupported locale falls
-  back to `en`.
+- **A task is not a grant.** It is an unguessable uuid bound to the subject it was created for; it
+  carries no capability and no secret, and nothing in it authorises an action. Opening the page still
+  authenticates that person's browser session, and the action runs with **their** permissions through
+  the same Action and scope table the ordinary pages use. The token is typed on the page and never
+  crosses MCP arguments or results.
+- **Three terminal states, and failure is not a fourth.** `completed` carries `source` (`executed`
+  when the page ran the action, `observed` when the postcondition was already true — done with the
+  CLI, for example) and `outcome.status` `succeeded` or `failed` with an `error_code`. `declined`
+  ends the wait immediately. `expired` is derived from `expires_at`
+  (`RHOSOCIAL_GHAT_TASK_TTL_SECONDS`, 900 seconds by default); a pending task past its deadline is
+  simply no longer actionable. A failure, for example an alias the user is not allowed to reuse, is a
+  completed task whose outcome says so.
+- **One waiting task per target.** A second `task_request` for the same normalised target
+  (`owner/name` for a repository, the alias for a token) returns the task already waiting instead of
+  creating another; register and unregister of one repository therefore cannot both be pending.
+- **`pat_add` does not overwrite.** An alias that already exists is refused with `conflict`; ask for
+  `pat_update` when the credential is the user's, or let the person choose another alias.
+- **Evidence comes from the identity mode.** In console mode the page checks the JWT's `auth_time`
+  and `acr`; in standalone mode there are no claims to read, so the person re-enters their password
+  when the session is older than the threshold. Both checks are local: no request on the task path
+  calls the console or the issuer.
+- **The audit stays on the server.** `ghat_task_events` records creation, view, decision and the
+  outcome. No token value, and no task's private fields, ever crosses the MCP channel; the tool
+  answer is the public projection only.
+- **Labels are translated.** The task page and inbox are served in `en`, `zh_CN`, `ar`, `fr`, `ru`
+  and `es`; `zh-TW` and other Chinese tags resolve to `zh_CN`, and an unsupported locale falls back
+  to `en`. Arabic pages are rendered `dir="rtl"`.
 
-The flow is: issue → show the URL → `delegated_wait` → act on the outcome.
+The flow is: ask → show the URL → `task_wait` (or `task_status`) → act on the outcome.
 
 ```
-delegated_purposes(purpose="update_pat", locale="zh_CN")   → what may I select?
-delegated_request(purpose="update_pat", credential_name="work",
-                  reason_codes=["pat_expired"])            → uuid, url, display_origin
-delegated_wait(token=<uuid>, timeout=300)                  → completed / declined / cancelled /
-                                                              failed / expired / timeout / invalid
+task_request(action="pat_update", target=<the "work" alias>,
+             intent="the stored token expired; CI reads are failing")
+                                    → uuid, url, action, target, intent, expires_at, display_origin
+task_wait(uuid=<uuid>, timeout_seconds=300)
+                                    → completed (source, outcome) / declined / expired / timeout
+task_status(uuid=<uuid>)            → the same state, without waiting
 ```
 
-`delegated_wait` is a bounded long poll (300 seconds by default) and reports the outcome vocabulary of
-the elicitation: `completed`, `declined`, `cancelled`, `expired`. A failure is terminal but keeps its
-reason: the answer carries `error_code` and `error_message` (for example `conflict` plus the sentence
-explaining which alias exists), so the caller does not have to reopen the page to learn what to fix.
-`delegated_status` answers the same state without waiting (an unknown uuid reads as `unknown`), and is
-the right tool when the person is not at the browser right now.
+`task_wait` is a bounded long poll. `timeout` means the task is still `pending` — it is not an
+error and not an outcome; call again, or read it with `task_status`. A person reading the page sees
+the intent verbatim, labelled as provided by the assistant and unverified, the target as read-only
+context, and a decline button; once the state is terminal the page accepts no further submission.
 
-Show the link's `display_origin` (scheme and host) next to `purpose_label`. Only the address in `url`
-is the confirmation page; a different host is not this service. Never open it automatically, and never
-fetch it yourself.
+Show the task's `display_origin` (scheme and host) next to the URL. Only the address in `url` is the
+task page; a different host is not this service. Never open it automatically, and never fetch it
+yourself.
 
 ### Webhook registration is a decision, not a side effect
 
@@ -191,13 +194,13 @@ operation, using `RHOSOCIAL_GHAT_WEBHOOK_URL` as read at startup (including any 
 The MCP surface exposes the user's explicit choice:
 
 - `webhook_register` creates or updates **this service's** hook for one repository, using its stored
-  secret and `GHAT_WEBHOOK_URL`. It requires `ghat.credentials:write`, is not a delegated link, and
+  secret and `GHAT_WEBHOOK_URL`. It requires `ghat.credentials:write`, is not a task, and
   never carries a secret. Its `state` is `pushed`, `no_secret` or `failed`; `failed` means the GitHub
   write itself did not succeed. A `pushed` hook can still be followed by a passive `failed`: that
   means the hook was written but the network is unreachable.
 - `webhook_unregister` deletes every hook of this service on one repository. The subscription stays;
   GitHub simply stops pushing events until someone registers a hook again. Same scope, same rule:
-  not a delegated link and no secret.
+  not a task and no secret.
 
 Registering a hook is not the same as making the URL reachable. `webhook_register` writes the GitHub
 hook even when `GHAT_WEBHOOK_URL` points at a name the network cannot reach; it cannot fix DNS, NAT,
@@ -217,28 +220,32 @@ A failed check is reported and never repaired automatically; the user chooses `w
 (all repositories, or `--name` for one). There is no watchdog, no scheduled task and no background
 polling. Webhooks only lower latency: reads backfill when a delivery is missed.
 
-### URL elicitation is the fallback, not a promise
+### URL elicitation is optional; completion is always the task row
 
 When the transport carries server-initiated requests and the client advertises URL elicitation, the
-server asks the host to present the link, and the answer gains `elicitation.action`. That result means
-only whether the person agreed to open the URL — it is not an approval of the operation.
+server may additionally ask the host to present the task's URL, and the answer gains
+`elicitation.action`. That result means only whether the person agreed to open it — it is not the
+task's outcome, and it never completes anything.
 
 **By default this does not happen.** The service exposes stateless Streamable HTTP, which has no
-back-channel: the request cannot be sent, and the tool answer simply carries `url`, `display_origin`,
-`purpose_label` and `expires_at` without an `elicitation` field. That is the normal path, not a
-degraded one. Do not promise a host-side dialog in a prompt or an integration guide; show the URL.
+back-channel: the request cannot be sent, and `task_request` simply carries `url`, `display_origin`
+and `expires_at` without an `elicitation` field. That is the normal path, not a degraded one; the
+answer always carries the URL. Do not promise a host-side dialog in a prompt or an integration guide;
+show the URL. Completion is read from the task row by `task_wait` or `task_status`, so a client that
+cannot present anything loses no functionality.
 
-A deployment that wants the host to present the link sets `RHOSOCIAL_GHAT_MCP_BACKCHANNEL=1`: the endpoint then
-serves the stateful 2025-era session transport (`initialize` → `2025-11-25`, `Mcp-Session-Id`, a GET
-stream) and a capable client receives the elicitation. Sessions live in the process, so run one worker
-or route a client to the worker holding its session; a proxy must not buffer either SSE stream; and
-`RHOSOCIAL_GHAT_MCP_SESSION_IDLE_TIMEOUT` must outlast `delegated_wait`, or the session is discarded mid-call.
-The completion notification goes only to the session that was actually shown the link, once.
+A deployment that wants the host to present the task URL sets `RHOSOCIAL_GHAT_MCP_BACKCHANNEL=1`: the
+endpoint then serves the stateful 2025-era session transport (`initialize` → `2025-11-25`,
+`Mcp-Session-Id`, a GET stream) and a capable client receives the elicitation. Sessions live in the
+process, so run one worker or route a client to the worker holding its session; a proxy must not
+buffer either SSE stream; and `RHOSOCIAL_GHAT_MCP_SESSION_IDLE_TIMEOUT` must outlast `task_wait`, or
+the session is discarded mid-call. If the host was shown the URL, the server can also tell it the
+interaction ended — nothing depends on that notification.
 
-The decision itself is unaffected either way: it happens on the page, against the signed-in session,
-with the step-up check and the audit trail. `accept` / `decline` / `cancel` never decide, execute or
-skip anything, and a form-mode elicitation is not a substitute — it would lose the state machine, the
-grant window and the audit, and could carry a secret back through the model.
+The action itself is unaffected either way: it happens on the page, against the signed-in session,
+with the evidence check and the audit trail. `accept` / `decline` / `cancel` never run, skip or
+complete anything, and a form-mode elicitation is not a substitute — it would take the action out of
+the person's own session and could carry a secret back through the model.
 
 ## Resources
 
@@ -290,31 +297,31 @@ A failed tool returns `isError: true` and a JSON envelope as text:
 ```json
 {
   "code": "repository_not_registered",
-  "message": "Repository 'owner/repo' is not registered for this user; ask the user whether to register it (request_repo_management)",
-  "hint": "This repository is tracked but not registered for you. Ask the user whether to register it; if yes, call request_repo_management, wait for the link to be redeemed, then retry."
+  "message": "Repository 'owner/repo' is not registered for this user; ask the user whether to register it (task_request, action=repo_register)",
+  "hint": "This repository is tracked but not registered for you. Ask the user whether to register it; if yes, call task_request with action=repo_register and wait for the task, then retry. The user can also do it themselves at manage_url=https://tracker.example.com/admin/manage."
 }
 ```
 
 `code` is for branching, `hint` is for the next step. The envelope has no `action_url`: the only
 settings route it could name is `/api/v1/repositories`, which needs a bearer credential the MCP
-channel does not hold, so pointing there was a dead end. The routes that actually work are a
-delegated link the user can open, and an operator command.
+channel does not hold, so pointing there was a dead end. What the `hint` names instead are addresses a
+person can open: `task_url` (the page of the task just created) or `manage_url` (the self-service
+management page), plus an operator command where one exists.
 
 | Code | What it means, and the next step |
 |---|---|
 | `repository_not_subscribed` | No such subscription. An operator runs `repo subscribe --name owner/repo --credential pat/<alias>`; an OAuth user cannot add an unsubscribed repository from the browser |
-| `repository_not_registered` | Tracked, but not for this caller. Ask the user whether to register it, then `request_repo_management` and `delegated_wait`, then retry |
-| `credential_missing` | No usable credential is bound. If the alias is the user's, `delegated_request(purpose="update_pat")`; with no alias yet, `add_pat`; otherwise an operator binds one. Never ask for a token in chat |
-| `credential_invalid` | GitHub rejected the token. Rotate it through `delegated_request(purpose="update_pat")` |
-| `credential_insufficient` | The token lacks the permission. The user grants it on GitHub, then rotates the token through the same link |
+| `repository_not_registered` | Tracked, but not for this caller. Ask the user whether to register it; if yes, `task_request(action="repo_register", target=…)`, then `task_wait`, then retry. The hint carries `manage_url` or `task_url` |
+| `credential_missing` | No usable credential is bound. If the alias is the user's, ask for `pat_update`; with no alias yet, `pat_add`; otherwise an operator binds one. Never ask for a token in chat |
+| `credential_invalid` | GitHub rejected the token. Ask the user to rotate it with `pat_update`; the hint carries `task_url` or `manage_url` |
+| `credential_insufficient` | The token lacks the permission. The user grants it on GitHub, then rotates the token the same way |
 | `run_in_progress` | A concurrency limit, not a credential problem: wait for the run or cancel it, then re-run |
 | `trigger_failed` / `workflow_not_dispatchable` | The dispatch may have created a run, or the workflow declares no `workflow_dispatch`. Call `find_runs` before retrying |
 | `upstream_unavailable` / `rate_limited` | GitHub did not answer, or the token's quota is exhausted. Do not change arguments; retry later |
-| `delegation.reason_required` / `_unknown` / `_duplicate` / `_cardinality` | The request's `reason_codes` do not fit the purpose's vocabulary. Read `delegated_purposes` and select again |
 
 A repository that is tracked but not registered for the caller is a different failure from one that is
-not subscribed at all, because the fix is different: the first is the user's own delegated link, the
-second is an operator subscription.
+not subscribed at all, because the fix is different: the first is a task the user performs (or the
+management page), the second is an operator subscription.
 
 ## Three layers and logs
 

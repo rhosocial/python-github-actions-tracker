@@ -753,10 +753,10 @@ class StepUpSettings:
     seconds and ``gold``, a homelab wants 300 and nothing.
     """
 
-    #: ``DELEGATED_STEP_UP_MAX_AGE``: how old the token's ``auth_time`` may be,
+    #: ``STEP_UP_MAX_AGE``: how old the token's ``auth_time`` may be,
     #: in seconds, for a decision that changes something.
     max_age_seconds: int = 300
-    #: ``DELEGATED_STEP_UP_ACR``: the ``acr`` the token must carry, e.g. an MFA
+    #: ``STEP_UP_ACR``: the ``acr`` the token must carry, e.g. an MFA
     #: context. Empty accepts any authentication context.
     required_acr: str = ""
     #: ``STEP_UP_URL``: where a session that must re-authenticate is sent. Empty
@@ -766,11 +766,11 @@ class StepUpSettings:
 
     @classmethod
     def from_env(cls) -> StepUpSettings:
-        """Build settings from the ``DELEGATED_STEP_UP_*`` and ``STEP_UP_URL`` fields."""
+        """Build settings from the ``STEP_UP_*`` and ``STEP_UP_URL`` fields."""
         env = Environment.from_env()
         return cls(
-            max_age_seconds=env.integer("DELEGATED_STEP_UP_MAX_AGE", 300),
-            required_acr=env.text("DELEGATED_STEP_UP_ACR", ""),
+            max_age_seconds=env.integer("STEP_UP_MAX_AGE", 300),
+            required_acr=env.text("STEP_UP_ACR", ""),
             url=env.text("STEP_UP_URL", ""),
         )
 
@@ -812,7 +812,6 @@ class ServiceSettings:
     #: Where that surface is reachable, so an MCP process can build a link to it.
     #: Empty means the delegated tools are not offered: a link nobody can open
     #: is worse than no link.
-    delegated_web_url: str = ""
     #: Where an anonymous browser is sent to sign in (the user app's
     #: ``/auth/continue``). Empty keeps anonymous pages anonymous.
     login_url: str = ""
@@ -921,7 +920,6 @@ class ServiceSettings:
             webhook_port=env.integer("WEBHOOK_PORT", 18080),
             web_host=env.text("WEB_HOST", "0.0.0.0"),
             web_port=env.integer("WEB_PORT", 8002),
-            delegated_web_url=env.text("DELEGATED_WEB_URL", ""),
             login_url=env.text("LOGIN_URL", ""),
             web_asset_base_url=env.text("WEB_ASSET_BASE_URL", ""),
             directory_sync_token=env.text("DIRECTORY_SYNC_TOKEN", ""),

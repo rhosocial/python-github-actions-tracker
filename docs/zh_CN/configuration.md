@@ -52,7 +52,9 @@
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`，用逗号分隔，`example.com:*` 表示通配端口。默认取 resource 的主机名与 loopback |
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`。默认取 resource 的 origin；仅当请求携带 `Origin` 头时才校验 |
 | `RHOSOCIAL_GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | 订阅的事件 |
-| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | 一次 `wait_for_run` 或 `wait_for_job` 调用的上限 |
+| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | 一次 `wait_for_run` 或 `wait_for_job` 调用的上限；也是 `task_wait` 的 `timeout_seconds` 上限 |
+| `RHOSOCIAL_GHAT_TASK_WEB_URL` | 空 | 浏览器访问任务页的地址；任务 URL 以它为前缀。为空时不提供任务工具 |
+| `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` | `900` | 任务可执行的时长；超过后 pending 任务读作 `expired` |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE` | `1` | 是否采集 step 日志。设为 `0` 时全部退回整 job 合并文本 |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | run 结束后多久之内仍然尝试采集。实测 GitHub 在 56–70 分钟之间压平分片 |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE_RETRIES` | `6` | 归档仍在写入期间的重试次数 |

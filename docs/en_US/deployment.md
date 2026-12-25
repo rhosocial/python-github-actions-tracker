@@ -209,7 +209,7 @@ than an honest gap.
   pending and shows it once.
 - The passive `fresh` / `pinged` / `failed` check on `trigger_workflow` and `rerun_run`, and the
   explicit MCP actions `webhook_register` / `webhook_unregister`.
-- Credential probing, per-repository capability recording, and delegated-link lifecycle.
+- Credential probing, per-repository capability recording, and the task lifecycle.
 - `webhook reconcile` / `webhook ping-all` when an operator runs them — one-shot commands, not a
   watchdog or scheduled task.
 

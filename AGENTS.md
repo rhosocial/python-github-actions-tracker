@@ -52,10 +52,11 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 
 - 两种身份体系**互斥**：`agentplane` 模式不构造独立身份，也不读取 `local_tokens` 或
   `users`；`local` 模式不保留 issuer / JWKS 坐标，也不构造控制台验证器。
-- **local 的登录面由 web 监听器自己提供**：`rhosocial.user.identity.web.LocalLoginSurface`
-  挂在调用方的 web 应用上（同 origin、host-only cookie、共享 `/static/webui` 资源），
-  每次页面请求都重读账号行验证会话；停用账号、改密码（bump `session_epoch`）立即让旧
-  cookie 失效。登录用户持有该部署的整套 scope 词表（单用户部署只有一个角色）。
+- **local 的登录面由本地身份 Provider 挂载**（实现是
+  `rhosocial.user.identity.web.LocalLoginSurface`）：挂在调用方的 web 应用上（同 origin、
+  host-only cookie、共享 `/static/webui` 资源），每次页面请求都重读账号行验证会话；停用
+  账号、改密码（bump `session_epoch`）立即让旧 cookie 失效。登录用户持有该部署的整套
+  scope 词表（单用户部署只有一个角色）。
 - **local 的 REST 与 MCP 共用一个 `AsyncLocalTokenVerifier` 实例**（`Container.local_identity`）：
   摘要查 `local_tokens`，校验 `expires_at` / `revoked_at`，再读账号行；撤销或停用对两个面
   同时生效。令牌由 `rar-user token issue` 签发，原值只出现一次。
@@ -79,22 +80,77 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
   的同一个对象）、`tests/adapters/test_local_identity.py`（登录 → 会话 → 页面、停用拒绝、本地令牌
   授权 REST/MCP、撤销即 401、PRM 404、限定 schema 的 DDL）。
 
-### 委托链接：事由必填，且只能从服务词表里选
+### 身份 Provider：框架提供两套"全套"，应用只注入四个点
 
-`delegated_request` 与 `repo.manage.request` 不直接执行动作，只签发一条一次性确认链接，
-因此"为什么"必须随链接落库。两者都要求 `reason_codes`：本服务注册的两个 purpose 都有词表，
-所以实际都必须给出事由；`repo.manage.request` 的字段声明为至少一条。
+身份不是本项目的私有装配，而是 **python-agentplane 的公共能力**：框架给出一个
+`IdentityProvider` 接口与两套**全套**实现——`ConsoleIdentityProvider`（Keycloak JWT、
+本地 JWKS 验签、共享会话 cookie、`auth_time` / `acr` 证据）与 `LocalIdentityProvider`
+（签名会话、本地令牌验签、会话年龄与重输密码证据，内部委托 `rhosocial.user`）。两套都是
+**库类**，都不 import `agentplane_console` 包；console 只是消费者与参考宿主。本项目是**首个
+参考实现**：先在 tracker 内跑通，再收割进框架，推广到 schedule / contact / bankcard。
 
-- 事由是**服务拥有的封闭词表**，不是自由文本。空选取 → `delegation.reason_required`；
-  不在词表里的值（**包括任何自由文本句子**）→ `delegation.reason_unknown`；同一 code 给了
-  两次 → `delegation.reason_duplicate`；条数不符合该 purpose 的基数 →
-  `delegation.reason_cardinality`。四个码稳定，MCP / REST / Web 共用同一套判定。
-- **先读再写**：只读工具 `delegated_purposes` 回答每个已注册 purpose 的词表，含每个 code
-  的 label 与 risk、`reason_cardinality` / `reason_max_selected` 与 `reason_version`。
-  `purpose` 可省略（省略即全部 purpose），`locale` 可省略（默认 `en`，`zh_CN` 可用）。
-- **词表会变，所以必须在调用时读**：增加或退役 code 不触发工具 schema 变更，链接保留签发时
-  快照的 label 与 version。把 code 列表背进提示词或硬编码在脚本里，迟早会过期，表现为
-  `delegation.reason_unknown`——那不是权限问题，是读到了一份旧词表。
+| 责任 | 归属 |
+|---|---|
+| `authenticate_browser` / `authenticate_credential` / `evidence` / 错误码映射 / 配置类 / 随包测试 | 框架（agentplane） |
+| 目录映射：`(issuer, subject)` → 本应用的用户行 | 本项目（注入点 1） |
+| scope 表：每个动作允许的 scope | 本项目（注入点 2） |
+| 证据阈值：`max_age`、要求的 `acr`、是否要求重输密码 | 本项目（注入点 3） |
+| 动作绑定：哪个 Action 进任务白名单、目标字段是哪几个 | 本项目（注入点 4） |
+
+- **不按模式分支**：控制器与页面不得出现 `if mode == ...`，只有组合根（`container.py`）
+  选择实现；页面问 provider"证据够不够"，不猜证据来源。
+- **不引用 console 包**：本项目不得 import `rhosocial.agentplane_console`；`rhosocial.user`
+  只允许动态 import（缺包时给出明确错误），并由 agentplane 的 `local-identity` extra 声明，
+  本项目不再自行声明 `rhosocial-user` 依赖。
+- **请求路径不回源**：授权留在本项目（绑定表 + scope 表 + 目标归属），不向 console 或发行者
+  发起请求；console 若要权威表达角色 / 组，只走目录投影，不走请求路径 RPC。
+- **为收割而写**：本仓库内的雏形按 `identity/` 与 `tasks/` 的最终布局组织，收割时是**移动**
+  而不是改造；共享部分不出现仓库 / 凭据 / run 这类领域类型，只出现 `Principal` /
+  `IdentityKey` / `Subject` 与通用错误码。
+
+### 任务（User Task）：Agent 请求一件事，不请求一项能力
+
+敏感动作（换发 PAT、登记 / 移除仓库）经由**任务**交给用户在页面上完成。任务是一个
+BPMN 意义上的 User Task：它描述"做什么（一个动作）、对谁做（一个只读目标）、为什么
+（Agent 的事由）、何时到期、属于谁"，**不授予任何权限**。表 `ghat_user_tasks`，审计行
+落任务事件表 `ghat_task_events`。
+
+| 字段 | 含义 |
+|---|---|
+| `token`（对外 `uuid`） | 不可猜的主键（uuid4 hex），任务页 URL 携带；唯一、永不复用 |
+| `subject` | 归属主体，创建时取自 Agent 的 `identity.subject` |
+| `action_id` | 只能是 task-enabled 白名单里的一项 |
+| `target` / `target_key` | 目标字段（页面只读展示）与归一化去重键 |
+| `active_key` | pending 时等于 `target_key`，终态为 `NULL`（唯一索引落在它上面） |
+| `intent` | Agent 给的事由：自由文本，限长 ≤ 512，按文本转义 |
+| `state` | `pending` → `completed` / `declined` / `expired` |
+| `source` / `outcome` | `completed` 时必填：`executed` / `observed`；`status` = `succeeded` \| `failed` |
+| `created_at` / `expires_at` / `completed_at` / `completed_by` | 期限与完成 |
+| `declined_at` / `declined_by` | 拒绝的时刻与主体 |
+
+- **状态只有三个**：`pending` → `completed` / `declined` / `expired`。失败**不是**独立状态，
+  它是 `completed` 的 `outcome.status = failed`（带 `error_code` / `message`）。过期读时计算，
+  不落 `expired` 存储态（沿用 `effective_state` 思路）。
+- **`observed` 是完成的一种来源**：该动作的后置事实已经成立（仓库已对该主体登记、凭据已存在
+  且探测通过）时，等待直接记 `completed(observed)` 结束，而不是白等到超时。只认该动作自己的
+  后置事实，不猜意图。
+- **事由是自由文本，不是封闭词表**：没有 `reason_codes`、没有 purpose 词表，也就没有
+  `delegation.reason_*` 一类错误码——被拒的只有空事由、超长与非文本。页面把事由原文摆出来，
+  并标注"由助手提供，未经核实"：事由不改写 Agent 的表述，也不当作已核实的事实。
+- **task-enabled 白名单**：`pat_add` / `pat_update` / `repo_register` / `repo_unregister` 可以
+  作为任务下发；`webhook_register` / `webhook_unregister`（不含机密）与采集队列操作保持直接
+  调用。`action_id` 不在白名单即拒绝——任务不能变成"任意动作执行器"。
+- **`pending` 唯一键 `(subject, target_key)`，由列 `active_key` 表达**：`active_key` 在
+  pending 时复制 `target_key`、终态置 `NULL`，`UNIQUE(subject, active_key)` 于是表示
+  "同一主体、同一目标至多一条在办"。同一目标上的 register 与 unregister 因而不可能同时
+  在办，已有 `pending` 时复用该任务并说明，不再签发第二条。`target_key` 归一化（repo →
+  `owner/name` 小写，PAT → alias），忽略 `action_id`。
+- **没有的三样东西**：没有 approve / deny 两阶段，没有参数摘要（`approved_params_digest`）——
+  表单提交的就是参数，服务端按该 Action 的输入模型校验；也没有 `uses` / `max_uses` /
+  `session_window`，一次完成即终态，不存在"限时重复使用"的链接。
+- **主体只从会话推导**：表单与查询串里的 `user` / `subject` 一律不读；任务动作走与 CRUD 页
+  完全相同的 Action 与 scope 表，任务页不新增权限路径。CSRF 双提交；TTL 必填
+  （默认 900 秒，`RHOSOCIAL_GHAT_TASK_TTL_SECONDS`）。
 
 ### 探针
 
@@ -458,131 +514,108 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 > 而是库的兜底掩蔽缺陷：`AsyncBackendPool.transaction()` 的 `except` 会用 rollback 的
 > `TransactionError` 覆盖原始异常，真正的错误（例如重复插入的 `IntegrityError`）被藏起来了。
 
-### 敏感决定的 step-up
+### 敏感动作的证据：向身份 Provider 要，不按模式分支
 
-换发 PAT 这类决定在提交前会检查令牌证据，而不是只信页面：
+换发 PAT、登记仓库这类敏感动作在提交前要检查**证据**（这次会话够不够新、够不够强），
+而不是只信页面。证据由身份 Provider 回答（`evidence(principal, action)`），页面只问结果：
 
-- `auth_time` 必须在 `GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）之内；
-- 配置了 `GHAT_DELEGATED_STEP_UP_ACR` 时，令牌的 `acr` 必须等于该值（例如要求 MFA）；
-- 不满足时以 303 跳到重新认证地址：`GHAT_STEP_UP_URL`，默认由
-  `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到；`next` 指回当前
-  链接页面，认证完成后回到这里重新提交（决定尚未记录，链接仍是 `pending`）。
+| 部署形态 | 证据来源 | 不够时 |
+|---|---|---|
+| console（Keycloak JWT） | 本地验签后的 `auth_time` 与 `acr`：`auth_time` 在阈值（默认 300 秒）内；配置了 `acr` 时必须相等（例如要求 MFA） | 303 跳到重新认证（`prompt=login`、`max_age=0`、要求的 `acr`），完成后回到受信 `next` 重新提交 |
+| standalone（本地会话） | 本地会话自己的年龄（`issued_at`）；超出阈值即要求**重新输入密码**（新会话 = 新的 `issued_at`） | 页面给出重输密码的表单，提交后继续原动作 |
 
-重新认证由 user-app 的 `/auth/step-up` 发起（`prompt=login`、`max_age=0`、
-`USER_STEP_UP_ACR`），完成后回到受信 `next`。决定与审计仍在资源服务器这一侧，客户端与
-MCP 通道都不参与。
+- 阈值是**注入点**（应用给 `max_age`、要求的 `acr`、是否要求重输密码），判定与错误码映射归框架。
+- **不借 JWT 字段去判本地会话**：本地会话没有 claims；也不再按"模式是 console 就查 claims"
+  这类分支写页面。
+- 不满足时**决定尚未记录**，任务仍是 `pending`；认证完成后回到同一个任务页重新提交。
+- 授权与审计仍在应用这一侧：证据只回答"这个人此刻够不够新"，不回答"这个人能不能动这个
+  目标"——后者取决于绑定表与 scope 表。客户端与 MCP 通道都不参与。
 
 ### 页面设计：一事一页面一操作
 
-一个页面只服务一个操作，页面上的东西不许有二义性。这条对委托确认页、将来的控制台页面、
-以及任何“从前端发起一次写操作”的页面都成立：
+一个页面只服务一个操作，页面上的东西不许有二义性。这条对**任务页**、管理页、以及任何
+“从前端发起一次写操作”的页面都成立：
 
-- **操作与目标由链接（或领域对象）决定，不由页面决定。** 页面负责呈现和发出“决定”，
-  不负责选择“做什么、对谁做”。`manage_repos` 链接在签发时就带 `operation` 与
-  `repository`，表单里没有任何能改这两样的字段；服务端也不读表单里的这两个名字——
-  前端隐藏字段只是装饰，删掉它必须不影响结果。
-- **一个页面只有一种动作。** 登记页不出现移除表单，移除页不出现登记表单；需要展示的
-  其他信息（已登记仓库、链接详情）是只读上下文，不带可提交控件。
-- **能确定的事情不要问。** 链接已指定仓库，页面就把仓库写出来，不再给一个可编辑输入框
-  让用户“再选一次”。
-- **共用组件抽出来**：头部（有效期、事由、剩余次数）、答案行、仓库列表、提交脚本各只有
-  一份实现；页面之间的差异只体现在那一个动作上。
+- **操作与目标由任务（或领域对象）决定，不由页面决定。** 任务页负责呈现并提交这个动作，
+  不负责选择“做什么、对谁做”：`action_id` 与 `target` 都来自任务行，**目标只读**，表单里
+  没有任何能改这两样的字段；服务端也不读表单里的这两个名字——前端隐藏字段只是装饰，删掉
+  它必须不影响结果。
+- **任务页只有一个动作。** 页面只渲染该 Action 输入模型里需要用户填的字段（例如 PAT
+  原文）、事由横幅、拒绝按钮与终态；不出现第二个表单，也不出现可改目标或动作的控件。
+  需要展示的其他信息（已登记仓库、任务期限）是只读上下文，不带可提交控件。
+- **管理页（`/admin/manage`）可以有多张表单，但每张仍是一事一目标**：PAT 列表 / 新增 /
+  轮换 / 移除、仓库登记 / 绑定 / 解除各是各的表单，不把两件事塞进一次提交。
+- **能确定的事情不要问。** 任务已指定仓库或 alias，页面就把目标写出来，不再给一个可编辑
+  输入框让用户“再选一次”。
+- **共用组件抽出来**：事由横幅、终态答案行、目标展示各只有一份实现（收割前由本应用模板
+  提供）；任务页结构（事由横幅 + 目标只读 + 拒绝 + 终态）固定，应用只能换文案。
 - **判据**：如果页面能产生两种不同的写操作，或者表单里存在能改变目标/操作的字段，就是
-  二义性，应当拆成两页（或把该字段移进链接）。
+  二义性，应当拆成两页（或把该字段移进任务行）。
 
-### 委托确认页：页面内 AJAX，终态幂等
+### 任务页：表单提交，终态幂等
 
-确认页（`delegated_view.html` / `manage_repos_register.html` /
-`manage_repos_unregister.html`）的提交走 `fetch`，答案显示在页面上的状态区域，
-**不跳转、不刷新**。原因不是风格：链接在 POST 时已经被兑换，跳到 POST
-的结果页会让刷新、后退或重新打开落到一个已消费的 URL 上，把已经成功的操作显示成
-"链接已过期"。
+任务页（`templates/task.html`；收件箱 `task_inbox.html`；管理页 `manage.html`）的提交是
+普通 HTML 表单 POST：一次提交执行或拒绝，随后**原地渲染终态**，不跳转到一次性 URL。
+原因不是风格：任务提交即终态，跳到 POST 结果页会让刷新、后退或重新打开落到一个已结束的
+URL 上，把“其实已经完成”显示成“任务已过期”。
 
-- 页面脚本是**框架的那一份**（`agentplane` 的 `shell/web/static/delegated.js`，
-  经 `AgentplaneAssets` 挂载在 `/static/agentplane`），本仓库不再维护自己的提交脚本：
-  它发送 `Accept: application/json` 与 `X-Requested-With: XMLHttpRequest`，
-  `build_delegated_web_app` 的路由按内容协商回答 JSON（框架的
-  `shell/web/delegated_json.py` 契约）：`state` / `decision` / `error_code` /
-  `error_message` / `purpose` / `redirect` / `csrf_token` / `note`，执行有返回值时
-  再加 `result`。提交监听挂在 document 上，页面重绘换掉表单后无需重新绑定。
-- **本仓库只加一件东西**：`static/repo_list.js`。它监听共享脚本派发的
-  `delegated:settled`，把 `detail.message` 写到列表上方的固定状态行，按
-  `detail.answer.repositories` 用页面里的 `<template>` 重建列表（`textContent`，
-  无 `innerHTML`），按 `detail.answer.row.registered` 与页面的 `data-window-mode`
-  切换动作区。它不提交、不判定、不自己编文案，**也不发第二次请求**——答案里已经
-  带着行与当前列表。
-- 请求期间按钮与输入禁用；终态（completed / approved / denied / expired / invalid）
-  之后整页的表单都不再提交。失败直接显示服务端的 `error_message`，页面不自行编造原因；
-  成功与拒绝的文案来自 `_delegated_messages.html`（`<template data-delegated-messages>`
-  里的 `data-state` 节点），六种语言齐全。
-- 已消费的链接再次 POST 返回当前终态（幂等读取），不重新决定、不重复执行；`/result`
-  的 payload 仍由 store 只发放一次，第二次读取回答状态与解释而不是 410。
-- **step-up 是唯一允许的跳转**：JSON 回答带 `redirect` 时脚本才
-  `window.location.assign`；HTML 回退仍是 303。
-- 语言切换器与 CSRF 隐藏字段不变；`<noscript>` 说明无 JS 时答案会留在页面上、下方
-  表单仍按原方式提交（HTML 回退）。阿拉伯语页面仍输出 `dir="rtl"`。
-- **CSP**：两个 Web 应用（委托页与 capture 页）都带
-  `Content-Security-Policy-Report-Only`（`adapters/web/security.py`），策略以
-  `script-src 'self'` 起头；页面里不允许内联 `<script>` 或 `on*=`，因此脚本一律是
-  静态文件、语言切换用 `locale.js` 的 `change` 监听。观察期结束后把同一策略切成强制头。
+- 页面没有应用脚本：事由横幅（标注“由助手提供，未经核实”）、目标只读、拒绝按钮与终态
+  都由模板渲染；`csrf_token` 是双提交隐藏字段。收件箱只列不提交。
+- **终态守卫**：任务不再是 `pending` 时，页面只渲染终态、不出现提交控件；重复 POST
+  返回 `task_not_live`（409），不重复执行、不重复审计。
+- 执行失败不是另一种页面：`completed` + `outcome.status = failed`，页面显示服务端的
+  `error_code` 与 `error_message`，不自行编造原因。
+- **step-up 是唯一允许的跳转**：证据不足时 303 到登录页（console 的 user_app 入口，
+  或 standalone 的本地登录页重输密码）；页面不按模式分支，证据由身份 Provider 作答。
+- 拒绝是一等操作：写 `declined` 后等待立即返回，不让模型干等超时。
+- 语言切换器与 CSRF 隐藏字段不变；六种语言文案齐全；阿拉伯语页面输出 `dir="rtl"`；
+  无 JS 时表单仍可提交。
+- **CSP**：任务页与 capture 页都带 `Content-Security-Policy-Report-Only`
+  （`adapters/web/security.py`），策略以 `script-src 'self'` 起头；页面里不允许内联
+  `<script>` 或 `on*=`，因此脚本一律是静态文件、语言切换用 `locale.js` 的 `change` 监听。
 
-### 时间显示：存储 UTC、协议带偏移、页面本地并标时区
+## MCP 接口：任务下发、等待、查询
 
-- **存储 / 领域**：aware `datetime`，恒 UTC。数据库连接用 libpq
-  `options={"timezone": "UTC"}` 钉住会话时区，读出来就是 UTC。
-- **协议**（MCP / REST / webhook）：ISO 8601 带偏移，统一 `+00:00`；绝不输出
-  "2026-12-17 09:18 UTC" 这类本地化串。
-- **页面**：`<time datetime="{{ value|instant_iso }}">{{ value|instant }}</time>`。
-  服务端渲染 UTC 兜底并写明 UTC；`static/time_local.js` 在加载后按
-  `Intl.DateTimeFormat` 换成读者时区并带时区名，`title` 保留 ISO。两个过滤器
-  （`instant` / `instant_iso`）在 `adapters/web/format.py`，委托页与 capture 页的
-  Jinja 环境都装了。
-- 相对时间（"5 分钟后"）与绝对时刻来自同一个 instant，绝对时刻放进 `title` /
-  `aria-label`，两者永远一致。
-- 时长（`p90`、`max_age=300`、`timeout_seconds`）不参与时区换算。
-- 不用 `%Z`：跨平台输出不一致，甚至可能是空串。
+Agent 通过三个工具（外加一个可选的收件箱查询）与任务机制交互，**只请求动作，不请求能力**：
 
-## 国际化（Web 界面）
+| 工具 | 作用 | scope |
+|---|---|---|
+| `task_request` | 创建一个任务，返回 `uuid` / `url` / `display_origin` / `expires_at` / `intent` | `ghat.tasks:write` |
+| `task_wait` | 等它结束（上限 `GHAT_WAIT_MAX_SECONDS`），返回终态 | `ghat.tasks:read` |
+| `task_status` | 不等待，读同一份状态 | `ghat.tasks:read` |
+| `task_list`（可选） | 本主体的 `pending` 任务；"用户说找不到页面"时重新给出 URL | `ghat.tasks:read` |
 
-界面语言固定为联合国六种工作语言：`en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，源语言 `en`。
-中文一律按现代汉语（简体中文）交付，`zh-TW` / `zh-Hant` 等标签也归一化为 `zh_CN`；
-其他语言就近匹配（`fr-*`→`fr`、`es-*`→`es`、`ar-*`→`ar`、`ru-*`→`ru`；`pt`/`gl`/`ca`→`es`、
-`uk`/`be`→`ru`、`fa`/`ur`→`ar`），其余回落 `en`。目录在
-`adapters/web/locales/<code>/LC_MESSAGES/messages.po`，UTF-8，保留占位符。
+- `delegated_request` / `delegated_wait` / `delegated_purposes` / `delegated_status` /
+  `request_repo_management` 五个工具**不再存在**，也不保留兼容别名。
+- 任务页的对外基址来自 `RHOSOCIAL_GHAT_TASK_WEB_URL`；**空则不提供任务工具**（打不开的
+  URL 比没有 URL 更糟）。它与登录地址（`GHAT_LOGIN_URL`）分开：打开任务页时跳到 user_app
+  的是**登录**，不是任务换域。
+- 返回里**永远**带 `url` 与 `display_origin`（scheme + host）：宿主必须展示来源域名，
+  **不得自动打开**，模型也不得自行抓取。
 
-阿拉伯语为 RTL：`base.html` 必须输出 `dir="rtl"`，样式不得用物理左右承载布局关键规则。
-语言切换器位于顶栏，是下拉选择，列出六种语言的本语言名，当前语言即选中项；它不在页脚
-重复出现。界面文案与方向按静态渲染测试验证，不为此走登录流程。
+**完成只靠读任务行**，不靠客户端回话：
 
-## Web 样式
+- `task_wait` 返回 `completed`（带 `source` = `executed` / `observed` 与 `outcome.status` =
+  `succeeded` / `failed`）、`declined`、`expired`，或 `timeout`——超时**不是错误**，任务仍是
+  `pending`，调用方可以再等一次或改用 `task_status`。
+- 等待的每一轮除读任务行外，再核一次该动作的后置事实；事实已成立即记
+  `completed(observed)` 并结束等待，避免"用户用 CLI 做完了、任务还挂着"导致白等到超时。
+- 失败是终态，但原因不能丢：`completed` 的 `outcome` 带 `error_code` 与 `message`，解释由
+  服务端在完成时快照落库，后续查询返回同一内容。
+- 失败 hint 直接带指针：`repository_not_registered` / `credential_missing` /
+  `credential_invalid` 的 `hint` 给出 `manage_url` 或 `task_url`，并说明"请让用户在页面上
+  完成；完成后重新查询，不要假装已完成"。
 
-浏览器页面的设计令牌与元素级样式来自共享包 `rhosocial-webui`（导入名
-`rhosocial.webui`），本仓库只保留自己的布局与组件（`adapters/web/static/app.css`）。
-`base.html` 依次加载 `tokens.css`、`base.css`、`app.css`；`app.css` 不得重新定义共享
-令牌或做暗色令牌覆盖，派生令牌用共享令牌 `color-mix` 得到。
+### URL elicitation：能力保留，依赖去掉
 
-这些文件默认由本进程提供：委托页挂在 `/static/webui`，管理台（`/admin`）下是
-`/admin/static/webui`，离线部署无需外网。`GHAT_WEB_ASSET_BASE_URL` 只替换模板里的
-链接前缀（CDN / 反向代理），本地挂载始终保留。
+MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`），任务 URL 会作为
+一次 elicitation 下发给宿主：服务器请求宿主把用户带到该 URL。它是**便捷，不是契约**。
 
-## 委托链接与 MCP URL Elicitation
-
-MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`），签发的链接会
-作为一次 elicitation 下发给宿主：服务器请求宿主把用户带到该 URL，返回的
-`accept` / `decline` / `cancel` 只表示「用户是否同意打开」，**不是**对操作的批准。
-
-- 两个 request 工具的返回都带 `display_origin`（scheme + host）与 `purpose_label`；
-  宿主必须展示来源域名，**不得自动打开**，模型也不得自行抓取。
-- elicitation 的 `elicitationId` 就是链接 uuid；`delegated_wait` 在任一终态发
-  `send_elicit_complete` 通知宿主「站外交互已结束」。
-- 决定与执行仍只发生在 `decide` / `execute`：subject 绑定、Keycloak 会话、参数摘要、
-  授权窗口、执行次数与 `delegation_events` 都不经过客户端。
-- `delegated_wait` 的终态词汇与 elicitation 对齐：`completed` / `declined` /
-  `cancelled` / `expired`（内部状态仍是 `denied`，对外报 `declined`）。
-- 失败是终态，但原因不能丢：`delegated_status` 的返回与 `delegated_wait` 的失败结果都带
-  `error_code` 与 `error_message`（例如 `forbidden` + 服务端解释），调用方不必回到页面才知道该修什么。
-  解释由服务端在失败时快照落库，后续轮询返回同一内容。
-- 不支持 URL elicitation 的客户端行为不变：返回 URL 由调用方展示。
+- `accept` / `decline` / `cancel` 只回答「用户是否同意打开」，**不是**批准、不改任务状态；
+  完成判定只读任务行。
+- elicitation 的 `elicitationId` 就是任务 `uuid`；`task_wait` 在任一终态对**真正收到过它的
+  那个会话**发一次 `send_elicit_complete`（`elicitation_session` / `elicitation_notified_at`
+  条件更新抢占；未下发、换会话、重复读终态都不发；通知失败不重试，也不影响业务状态）。
 - **有回程通道才谈得上 elicitation**：MCP 的「能力」只是客户端声明，能不能把请求送回去
   取决于传输。默认 MCP 端点是 stateless Streamable HTTP（2026-07-28 单次交换），没有会话、
   没有回程，`elicit_url` 只能回落为返回 URL——这是正常路径，不是错误，日志里不应出现
@@ -590,44 +623,29 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 - `GHAT_MCP_BACKCHANNEL=1` 显式改用 2025-era 有状态会话（`initialize` → `2025-11-25`、
   `Mcp-Session-Id`、GET 流），宿主才真正收到 `elicitation/create`。开启后的约束：会话在
   进程内（单 worker 或粘性路由，另一进程回 404）、代理不得缓冲 SSE 且读超时覆盖最长等待、
-  `GHAT_MCP_SESSION_IDLE_TIMEOUT`（默认 1800）必须长于 `delegated_wait`
-  （`GHAT_WAIT_MAX_SECONDS`，默认 300），否则会话在等待中被丢弃；没有
-  `GHAT_DELEGATED_WEB_URL` 时开关没有可承载的工具。启动时对后两种错配各打一条 warning。
-- `accept` / `decline` / `cancel` 只回答「是否同意打开」，都不是批准：链接仍为 `pending`，
-  不触发执行，决定与执行仍只发生在 `decide` / `execute`。
-- **完成通知按会话归属**：链接行记录「哪个 MCP 会话真正收到过 elicitation」
-  （`elicitation_session`）与「是否已通知」（`elicitation_notified_at`，条件更新抢占）。
-  只有该会话、且只发一次；未下发（回落）、换会话、重复读终态都不发。通知失败不重试，
-  也不影响业务状态。这两列随本次 schema 变更新增；本项目无迁移，重建 schema 生效
-  （存量链接 TTL 很短，重建不影响在办的业务数据）。
+  `GHAT_MCP_SESSION_IDLE_TIMEOUT`（默认 1800）必须长于 `task_wait`
+  （`GHAT_WAIT_MAX_SECONDS`，默认 300），否则会话在等待中被丢弃。启动时对错配打一条 warning。
+- **不要**把任务改写成表单型 elicitation 的输入 schema：那会丢掉状态机、目标只读、审计与
+  主体绑定，也无法保证机密（PAT 原文）不经 MCP 通道回到模型。
 
-- **两种链接模式**：`once`（一次性兑换，`update_pat` / `add_pat`）与
-  `session_window`（限时重复，`manage_repos`）。两者都强制绑定具体用户。
-  - `manage_repos` 链接在签发时**同时指明操作与仓库**（`request_repo_management`
-    的 `operation` / `repository` 都是必填）；目标输入的 `user` / `operation` /
-    `repository` 全部由链接映射而来，页面提交的只有“决定”（移除页另加确认勾选）。
-    因此同一链接既不能改操作、也不能改仓库，服务端也不读表单里的这两个字段。
-  - 页面按操作分成两页：`manage_repos_register.html` 只有登记动作，
-    `manage_repos_unregister.html` 只有移除动作；已登记仓库列表是只读上下文，不带表单。
-  - `session_window` 的权威来自会话而不是 token：每次提交都要求本人登录、CSRF 与
-    权限判定；未登录先走 OIDC 并回到原链接。
-  - 窗口由 `expires_at` 限定，可选 `max_uses`；达到次数、过期或被撤销即失效。
-  - 每次使用写入 `ghat_delegated_link_uses`（subject、action、参数摘要、结果），
-    `uses` 计数用比较并交换的条件更新递增，跨进程不会超用。
-  - 它没有单一终态，**不参与** elicitation 完成通知；`delegated_wait` 对它只会等到超时。
-  - 页面在每个操作完成后保持可用，只有过期/撤销/次数用尽才锁定。
-- 运维入口：`delegated revoke <token>`、`delegated uses <token> [--json]`、
-  `delegated fail-stale <token> --older-than <seconds>`。
-- 这两组列与新表随 schema 变更提供；本项目无迁移，重建 schema 或手工 ALTER 后生效。
+### 归属：任务页在应用侧，console 只做身份
 
-**不要**把委托链接改写成表单型 elicitation 的输入 schema：那会丢掉状态机、授权窗口与
-审计，也无法保证机密不经 MCP 通道回到模型。
+- 任务行在 `ghat_user_tasks`，任务页在 tracker 自己的域名与源上（`/admin/tasks/{uuid}`），
+  收件箱是应用自己的 `/admin/tasks`；跨应用汇总不在本应用的职责里。
+- **console 不承载别家的任务页**，也不接收别家的表单 schema：若它渲染并代提交，就必须理解
+  对方的输入模型与执行语义，成为代理。
+- **应用不向 console 询问"这个任务 / 令牌有效吗"**：判定必须本地，请求路径不回源。console
+  能给的只有身份（JWT），而身份已在本地 JWKS 验签。
+- 跨应用统一收件箱（console 汇总各应用待办）**不在现在**：真要做只走只读契约
+  （应用暴露 `GET /api/v1/tasks` 返回类型化行），console 只读、只渲染、只外链，执行永远发生
+  在应用页面上。
 
 ## 技术栈
 
 - **ORM**: rhosocial-activerecord（PostgreSQL 后端）
-- **MCP 基础层**: rhosocial-agentplane（`[mcp]` extra）
-- **身份/RBAC**: python-user（可选集成）
+- **MCP 基础层 / 框架**: rhosocial-agentplane（`[mcp]`、`[web]` extra）
+- **身份**: agentplane 的 `IdentityProvider` 两套全套（console / local）；`rhosocial.user` 是
+  agentplane 的可选 extra（`local-identity`），本项目不自行声明
 - **Python**: 3.10+
 
 ## 代码规范
@@ -709,7 +727,7 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 
 **登录、跳转、回调、CSRF、一次性兑换这类流程属于集成测试**：要验证的是流程本身（且通常是 opt-in、需要真实 Keycloak），不是页面长什么样。改样式时跑静态渲染测试 + 相关页面测试即可；不要用「走一遍」来当视觉检查。
 
-参考：`tests/adapters/test_delegated_page_static.py`（无数据库、无 HTTP）。
+参考：任务页静态渲染测试（`tests/adapters/test_task_page_static.py`，无数据库、无 HTTP、无浏览器）。
 
 ## 目录结构
 
@@ -717,7 +735,9 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 src/rhosocial/github_actions_tracker/
 ├── models/          # M：表映射、状态机、payload 解析（叶子）
 ├── services/        # S：能力封装，目前只有 github/（协议 + REST 客户端）
-├── controllers/     # C：一组流程 + 它用到的行操作（run/repository/webhook）
+├── controllers/     # C：一组流程 + 它用到的行操作（run/repository/webhook/task）
+├── identity/        # 身份 Provider（收割后来自 agentplane；仓内是可抽取的雏形）
+├── tasks/           # 任务（User Task）：契约、store、任务页、收件箱、wait/status
 ├── authorization/   # A：认证快照与验证（loader.py 是唯一的模型读取点）
 ├── views.py         # V：协议无关的返回数据
 ├── config.py        # 设置：环境变量 → dataclass
@@ -726,6 +746,7 @@ src/rhosocial/github_actions_tracker/
 └── adapters/        # 协议适配层（每个协议一个 App）
     ├── mcp/         #   app.py + tools/ + resources/
     ├── rest/        #   app.py + routes/ + schemas/
+    ├── web/         #   app.py + 任务页 / 管理页 / capture + static + locales
     └── cli/         #   main.py + commands/ + db.py
 ```
 

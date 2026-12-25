@@ -186,7 +186,7 @@ Actions 写权限**按仓库测量**。`ci_status.trigger_scope` 逐个仓库报
   的 GitHub hook（`--no-hook` 可关闭）。GitHub 拒绝时 secret 保持待推送并只显示一次。
 - `trigger_workflow` 与 `rerun_run` 上的被动 `fresh` / `pinged` / `failed` 检查，以及显式的
   MCP 动作 `webhook_register` / `webhook_unregister`。
-- 凭据探测、按仓库记录能力，以及委托链接的生命周期。
+- 凭据探测、按仓库记录能力，以及任务的生命周期。
 - 运营者执行时的 `webhook reconcile` / `webhook ping-all`——一次性命令，不是 watchdog 或计划任务。
 
 **运营者负责（本服务不做）：**

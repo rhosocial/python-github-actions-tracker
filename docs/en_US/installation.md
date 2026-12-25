@@ -264,7 +264,7 @@ Two practical notes for a NAS:
 | Port | Process | Meaning |
 |---|---|---|
 | 8000 | `serve all` / `serve rest` | REST API, plain HTTP, container-only by default |
-| 8002 | `serve all` / `serve web` | browser pages: sign-in, delegated confirmation, capture console |
+| 8002 | `serve all` / `serve web` | browser pages: sign-in, task pages, task inbox, self-service management, capture console |
 | 8001 | `serve all` / `serve mcp` | MCP Streamable HTTP, plain HTTP |
 | 18080 | `serve all` / `serve webhook` | GitHub webhook receiver; can terminate TLS |
 
@@ -319,7 +319,9 @@ default prefix for the webhook callback URL.
 | `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` | `<RHOSOCIAL_GHAT_PUBLIC_URL>/mcp` | this surface's RFC 8707 resource identifier; also the basis of the MCP Host/Origin allowlist |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook fullchain and key paths; empty means plain HTTP |
 | `RHOSOCIAL_GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed webhook events |
-| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call (`timeout_seconds` defaults to 45 seconds); reported `p50`/`p90` and `suggested_timeout_seconds` follow it |
+| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call (`timeout_seconds` defaults to 45 seconds); reported `p50`/`p90` and `suggested_timeout_seconds` follow it. A `task_wait` timeout is capped by it too |
+| `RHOSOCIAL_GHAT_TASK_WEB_URL` | empty | where a browser reaches the task pages, e.g. `https://tracker.example.com`; task URLs are built on it. Empty means the task tools are not offered — a page nobody can open is worse than no task |
+| `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` | `900` | how long a task stays actionable; a pending task past it reads `expired` |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE` | `1` | whether to capture step logs; `0/false/no/off` reads the merged job text instead |
 | `RHOSOCIAL_GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | how long after completion a capture is still attempted. The value is **measured**, not promised by GitHub; a larger value only retrieves more |
 | `RHOSOCIAL_GHAT_LOG_LEVEL` | `INFO` | log level; logs go to stdout/stderr |

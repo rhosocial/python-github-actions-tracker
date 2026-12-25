@@ -114,6 +114,27 @@ add a function in `adapters/mcp/tools/`. Both do parameter binding, error mappin
 serialization, and call a controller — nothing below that. No model import, no payload key,
 no second place that decides a flow.
 
+## Add a task a person performs
+
+A user task is a whitelist entry, not a new permission path. To let an agent ask a person to run an
+action:
+
+1. The action is an ordinary `Action` with a typed `Input` model — the one a page already uses. Add
+   it if it does not exist; do not build a second execution path for tasks.
+2. Put it on the task whitelist and name its target: `pat_add` / `pat_update` (target = the credential
+   alias), `repo_register` / `repo_unregister` (target = `owner/repo`). An action outside the whitelist
+   cannot be handed to a person, which is what keeps a task from becoming "run anything".
+3. Translate the action's own labels in the six locales; the task page and inbox copy comes from the
+   framework.
+4. Keep the shape: one action per page, a read-only target, and only the fields that action's `Input`
+   declares — never a field that changes the target or the action.
+
+Files: the action's spec and controller, the task whitelist, and
+`adapters/web/locales/<code>/LC_MESSAGES/messages.po`.
+Test: a static page test asserts one form, a read-only target and the six locales (with `dir="rtl"`
+for Arabic); the store test asserts one pending task per `(subject, target)` and that a terminal task
+accepts no submission.
+
 ## Testing at the right layer
 
 | Layer | What a test constructs | What it must not do |

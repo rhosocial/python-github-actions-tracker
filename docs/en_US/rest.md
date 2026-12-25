@@ -48,7 +48,7 @@ fallback and no anonymous mode.
   `(issuer, subject)` owner mapping, not a copy of Keycloak's directory.
 - **Identity is never an input.** The domain owner key is opaque -- `(issuer, kind, subject)` -- and
   the application shares no tables or foreign keys with an identity store.
-- Registrations, the delegated confirmation pages and the identity tombstone all rest on a
+- Registrations, the task pages and the identity tombstone all rest on a
   signed-in person, which both modes now have.
 
 ## Response conventions
@@ -164,27 +164,35 @@ Probes need no credential and borrow no controller connection (`/livez` is zero-
 
 ## Browser pages
 
-Two page groups are not part of the JSON API and do not accept the REST bearer: they run on the web
-listener (`RHOSOCIAL_GHAT_WEB_PORT`, default 8002), read the session cookie, and protect writes with CSRF.
+The browser pages are not part of the JSON API and do not accept the REST bearer: they run on the
+web listener (`RHOSOCIAL_GHAT_WEB_PORT`, default 8002), read the session cookie, and protect writes
+with CSRF.
 
 | Page | Path | Who may open it |
 |---|---|---|
-| Delegated confirmation | `/auth/delegated/{token}` | the subject the link was issued to |
+| Task | `/admin/tasks/{uuid}` | the subject the task belongs to |
+| Task inbox | `/admin/tasks` | the signed-in subject |
+| Self-service management | `/admin/manage` | the signed-in subject |
 | Capture console | `/admin/capture` | a principal with `ghat.admin:admin`, or the Keycloak realm role `service-admin` |
 
-**Delegated confirmation.** The page shows the purpose, the reason labels in the viewer's language and
-the expiry, then submits in place: the form is posted with `fetch`, the controls are disabled while it
-is in flight, and the outcome appears under the form. Nothing navigates afterwards — the link was
-redeemed by that POST, so a redirect or a reload would reopen a consumed URL and report “this link has
-expired” for an operation that already succeeded. The only navigation the page performs is a step-up
-redirect the server asks for. When the request prefers JSON (`Accept: application/json`), the answer is
-`state`, `decision`, `error_code`, `error_message`, `purpose`, `redirect`, `csrf_token`, `note` and,
-when the target returned one, `result`. A second submission reads the state the link reached; it does
-not decide or execute again.
+**Task page.** One task, one action. It shows the agent's intent verbatim — labelled as provided by
+the assistant and unverified — the target as read-only context, the form the action needs and a
+decline button. The person cannot change what is done or to whom: the target comes from the task,
+and the fields are the action's own input. The form is posted in place, with the controls disabled
+while it is in flight, and the outcome appears under the form; the page does not navigate afterwards.
+A terminal task accepts no further submission, and a second submission reads the state it reached
+instead of running the action again. A `<noscript>` fallback submits the same form without
+JavaScript. The evidence for a sensitive action comes from the identity mode — the JWT's `auth_time`
+and `acr` in console mode, a re-entered password in standalone mode — never from the form.
+
+**Task inbox and self-service.** `/admin/tasks` lists the subject's pending tasks and the ones that
+expired within the last 24 hours; completed history is not in it. `/admin/manage` is the same work
+without a task: the PAT list with add, rotate and remove, repository register and unregister, and the
+webhook state. Each form there still does one thing to one target.
 
 **Capture console.** The queue in a browser: the same rows `GET /capture/queue` serves, with one form per
 row to requeue or drop. It is mounted under `/admin`, so a reverse proxy can keep it on an internal
-network while the confirmation pages stay reachable.
+network while the task pages stay reachable.
 
 Pages are served in `en`, `zh_CN`, `ar`, `fr`, `ru` and `es`, and the language switcher sits in the top
 bar with the current language selected. `zh-TW` and other Chinese tags resolve to `zh_CN`; an unrelated
@@ -194,14 +202,12 @@ language falls back to `en`. Arabic pages are rendered `dir="rtl"`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | the browser listener: delegated pages and `/admin/capture` |
+| `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | the browser listener: task pages, inbox, management page and `/admin/capture` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | issuer whose tokens MCP and the web listener verify locally, e.g. `https://auth.example.com/realms/rhosocial`. Empty keeps the standalone (`local`) mode |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | empty | expected audience, e.g. `ghat`. The web listener falls back to `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` |
 | `RHOSOCIAL_GHAT_LOGIN_URL` | empty | where an anonymous browser is sent, e.g. `https://<host>:8081/auth/continue`; the tracker appends `next=<url>`. Empty keeps anonymous pages anonymous |
-| `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` | empty | the browser address delegated links point at, e.g. `https://ci.example.com`. Empty means MCP offers no delegated tools: a link nobody can open is worse than no link |
-| `RHOSOCIAL_GHAT_STEP_UP_URL` | empty | where a step-up check sends the browser; defaults to `RHOSOCIAL_GHAT_LOGIN_URL` with `/auth/continue` replaced by `/auth/step-up` |
-| `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE` | `300` | how old the token's `auth_time` may be for a sensitive decision |
-| `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` | empty | required `acr` when set, e.g. an MFA context |
+| `RHOSOCIAL_GHAT_TASK_WEB_URL` | empty | the browser address task URLs point at, e.g. `https://ci.example.com`. Empty means MCP offers no task tools: a page nobody can open is worse than no task |
+| `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` | `900` | how long a task stays actionable; past it the task reads `expired` |
 | `RHOSOCIAL_GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for the user app's `POST /internal/users/status`; empty disables that endpoint |
 | `RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED` | `0` | whether this process consumes the capture queue. Exactly one process of a deployment should |
 
@@ -240,5 +246,5 @@ status.
 - REST has no `hint` field; callers branch on `error`, `reason` and `next_offset`.
 - REST identifies a workflow by numeric id; MCP also accepts a display name, file name and full path.
 - MCP carries the queue as a read-only `capture_status` tool; REST is where a row is requeued or dropped.
-- MCP offers the delegated tools and the two resources; REST exposes neither — a link is opened in a
+- MCP offers the task tools and the two resources; REST exposes neither — a task page is opened in a
   browser, not called with a bearer.

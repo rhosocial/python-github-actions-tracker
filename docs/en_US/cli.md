@@ -91,7 +91,7 @@ for a tracker-specific suspension.
 
 `--probe-repo` names an `owner/repo` repository and is used to measure Actions write permission and
 webhook management permission. Both answers are repository-scoped; without one they stay unknown.
-The delegated `add_pat` action probes the first repository the user registered, and
+The `pat_add` task action probes the first repository the user registered, and
 `credential pat refresh --probe-repo` records another repository's answer in
 `ghat_credential_repository_capabilities`. A failed probe leaves the credential in place and the
 capability unknown. `ci_status.trigger_scope` reads that per-repository answer; it never treats the

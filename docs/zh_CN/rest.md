@@ -41,7 +41,7 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
   表：`ghat_users` 只是应用对 `(issuer, subject)` 的不透明所有者映射，不是 Keycloak 目录的副本。
 - **身份永不作为输入。** 领域所有者键是不透明的 `(issuer, kind, subject)`，应用与身份库之间
   没有共享表或外键。
-- `local` 模式的登录来自独立身份库；仓库登记、委托确认页与身份墓碑都以“已登录的人”为前提。
+- `local` 模式的登录来自独立身份库；仓库登记、任务页与身份墓碑都以“已登录的人”为前提。
 
 ## 响应约定
 
@@ -143,16 +143,28 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 
 ## 浏览器页面
 
-有两组页面不属于 JSON 接口，也不接受 REST bearer：它们跑在 web 监听器上（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002），读会话 cookie，写入由 CSRF 保护。
+浏览器页面不属于 JSON 接口，也不接受 REST bearer：它们跑在 web 监听器上（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002），读会话 cookie，写入由 CSRF 保护。
 
 | 页面 | 路径 | 谁可以打开 |
 |---|---|---|
-| 委托确认页 | `/auth/delegated/{token}` | 链接签发时的 subject |
+| 任务页 | `/admin/tasks/{uuid}` | 任务所属的 subject |
+| 任务收件箱 | `/admin/tasks` | 已登录的本主体 |
+| 自助管理页 | `/admin/manage` | 已登录的本主体 |
 | 采集队列控制台 | `/admin/capture` | 带 `ghat.admin:admin` 的主体，或 Keycloak realm 角色 `service-admin` |
 
-**委托确认页。** 页面显示用途、按查看者语言呈现的事由标签与过期时间，然后就地提交：表单用 `fetch` 提交，请求期间按钮与输入禁用，结果出现在表单下方。之后不跳转——链接已在那个 POST 里被兑换，跳转或刷新会让一个已消费的 URL 重新打开，把已成功的操作显示成“链接已过期”。页面唯一会做的跳转是服务端要求的 step-up 重定向。请求偏好 JSON（`Accept: application/json`）时，回答是 `state`、`decision`、`error_code`、`error_message`、`purpose`、`redirect`、`csrf_token`、`note`，目标有返回值时再加 `result`。再次提交只读取链接已达成的状态，不会重新决定或重复执行。
+**任务页。** 一条任务只有一个动作。页面原样显示 agent 的事由——标明“由助手提供、未经核实”——
+以只读上下文展示目标，给出该动作需要的表单，以及一个拒绝按钮。本人无法改变做什么、对谁做：
+目标来自任务，字段只取该动作自己的输入。表单就地提交，请求期间控件禁用，结果出现在表单
+下方，之后不跳转。终态任务不再接受提交；再次提交只读取任务已达成的状态，不会重新执行。
+`<noscript>` 回退用同一个表单，不依赖 JavaScript。敏感动作的证据来自身份模式——console 模式
+读 JWT 的 `auth_time` 与 `acr`，standalone 模式要求重新输入密码——绝不来自表单。
 
-**采集队列控制台。** 队列的浏览器视图：与 `GET /capture/queue` 相同的行，每行一个表单用于重新入队或放弃。它挂在 `/admin` 下，反向代理可以把它留在内网，而确认页仍对外可达。
+**收件箱与自助页。** `/admin/tasks` 列出本主体等待中的任务，以及最近 24 小时内过期的任务；
+已完成的历史不在其中。`/admin/manage` 不经任务做同一批事：PAT 列表与新增 / 轮换 / 移除、
+仓库登记与解除，以及 webhook 状态。那里的每张表单仍然只对一个目标做一件事。
+
+**采集队列控制台。** 队列的浏览器视图：与 `GET /capture/queue` 相同的行，每行一个表单用于
+重新入队或放弃。它挂在 `/admin` 下，反向代理可以把它留在内网，而任务页仍对外可达。
 
 页面语言为 `en`、`zh_CN`、`ar`、`fr`、`ru`、`es`，语言切换器在顶栏，当前语言即选中项。`zh-TW` 等中文标签归一化为 `zh_CN`，无关语言回落 `en`。阿拉伯语页面输出 `dir="rtl"`。
 
@@ -160,14 +172,12 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
-| `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：委托页与 `/admin/capture` |
+| `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：任务页、收件箱、管理页与 `/admin/capture` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持独立身份（`local`）模式 |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` |
 | `RHOSOCIAL_GHAT_LOGIN_URL` | 空 | 匿名浏览器被送往的地址，如 `https://<host>:8081/auth/continue`；本服务会追加 `next=<url>`。为空则匿名页面保持匿名 |
-| `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` | 空 | 委托链接指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供委托工具——没人能打开的链接比没有链接更糟 |
-| `RHOSOCIAL_GHAT_STEP_UP_URL` | 空 | step-up 检查把浏览器送往的地址；默认由 `RHOSOCIAL_GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到 |
-| `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE` | `300` | 敏感决定允许的令牌 `auth_time` 上限（秒） |
-| `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` | 空 | 设置后要求令牌的 `acr` 与该值相符，例如 MFA 上下文 |
+| `RHOSOCIAL_GHAT_TASK_WEB_URL` | 空 | 任务 URL 指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供任务工具——没人能打开的页面比没有任务更糟 |
+| `RHOSOCIAL_GHAT_TASK_TTL_SECONDS` | `900` | 任务可执行的时长；超过后任务读作 `expired` |
 | `RHOSOCIAL_GHAT_DIRECTORY_SYNC_TOKEN` | 空 | user-app 调 `POST /internal/users/status` 的共享密钥；为空即关闭该端点 |
 | `RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED` | `0` | 本进程是否消费采集队列。一个部署只应有一个进程打开 |
 
@@ -203,4 +213,4 @@ REST 使用面向 HTTP 的错误码集合（`not_found`、`forbidden`、`conflic
 - REST 没有 `hint` 字段，调用方按 `error` / `reason` / `next_offset` 分支。
 - REST 的 workflow 引用是数字 id；MCP 还接受显示名、文件名与完整路径。
 - MCP 把队列做成只读的 `capture_status`；重新入队与放弃在 REST 里发起。
-- 委托工具与两个 resource 只在 MCP 提供；REST 两者都没有——链接在浏览器里打开，而不是用 bearer 调用。
+- 任务工具与两个 resource 只在 MCP 提供；REST 两者都没有——任务页在浏览器里打开，而不是用 bearer 调用。

@@ -65,7 +65,7 @@ docker build --build-context agentplane=..\python-agentplane `
 init    一次性：首次启动执行 init.d 脚本（建库建表、PAT），成功后退出
 rest    serve rest     REST JSON 8000（默认只绑 127.0.0.1）
 webhook serve webhook  GitHub 回调 18080（对外，TLS）
-web     serve web      委托确认页 + 采集控制台 8002（默认只绑 127.0.0.1）
+web     serve web      登录页 + 任务页 + 收件箱/管理页 + 采集控制台 8002（默认只绑 127.0.0.1）
 mcp     serve mcp      MCP 8001（默认只绑 127.0.0.1）
 ```
 
@@ -79,7 +79,7 @@ mcp     serve mcp      MCP 8001（默认只绑 127.0.0.1）
 
 ## 形态零：单用户、无反向代理
 
-不需要 Caddy、证书、`web` 或委托链接。`rest` / `mcp` 默认只绑 `127.0.0.1`，
+不需要 Caddy、证书或 `web`（因此也没有任务页）。`rest` / `mcp` 默认只绑 `127.0.0.1`，
 本机直接访问即可；需要从别的机器用时走 SSH 隧道，或显式改绑定地址。
 
 ```powershell
@@ -93,7 +93,7 @@ docker compose --env-file docker\stack.env up -d init rest mcp
 - **webhook 可选**：不起 `webhook` 就没有公网回调；`find_runs` / `get_run` 等读路径
   会按需回源 GitHub 补齐，功能不受影响，只是首次查询多一次往返。
 - 不开 `webhook` 时也不要做队列消费者：`RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED=0`（默认）。
-- `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` 留空，MCP 不提供委托工具；单用户使用本地令牌即可。
+- `RHOSOCIAL_GHAT_TASK_WEB_URL` 留空，MCP 不提供任务工具；单用户使用本地令牌即可。
 
 ## 形态一：外部 PostgreSQL（四个服务可任意组合）
 

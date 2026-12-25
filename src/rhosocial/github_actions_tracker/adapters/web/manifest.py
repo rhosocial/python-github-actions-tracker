@@ -121,12 +121,12 @@ class TrackerManifest:
     def web_base_url(self) -> str:
         """Where the browser end is reachable.
 
-        ``GHAT_DELEGATED_WEB_URL`` names it exactly; the public base is the
+        ``GHAT_TASK_WEB_URL`` names it exactly; the public base is the
         deployment's name for the host and stands in when nothing more specific
         is configured. ``web_host`` / ``web_port`` are a bind address, not a
         published URL, so they are never turned into one here.
         """
-        delegated = self.declared_url(getattr(self.service_settings(), "delegated_web_url", ""))
+        delegated = self.declared_url(getattr(self.service_settings(), "task_web_url", ""))
         return delegated or self.public_base_url()
 
     def resource_url(self) -> str:
