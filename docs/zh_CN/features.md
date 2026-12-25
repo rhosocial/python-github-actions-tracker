@@ -61,3 +61,57 @@ action_required 与 stale。`conclusion = null` **不算失败**，那表示 Git
 
 webhook 投递可能丢失，run 也常在本系统之外创建。因此 run 的存在性、状态、列表与 latest
 每次都回源 GitHub；读不到就报错，服务绝不降级返回缓存答案。
+
+`repo subscribe` 已经完成应用侧的工作：生成或保留该仓库的 secret，并用该 secret 与配置的
+`RHOSOCIAL_GHAT_WEBHOOK_URL` 创建或更新 GitHub hook（`--no-hook` 可关闭）。CLI、REST 与
+agentplane 动作走同一条路径。GitHub 拒绝时（没有 Administration 写权限）secret 保持待推送
+状态并只显示一次；这不是自动修复。
+
+健康检查是被动的，没有后台定时器。`trigger_workflow` 与 `rerun_run` 返回 `webhook` 块：
+距上次投递在 `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS`（默认 21600 秒，即六小时）内为
+`fresh`；通道静默、已发出一次 GitHub ping 为 `pinged`；ping 不通为 `failed`。失败只报告，
+绝不自动修复。用户自己选择 `webhook_register` 或 `webhook_unregister`；两者都是需要
+`ghat.credentials:write` 的明确 MCP 动作，都不是委托链接，也不携带 secret。
+`webhook reconcile` 与 `webhook ping-all` 是运营者的一次性 CLI 命令，不是 watchdog。
+
+## 两种身份模式，一个领域核心
+
+部署装配时选定一套身份模式并保持不变：`local` 或 `agentplane`。业务核心不变。
+
+| | `local`（独立身份） | `agentplane`（控制台） |
+|---|---|---|
+| 浏览器登录 | `rhosocial.user.identity.web.LocalLoginSurface`：用户名与密码 | Keycloak OIDC |
+| 浏览器 cookie | host-only 签名会话 cookie，带 `session_epoch` | 父域 `RHOSOCIAL_ACCESS` |
+| REST / MCP 凭证 | 不透明本地令牌，只存摘要 | 短期 Keycloak JWT，本地验签 |
+| RFC 9728 元数据 | `404`——没有外部发行者可公布 | `200`，指向 Keycloak |
+| 身份表 | 位于应用自己的 schema | 没有身份库的用户/角色表；`ghat_users` 只是应用的不透明所有者映射，不是发行者目录的副本 |
+| SSO | 跨应用没有 | 控制台的 realm |
+
+模式是部署时的选择，没有运行时回退。身份永不作为领域动作的输入；服务只保存不透明的
+`(issuer, kind, subject)` 所有者键，与身份库之间没有共享表或外键。
+
+## 权限是测出来的，不是假设的
+
+fine-grained PAT 的 Actions 权限按仓库生效，因此凭据级的 `can_write_actions` 不等于对每个
+仓库都有权限。探测结果保存在 `ghat_credential_repository_capabilities`，按
+`(凭据, 仓库)` 唯一。`ci_status.trigger_scope` 逐个仓库报告 `trigger_allowed`：只有实测
+Actions 写入成功才为 true，实测被拒为 false；没有行时是未知——按 false 报告，并给出
+`capability not measured for this repository`。
+
+`add_pat` 探测用户登记的第一个仓库。探测失败时凭据保留，能力保持未知。
+`credential pat refresh --name … --probe-repo owner/repo` 记录另一个仓库的答案；调用
+`trigger_workflow` 之前，先读工具的能力报告。本服务无法铸造或轮换 PAT——GitHub 没有这样的
+API——因此 PAT 经委托链接送达，`update_pat` 是一次安全的交接：用户自己创建并粘贴新令牌。
+
+## 自动化边界
+
+属于自动完成（本服务负责）：`repo subscribe` 成功时的 hook 与 secret；被动 `webhook` 检查
+与明确的 `webhook_register` / `webhook_unregister` 动作；凭据探测与按仓库记录能力；委托链接
+的生命周期。
+
+不属于自动完成（运营者负责）：公网域名、DNS、TLS 证书、路由器/防火墙规则，以及网关端口
+转发 / UPnP / NAT。本服务只写 GitHub hook，从不与网关通信，也从不创建 DNS 记录、证书或
+端口映射。GitHub 的 webhook 投递只走 IPv4，因此 webhook 路径需要 DNS `A` 记录与公网 IPv4
+路由；`AAAA` 记录可以服务一般的 IPv6 客户端，但不是 webhook 的路径。`GHAT_WEBHOOK_URL`
+必须已经是可达的 URL，并带上真实映射端口。URL 不可达时，`webhook_register` 仍会写入 hook，
+但无法让网络工作：被动检查会一直报告 `failed`，直到运营者修好 DNS / NAT / UPnP / 防火墙。

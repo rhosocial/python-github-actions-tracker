@@ -178,6 +178,11 @@ docker compose --env-file docker/stack.env run --rm -e GHAT_INITDB=force init
 docker compose --env-file docker/stack.env run --rm -e GHAT_INITDB=force init
 ```
 
+拥有该凭据的用户可以自己替换，不必经过运营者：`update_pat` 签发 900 秒有效的链接，页面
+认证本人并收集新令牌，目标动作收到的 `user` 来自链接的 subject，绝不来自表单。本服务无法
+铸造或轮换 PAT——GitHub 没有这样的 API——因此由用户创建令牌并粘贴。`add_pat` 是首次绑定，
+其链接同样 900 秒有效；`manage_repos` 则是 300 秒的会话窗口。
+
 两种方式最终都执行 `credential pat ensure`，因此：
 
 - 同名凭据会**原地轮换**：id 不变，仓库绑定全部保留，**不需要重新订阅**；
@@ -192,15 +197,16 @@ docker compose exec web rhosocial-github-actions-tracker credential pat show \
   --name work --probe-repo owner/repo
 ```
 
-`can_write_actions` 为 `true` 才表示触发 CI 的能力已经过验证。`--probe-repo` 是这项探测的目标仓库；
-不提供该参数时，能力保持未知状态。
+`can_write_actions` 为 `true` 只表示**最近一次探测**在该仓库通过了 Actions 写权限；它不是对
+每个仓库的授权。`--probe-repo` 是这次探测的目标仓库；不提供该参数时，能力保持未知。
+`ci_status.trigger_scope` 按仓库报告 `trigger_allowed`，缺行即未知并按 false 报告。
 
 ### 手工配置 PAT 时可能遇到的问题
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `init` 退出码非 0，`web` 与 `mcp` 不启动 | GitHub 拒绝了令牌，例如拼写错误、已吊销或已过期 | 更换令牌后重跑 `force init`。坏令牌不会写入数据库 |
-| 启动成功，但 `ci_status` 的 `can_trigger` 为 `false` | 令牌缺少 `Actions: Read and write`，或未提供 `--probe-repo` 导致能力未知 | 补充权限，或补充 `GHAT_BOOTSTRAP_PROBE_REPO` 后重跑 |
+| 启动成功，但 `ci_status` 的 `can_trigger` 为 `false` | 令牌缺少 `Actions: Read and write`，或该仓库未提供 `--probe-repo`、能力未知 | 补充权限，或补充 `GHAT_BOOTSTRAP_PROBE_REPO` 后重跑；也可用 `credential pat refresh --probe-repo` 复测 |
 | 工具返回 `credential_expired` / `credential_invalid` | 运行期间令牌过期或被吊销；服务不会因为令牌问题停机 | 按 `action_url` 打开设置页，或按上一节轮换令牌；不要用同一令牌重试 |
 | 工具返回 `credential_insufficient` | 令牌缺少该操作需要的权限 | 在 GitHub 上补充权限并重新录入；不要通过更换凭据来规避 |
 | `--probe-repo` 指向不存在的仓库 | 探测目标填写错误 | 改为真实仓库；这不是致命错误，但 `can_write_actions` 会保持未知 |
@@ -287,6 +293,32 @@ docker compose run --rm -e GHAT_INITDB=force init
 该步骤幂等，也不会阻断启动：服务器拒绝启用时，例如托管套餐未提供该扩展或权限不足，表仍会照常创建，
 `usage` 会报告 `trgm_installed: false`。缺少加速器是一个可见状态，不是意外。
 
+## 自动化边界：应用侧与网络侧
+
+两张清单。知道一个问题属于哪一张，定位会容易得多。
+
+**由本服务自动完成：**
+
+- `repo subscribe` 成功时，生成或保留该仓库的 webhook secret，并用该 secret 与
+  `GHAT_WEBHOOK_URL`（启动时读取，含映射端口）创建或更新 GitHub hook。`--no-hook` 可关闭；
+  GitHub 拒绝时 secret 保持待推送并只显示一次。
+- `trigger_workflow` / `rerun_run` 上的被动检查：`fresh` / `pinged` / `failed`，以及显式的
+  MCP 选择 `webhook_register` 与 `webhook_unregister`。
+- 凭据探测与按仓库记录能力；委托链接的生命周期。
+- 运营者执行时的 `webhook reconcile` / `webhook ping-all`。它们是一次性命令：没有 watchdog、
+  没有计划任务、也没有后台轮询。
+
+**由运营者负责，因为本服务不做：**
+
+- 公网域名、DNS 记录、TLS 证书、路由器/防火墙规则，以及网关端口转发 / UPnP / NAT。本服务
+  从不与网关通信，也从不创建 DNS 记录、证书或端口映射。
+- GitHub 的 webhook 投递只走 IPv4，因此 webhook 路径需要指向公网 IPv4 的 DNS `A` 记录，
+  以及公网 IPv4 路由/端口映射。`AAAA` 记录可以服务一般的 IPv6 客户端，但不是 webhook 的
+  路径。
+- `GHAT_WEBHOOK_URL` 必须已经可达，并带上真实映射端口。`webhook_register` 可以用不可达的
+  URL 写入 GitHub hook，但无法让网络变得可达；被动检查会一直报告 `failed`，直到 NAT / DNS /
+  TLS 修好。
+
 ## 本服务如何得知有 CI 在运行
 
 **唯一的判定条件是仓库是否已订阅。** 本服务不关心触发者是谁：push、PR、协作者在页面手点、
@@ -304,8 +336,13 @@ docker compose run --rm -e GHAT_INITDB=force init
 
 1. **仓库已订阅**，即执行过 `repo subscribe`。未订阅仓库的投递会到达但被拒绝，只在投递台账中留下一条
    `handled=false`；
-2. **仓库有 hook 指向本服务**，即配置了 `webhook_url` 与 `webhook_secret`。可以通过
-   `webhook create --name owner/repo` 创建，也可以在 GitHub 上手工配置。没有 hook 时无法收到任何投递。
+2. **仓库有 hook 指向本服务**。`repo subscribe` 会用该仓库的 secret 与 `GHAT_WEBHOOK_URL`
+   创建或更新 hook，除非传了 `--no-hook`。没有 hook 就无法收到任何投递；MCP 的
+   `webhook_register` 或 CLI 的 `webhook reconcile` 是显式的修复动作。被动检查失败只报告，
+   不会自动修复。
+
+第 2 条还有一半网络工作不归本服务：URL 必须已经通过 IPv4 公网可达，DNS `A`、端口映射与 TLS
+都已就位。见上文的自动化边界。
 
 场景 1 至 5 都可能发生在**尚未订阅**的仓库上。此时不会有任何 run 入库。如果已登记的 fine-grained PAT
 可以访问该仓库或所属组织，运营方补充一条 `repo subscribe` 即可开始纳管；历史 run 可以通过
@@ -323,7 +360,8 @@ docker compose run --rm -e GHAT_INITDB=force init
 | 首次初始化 | 令牌无效、被吊销或已过期 | `credential pat ensure` 会先让 GitHub 验证；验证失败则 **init 失败**，`web` 与 `mcp` 不启动；坏令牌不会写入数据库。更换令牌后重跑 `force init` |
 | 运行期 | 令牌过期或被吊销 | 服务**不会停机**。需要访问 GitHub 的操作返回 `credential_expired` 或 `credential_invalid`，并带 `action_url`；只读数据库的工具（如 `ci_status`）照常工作；`find_runs` 与 `get_run` 需要访问 GitHub，会返回同一错误。按文档轮换令牌即可，不要用同一令牌重试 |
 | 运行期 | 令牌缺少某个仓库的访问权限 | 访问该仓库的调用返回 `github_not_found`；GitHub 对无权仓库返回 404，不区分“不存在”与“无权”。`repo subscribe` 会因为 GitHub 不可见而失败。补充授权后重新录入，`credential pat ensure` 会原地轮换 |
-| 运行期 | 令牌缺少 Actions 写权限 | 读取操作一切正常；`trigger_workflow` 与 `rerun_run` 会被拒绝，`ci_status.can_trigger` 为 `false`。补充权限后重跑 `credential pat show --probe-repo <repo>` 复测 |
+| 运行期 | 令牌缺少 Actions 写权限 | 读取操作一切正常；对该仓库的 `trigger_workflow` 与 `rerun_run` 会被拒绝，`ci_status.trigger_scope` 报告 `trigger_allowed: false` 并给出实测拒绝。补充权限后用 `credential pat refresh --name <别名> --probe-repo <仓库>` 复测 |
+| 运行期 | 该仓库的 Actions 写权限从未测过 | `trigger_allowed` 为 `false`，原因是 `capability not measured for this repository`：未知不等于有权限。按上一条复测，或让 `add_pat` 探测用户登记的第一个仓库 |
 | 任何时点 | webhook 仍会到达 | hook 安装在仓库侧，与令牌无关。因此库中的 run 状态仍会更新；只有需要访问 GitHub 的动作会失败，例如 `find_runs`、`get_run` 与补抓日志，台账中的 `unhandled` 可能增长 |
 
 概括来说，**令牌决定能主动访问什么，hook 决定能被动收到什么**。令牌失效不会让推送通道静默，
@@ -397,6 +435,7 @@ docker compose exec web rhosocial-github-actions-tracker-db stats
 
 判读方式如下：
 
+- **一条新行都没有**，说明请求根本没到接收端：检查 `GHAT_WEBHOOK_URL`、DNS `A` 记录与路由器的端口映射。修复 NAT / DNS / 端口转发是运营者的事，本服务从不与网关通信；
 - `last_at` 为 `null` 表示**该条流**从未收到过投递。两条流各自独立，不能用一条流的静默判断整条通道；
 - `redelivered` 统计同一个 `X-GitHub-Delivery` 第二次到达的次数，例如在 GitHub 页面点击过 “Redeliver”。
   重发与自动投递对“通道是否存活”是同等证据，区别只在于时间；

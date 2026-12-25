@@ -27,8 +27,10 @@
 | `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听地址 |
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听地址 |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听地址 |
-| *(webhook secret)* | — | **不是环境变量。** 每个仓库的 secret 保存在 `ghat_repo_webhook_secrets` 中；使用 `webhook rotate-secret --name owner/repo` 生成或轮换，该命令会同时推送到仓库的 hook。没有 secret 的仓库会被拒绝，原因是 `secret_not_configured` |
-| `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时使用的默认回调 URL |
+| *(webhook secret)* | — | **不是环境变量。** 每个仓库的 secret 保存在 `ghat_repo_webhook_secrets` 中；
+  `repo subscribe` 在仓库没有 secret 时生成一个（也可用 `--webhook-secret-file` 提供），并推送到 hook。
+  `webhook rotate-secret --name owner/repo` 是显式轮换路径。没有 secret 的仓库会被拒绝，原因是 `secret_not_configured` |
+| `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | **完整的公网 webhook URL**，包含映射端口，例如 `https://tracker.example.com:18080/webhooks/github`。启动时读取一次；为空会导致 hook 登记失败。DNS `A` 记录、IPv4 路由/端口映射与 TLS 证书由运营者负责，服务从不创建它们 |
 | `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` | 21600 | 触发动作仅在距上次收到任何投递超过该秒数时发一次 ping；没有后台定时器 |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | 部署对自己使用的绝对 URL：action URL 的前缀、MCP resource 的默认来源，也是校验证书主机名的来源 |
 | `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | 空 | MCP 与 REST 分主机名时，REST/Web 面的规范 origin；“添加仓库”提示优先使用它，未设置时回退 `RHOSOCIAL_GHAT_PUBLIC_URL` |
@@ -77,5 +79,16 @@
 | `RHOSOCIAL_GHAT_BUILD_REVISION` | 空 | 镜像构建时写入；`/livez`、`/readyz` 与 `ci_status` 都会回报该值 |
 | `RHOSOCIAL_GHAT_BUILD_NUMBER` | 空 | 发布工作流的构建号 |
 | `RHOSOCIAL_GHAT_BUILD_BUILT_AT` | 空 | 构建时间，ISO 8601 UTC |
+
+**身份模式是部署时的选择。** `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` 在装配时一次性选定 `local` 或
+`agentplane`；两者互斥，没有按请求回退，也没有匿名模式。`local` 必须设置
+`RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`；`agentplane` 必须有 issuer。身份永不作为领域动作的
+输入，应用与身份库之间没有共享表或外键，只保留不透明的 `(issuer, kind, subject)` 键。
+
+**webhook 可达性不是服务能靠配置自行满足的。** `GHAT_WEBHOOK_URL` 必须是运营者已经打通公网
+可达性的 URL（DNS `A`、IPv4 路由、映射端口、TLS）。GitHub 的 webhook 投递只走 IPv4；
+`AAAA` 记录可以服务其他 IPv6 客户端，但不是 webhook 的路径。URL 不可达时，
+`webhook_register` 仍会写入 GitHub hook，被动检查会一直报告 `failed`，直到运营者修好
+NAT / DNS。`webhook reconcile` 与 `webhook ping-all` 是一次性运营命令；这里没有 watchdog。
 
 

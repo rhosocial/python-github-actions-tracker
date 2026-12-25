@@ -30,10 +30,11 @@ Every application variable is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP listener |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
 | *(webhook secret)* | — | **Not an environment variable.** Each repository
-  has its own secret in `ghat_repo_webhook_secrets`; create or rotate one with
-  `webhook rotate-secret --name owner/repo`, which also pushes it to the hook.
-  A repository without one is refused with `secret_not_configured`. |
-| `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL |
+  has its own secret in `ghat_repo_webhook_secrets`; `repo subscribe` generates one when the
+  repository has none (or accepts `--webhook-secret-file`) and pushes it to the hook.
+  `webhook rotate-secret --name owner/repo` is the explicit rotation path. A repository without
+  one is refused with `secret_not_configured`. |
+| `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | **the full public webhook URL**, including the mapped port, e.g. `https://tracker.example.com:18080/webhooks/github`. Read once at startup; an empty value makes hook registration fail. The operator owns the DNS `A` record, the IPv4 route/port mapping and the TLS certificate; the service never creates them |
 | `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` | 21600 | a trigger probes the channel with one ping only when no delivery arrived within this many seconds; no background timer |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's own absolute URL: prefix for absolute action URLs, the default basis of the MCP resource, and the hostname the webhook certificate is checked against |
 | `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | empty | the REST/web surface's canonical origin when MCP and REST are published under different hostnames. The "add a repository" hint uses it; it falls back to `RHOSOCIAL_GHAT_PUBLIC_URL` |
@@ -82,5 +83,18 @@ Every application variable is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_
 | `RHOSOCIAL_GHAT_BUILD_REVISION` | empty | written by the image build; reported by `/livez`, `/readyz` and `ci_status` |
 | `RHOSOCIAL_GHAT_BUILD_NUMBER` | empty | the publishing workflow's run number |
 | `RHOSOCIAL_GHAT_BUILD_BUILT_AT` | empty | build timestamp, ISO 8601 UTC |
+
+**Identity mode is a deploy-time choice.** `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` selects `local` or
+`agentplane` once, at assembly; the two are mutually exclusive, and there is no per-request fallback
+or anonymous mode. `local` requires `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`; `agentplane` requires an
+issuer. An identity is never an input to a domain action, and the application keeps no shared
+tables or foreign keys with the identity store — only an opaque `(issuer, kind, subject)` key.
+
+**Webhook reachability is not a setting the service can satisfy by itself.** `GHAT_WEBHOOK_URL`
+must be the public URL the operator has already made reachable (DNS `A`, IPv4 route, mapped port,
+TLS). GitHub delivers webhook events over IPv4; an `AAAA` record may serve other IPv6 clients but
+is not the webhook path. If the URL is not reachable, `webhook_register` still writes the GitHub
+hook, and the passive check reports `failed` until the operator fixes NAT/DNS. `webhook reconcile`
+and `webhook ping-all` are one-shot operator commands; there is no watchdog.
 
 

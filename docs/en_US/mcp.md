@@ -19,8 +19,8 @@ next. REST and CLI are described in [REST interface](rest.md) and [The CLI](cli.
 
 ## Tools, inputs and outputs
 
-The 20 tools split into three groups: the read surface, the delegated-link surface, and the three
-write tools that spend CI minutes.
+The 22 tools split into three groups: the read surface, the delegated-link and
+explicit-webhook surface, and the three write tools that spend CI minutes.
 
 | Tool | Main inputs | Main outputs | Scope |
 |---|---|---|---|
@@ -63,7 +63,7 @@ by a local token; a token carries exactly the scopes it was issued with.
 | `ghat.jobs:read` | `get_job`, `wait_for_job` |
 | `ghat.logs:read` | `get_job_log`, `search_job_log`, `get_run_failed_logs` |
 | `ghat.runs:write` | `trigger_workflow`, `rerun_run`, `cancel_run` — the permission to spend CI minutes and possibly deploy |
-| `ghat.credentials:write` | issuing a PAT link with `delegated_request` |
+| `ghat.credentials:write` | issuing a PAT link with `delegated_request`; the explicit `webhook_register` and `webhook_unregister` actions |
 | `ghat.repos:write` | issuing a repository link with `request_repo_management` |
 | `ghat.delegated:read` | observing a link: `delegated_purposes`, `delegated_status`, `delegated_wait` |
 | `ghat.admin:admin` | the operator surface: credential and subscription management over REST and the CLI |
@@ -90,6 +90,16 @@ only reads logs needs `ghat.runs:read`, `ghat.jobs:read` and `ghat.logs:read`, n
 
 `ci_status` follows the same rule: with an identity it reports only that user's credentials and
 registrations, and adds `user_id` to the answer.
+
+Triggering is reported per repository, not per credential. `capabilities.trigger_scope` names each
+repository with `trigger_allowed` and a `reason`: true only after a measured Actions write on that
+repository, false after a measured refusal, and unknown when no
+`ghat_credential_repository_capabilities` row exists — reported false with `capability not measured
+for this repository`. The credential-level `can_write_actions` is the last probe result, not
+permission on every repository. `add_pat` probes the first repository the user registered; a failed
+probe leaves the credential in place and the capability unknown. `credential pat refresh --probe-repo
+owner/repo` records another answer; before calling `trigger_workflow`, read the per-repository answer
+through this report. Never assume write.
 
 ## Capture queue
 
@@ -128,9 +138,16 @@ Rules that hold for all three:
   `reason_max_selected`) and `reason_version`. Codes can be added or retired without a schema change,
   and a link keeps the labels it was issued with, so a list memorized into a prompt goes stale and then
   every request fails with `delegation.reason_unknown`.
-- **The link is one-time and subject-bound.** It expires after five minutes, can be redeemed once, and
-  only by the subject it was issued to. A different signed-in user gets an invalid/expired answer, not
-  a form.
+- **The link is one-time and subject-bound.** `add_pat` and `update_pat` links expire after 900
+  seconds and can be redeemed once; `manage_repos` is a 300-second session window that can be used
+  more than once inside it. Any link is valid only for the subject it was issued to. A different
+  signed-in user gets an invalid/expired answer, not a form.
+- **Authentication, CSRF and the link are three different things.** Every page request and submit
+  authenticates the browser session (`RHOSOCIAL_ACCESS` in `agentplane` mode, the signed session
+  cookie in `local` mode) and checks the link's subject against the signed-in principal. A CSRF
+  double-submit token protects the form; CSRF is not authentication, and the link is not a
+  permission grant. The target action receives `user` from the link's subject, never from the form,
+  and a secret is typed on the page, never carried in MCP arguments or results.
 - **`add_pat` does not overwrite.** An alias that already exists is refused with `conflict`; the caller
   must issue `update_pat` for a credential the user already owns, or choose a different alias.
 - **Sensitive decisions require a recent sign-in.** The page checks the token's `auth_time` against
@@ -164,6 +181,41 @@ the right tool when the person is not at the browser right now.
 Show the link's `display_origin` (scheme and host) next to `purpose_label`. Only the address in `url`
 is the confirmation page; a different host is not this service. Never open it automatically, and never
 fetch it yourself.
+
+### Webhook registration is a decision, not a side effect
+
+`repo subscribe` already registers the secret and creates or updates the GitHub hook in the same
+operation, using `RHOSOCIAL_GHAT_WEBHOOK_URL` as read at startup (including any mapped port).
+`--no-hook` opts out. CLI, REST and the agentplane action take the same controller path.
+
+The MCP surface exposes the user's explicit choice:
+
+- `webhook_register` creates or updates **this service's** hook for one repository, using its stored
+  secret and `GHAT_WEBHOOK_URL`. It requires `ghat.credentials:write`, is not a delegated link, and
+  never carries a secret. Its `state` is `pushed`, `no_secret` or `failed`; `failed` means the GitHub
+  write itself did not succeed. A `pushed` hook can still be followed by a passive `failed`: that
+  means the hook was written but the network is unreachable.
+- `webhook_unregister` deletes every hook of this service on one repository. The subscription stays;
+  GitHub simply stops pushing events until someone registers a hook again. Same scope, same rule:
+  not a delegated link and no secret.
+
+Registering a hook is not the same as making the URL reachable. `webhook_register` writes the GitHub
+hook even when `GHAT_WEBHOOK_URL` points at a name the network cannot reach; it cannot fix DNS, NAT,
+port forwarding, TLS or a firewall. That shows up on the next passive check as `webhook.state =
+"failed"` (the ping did not work), not as an automatic repair.
+
+Health is passive and has no timer. `trigger_workflow` and `rerun_run` return a `webhook` block:
+
+| State | Meaning |
+|---|---|
+| `fresh` | a delivery arrived within `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` (default 21600 = six hours); no ping was sent |
+| `pinged` | the channel was silent, so one GitHub ping was sent |
+| `failed` | the ping did not work — the hook may be absent, or the URL/network unreachable |
+
+A failed check is reported and never repaired automatically; the user chooses `webhook_register` or
+`webhook_unregister`. `webhook reconcile` and `webhook ping-all` are one-shot operator CLI commands
+(all repositories, or `--name` for one). There is no watchdog, no scheduled task and no background
+polling. Webhooks only lower latency: reads backfill when a delivery is missed.
 
 ### URL elicitation is the fallback, not a promise
 

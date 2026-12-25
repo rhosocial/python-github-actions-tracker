@@ -123,6 +123,13 @@ fault. Webhook signing secrets are stored separately from PATs (one per reposito
 Prefer `GHAT_BOOTSTRAP_PAT_FILE` over `_PAT`: an inline value is visible in
 `docker inspect`, and a leaked token should be revoked at GitHub immediately.
 
+A user who owns the credential can replace it without the operator: `update_pat`
+issues a 900-second link, the page authenticates the person and collects the new
+token, and the target action receives `user` from the link's subject, never from
+the form. The tracker cannot mint or rotate a PAT — GitHub has no API for that —
+so the user creates the token and pastes it. `add_pat` is the first binding; its
+link also lives 900 seconds, while `manage_repos` is a 300-second session window.
+
 ## Legacy / manual mode
 
 ```bash
@@ -196,6 +203,34 @@ The connection model is above; this table is only for interpreting the numbers:
 | `in_use` near `max_size` | saturation: concurrent SQL exceeds the pool | raise `RHOSOCIAL_GHAT_POOL_MAX`, or reduce concurrent database work |
 | `available=0` and `in_use ≤ 1` | a pool permit leak — waiting will not recover, restart | restart the container. The call reading this metric itself holds one connection, so `in_use=0` can never occur. Fixed in `python-activerecord`'s `a55ebbd9` |
 
+## Automation boundary: application-side vs network-side
+
+Two lists, and a problem is much easier to place once you know which one it is in.
+
+**The service owns, automatically:**
+
+- On a successful `repo subscribe`, generating or keeping the repository's webhook secret and
+  creating or updating the GitHub hook with that secret and `GHAT_WEBHOOK_URL` (read at startup,
+  including the mapped port). `--no-hook` opts out; a GitHub refusal leaves the secret pending and
+  prints it once.
+- The passive check on `trigger_workflow` / `rerun_run`: `fresh` / `pinged` / `failed`, plus the
+  explicit MCP choices `webhook_register` and `webhook_unregister`.
+- Credential probing and per-repository capability recording; delegated-link lifecycle.
+- `webhook reconcile` / `webhook ping-all` when an operator runs them. They are one-shot commands:
+  no watchdog, no scheduled task, no background polling.
+
+**The operator owns, because the service does not do it:**
+
+- The public domain, DNS records, TLS certificates, router/firewall rules, and gateway port
+  forwarding / UPnP / NAT. The tracker never talks to a gateway and never creates a DNS record,
+  certificate or port mapping.
+- GitHub delivers webhook events over IPv4, so the webhook path needs a DNS `A` record pointing at
+  a public IPv4 address and a public IPv4 route/port mapping. An `AAAA` record may serve IPv6
+  clients generally, but it is not the webhook path.
+- `GHAT_WEBHOOK_URL` must already be reachable, including the real mapped port. `webhook_register`
+  can write the GitHub hook with an unreachable URL, but it cannot make the network reachable; the
+  passive check reports `failed` until NAT/DNS/TLS is fixed.
+
 ## How the service learns CI is running
 
 **The only condition is whether the repository is subscribed.** The service does not
@@ -216,9 +251,13 @@ Two prerequisites are both required:
 1. **The repository is subscribed** — `repo subscribe` was run. Deliveries for an
    unsubscribed repository arrive but are refused, leaving one `handled=false` row in
    the ledger.
-2. **The repository has a hook pointing here** — `webhook_url` and `webhook_secret`
-   are configured. Create one with `webhook create --name owner/repo` or configure it
-   on GitHub. Without a hook no delivery arrives at all.
+2. **The repository has a hook pointing here** — `repo subscribe` creates or updates it with the
+   repository's secret and `GHAT_WEBHOOK_URL` unless `--no-hook` was passed. Without a hook no
+   delivery arrives at all; `webhook_register` (MCP) or `webhook reconcile` (CLI) is the explicit
+   repair. A failed passive check is reported, never repaired automatically.
+
+Scenario 2 has a network half the service cannot own: the URL must be publicly reachable over
+IPv4, with DNS `A`, port mapping and TLS already in place. See the automation boundary above.
 
 Scenarios 1–5 can all occur on a repository that is **not yet subscribed** — then no
 run lands. If a registered fine-grained PAT can reach that repository or its
@@ -237,7 +276,8 @@ The symptoms differ by timing:
 | First init | token invalid, revoked or expired | `credential pat ensure` asks GitHub to verify first; failure means **init fails**, `web` and `mcp` do not start, and the bad token is never written. Replace it and re-run `force init` |
 | Runtime | token expired or revoked | the service **does not stop**. GitHub-touching calls return `credential_expired` / `credential_invalid` with an `action_url`; database-only tools such as `ci_status` keep working; `find_runs` and `get_run` return the same error. Rotate the token; do not retry with the same one |
 | Runtime | token lacks access to a repository | calls for that repository return `github_not_found` — GitHub returns 404 for both "missing" and "no access". `repo subscribe` fails because GitHub cannot see it. Grant access and re-enter; `credential pat ensure` rotates in place |
-| Runtime | token lacks Actions write permission | reads work fine; `trigger_workflow` and `rerun_run` are refused and `ci_status.can_trigger` is `false`. Grant the permission and re-test with `credential pat show --probe-repo <repo>` |
+| Runtime | token lacks Actions write permission | reads work fine; `trigger_workflow` and `rerun_run` are refused for that repository and `ci_status.trigger_scope` reports `trigger_allowed: false` with a measured refusal. Grant the permission and re-measure with `credential pat refresh --name <alias> --probe-repo <repo>` |
+| Runtime | Actions write was never measured on that repository | `trigger_allowed` is `false` with `capability not measured for this repository`: unknown is not permission. Re-measure the same way, or let `add_pat` probe the first registered repository |
 | Any time | webhooks still arrive | the hook lives on the repository, independent of the token, so stored run status keeps updating. Only GitHub-touching actions fail — `find_runs`, `get_run`, capture repair — and the ledger's `unhandled` may rise |
 
 In short, **the token decides what you can actively do; the hook decides what you passively
@@ -288,7 +328,7 @@ distinguishable ways, which is the part worth knowing before there is a problem:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| no new rows at all | the request never reached the receiver | the URL, or the router's port mapping |
+| no new rows at all | the request never reached the receiver | the URL, or the router's port mapping. Fixing DNS/NAT/port forwarding is the operator's job; the service never talks to a gateway |
 | `secret_not_configured` | it arrived for a repository that has no secret | `webhook rotate-secret --name owner/repo` |
 | `signature_failed` | it arrived, and that repository's secret does not match | rotate it again, or fix the value in GitHub |
 | `processed` | the channel works end to end | nothing |

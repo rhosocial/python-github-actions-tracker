@@ -301,8 +301,8 @@ default prefix for the webhook callback URL.
 | `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST listener |
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP listener |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
-| *(webhook secret)* | — | **Not an environment variable.** Each repository stores its own secret in `ghat_repo_webhook_secrets`; create or rotate it with `webhook rotate-secret --name owner/repo`, which also pushes it to the hook. A repository without one is refused with `secret_not_configured` |
-| `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL for creating a webhook |
+| *(webhook secret)* | — | **Not an environment variable.** Each repository stores its own secret in `ghat_repo_webhook_secrets`; `repo subscribe` generates one when absent (or takes `--webhook-secret-file`) and pushes it to the hook; `webhook rotate-secret --name owner/repo` is the explicit rotation path. A repository without one is refused with `secret_not_configured` |
+| `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | **the full public webhook URL, including the mapped port**; read once at startup. An empty value makes hook registration fail. DNS `A`, the IPv4 route/port mapping and TLS are the operator's; the service never creates them |
 | `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` | 21600 | a trigger pings the channel only when no delivery arrived within this many seconds; no background timer |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's absolute URL: prefix for action URLs, default basis of the MCP resource, certificate hostname source |
 | `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | empty | canonical origin of the REST/web surface when it has its own hostname; the add-a-repository hint uses it, falling back to `RHOSOCIAL_GHAT_PUBLIC_URL` |
@@ -358,7 +358,19 @@ own login form and writes a host-only signed session cookie; in `agentplane`
 mode the web listener reads the user-app's `RHOSOCIAL_ACCESS` cookie and verifies
 it locally against the realm's JWKS with the same issuer, audience and key URL.
 A signed-in local user holds this deployment's whole scope vocabulary: a
-single-user installation has one role.
+single-user installation has one role. `local` publishes no RFC 9728 document
+(`/.well-known/oauth-protected-resource` answers `404`, because there is no
+external issuer), and keeps its identity rows in the application's schema. The
+`agentplane` mode keeps no identity-store user or role table in the app:
+`ghat_users` is only the opaque owner mapping, and publishes metadata that points
+at Keycloak. In both modes identity is never an input: the domain owner key is
+the opaque `(issuer, kind, subject)`.
+
+A credential's Actions write is measured per repository. `add_pat` probes the
+first repository the user registered; `credential pat refresh --name … --probe-repo
+owner/repo` records another answer, and `ci_status.trigger_scope` reports
+`trigger_allowed` one repository at a time. A failed probe leaves the credential
+in place and the capability unknown.
 
 The capture console admits a principal with the `ghat.admin:admin` scope or the
 Keycloak realm role `service-admin`. Assign that role to operators in Keycloak;

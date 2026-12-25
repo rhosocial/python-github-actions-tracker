@@ -14,7 +14,7 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 
 ## 工具与输入输出
 
-20 个工具分为三组：只读查询、委托链接，以及三个会消耗 CI 分钟的写工具。
+22 个工具分为三组：只读查询、委托链接与显式 webhook 动作，以及三个会消耗 CI 分钟的写工具。
 
 | 工具 | 主要输入 | 主要输出 | scope |
 |---|---|---|---|
@@ -55,7 +55,7 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与本地令牌使
 | `ghat.jobs:read` | `get_job`、`wait_for_job` |
 | `ghat.logs:read` | `get_job_log`、`search_job_log`、`get_run_failed_logs` |
 | `ghat.runs:write` | `trigger_workflow`、`rerun_run`、`cancel_run`——消耗 CI 分钟、并可能触发部署的权限 |
-| `ghat.credentials:write` | 用 `delegated_request` 签发 PAT 链接 |
+| `ghat.credentials:write` | 用 `delegated_request` 签发 PAT 链接；以及显式的 `webhook_register` 与 `webhook_unregister` 动作 |
 | `ghat.repos:write` | 用 `request_repo_management` 签发仓库链接 |
 | `ghat.delegated:read` | 观察链接：`delegated_purposes`、`delegated_status`、`delegated_wait` |
 | `ghat.admin:admin` | 运营面：通过 REST 与 CLI 管理凭据和仓库订阅 |
@@ -73,6 +73,14 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与本地令牌使
 - 仓库被跟踪但未对当前用户登记时，报 `repository_not_registered`，不是 `repository_not_subscribed`；两者的修法不同。
 
 `ci_status` 遵循同一条规则：有身份时只报告该用户的凭据与登记，并在回答里附 `user_id`。
+
+触发权限按仓库报告，而不是按凭据。`capabilities.trigger_scope` 逐个仓库给出
+`trigger_allowed` 与 `reason`：只有在该仓库实测 Actions 写入成功才为 true，实测被拒为
+false；`ghat_credential_repository_capabilities` 没有对应行时是未知——按 false 报告，并给出
+`capability not measured for this repository`。凭据级的 `can_write_actions` 只是最近一次探测
+结果，不等于对每个仓库的权限。`add_pat` 会探测用户登记的第一个仓库；探测失败时凭据保留，
+能力保持未知。`credential pat refresh --probe-repo owner/repo` 记录另一个仓库的答案；调用
+`trigger_workflow` 之前，先通过这份报告读取该仓库的答案。绝不要假设写入权限。
 
 ## 采集队列
 
@@ -97,7 +105,13 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与本地令牌使
 
 - **事由必填，且是封闭词表。** `reason_codes` 是请求的一部分；自由文本、空选取、来自别的用途的 code、同一个 code 给两次，都会被拒绝。四个稳定错误码是 `delegation.reason_required`、`delegation.reason_unknown`、`delegation.reason_duplicate` 与 `delegation.reason_cardinality`。
 - **先读词表再写。** `delegated_purposes` 返回每个用途的 code 及其本地化 `label`、`risk`，以及 `reason_cardinality`（`exactly_one` / `one_or_more`，配合 `reason_max_selected`）与 `reason_version`。词表可以在不改 schema 的前提下增删 code，而链接保留签发时的 label——把 code 列表背进提示词，迟早过期，然后每个请求都报 `delegation.reason_unknown`。
-- **链接一次性、绑定 subject。** 五分钟后过期，只能兑换一次，且只能由签发时的 subject 兑换；换一个已登录用户打开，得到的是无效/已过期，而不是表单。
+- **链接一次性、绑定 subject。** `add_pat` 与 `update_pat` 链接在 900 秒后过期，只能兑换一次；
+  `manage_repos` 是 300 秒的会话窗口，窗口内可以多次使用。任何链接都只对签发时的 subject
+  有效；换一个已登录用户打开，得到的是无效/已过期，而不是表单。
+- **认证、CSRF 与链接是三件事。** 每次页面请求与提交都会认证浏览器会话（`agentplane` 模式读
+  `RHOSOCIAL_ACCESS`，`local` 模式读签名会话 cookie），并核对链接的 subject 与当前主体一致。
+  CSRF 双提交令牌保护表单；**CSRF 不是认证，链接也不是授权许可**。目标动作收到的 `user`
+  来自链接的 subject，绝不来自表单；机密在页面上输入，绝不进入 MCP 参数或结果。
 - **`add_pat` 不覆盖已有凭据。** alias 已存在时以 `conflict` 拒绝；调用方要么改用 `update_pat` 处理本人已有的凭据，要么换一个 alias。
 - **敏感决定要求近期登录。** 页面按 `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）检查令牌的 `auth_time`，配置了 `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` 时还要求令牌的 `acr` 与之相符。会话过期会跳去重新认证，认证完成后回到同一条仍是 pending 的链接；跳转途中不做任何决定。
 - **决定与审计留在服务端。** `ghat_delegation_events` 记录签发、查看、决定与执行。令牌值和链接的私有字段都不经 MCP 通道；工具回答只有公开投影。
@@ -116,6 +130,38 @@ delegated_wait(token=<uuid>, timeout=300)                  → completed / decli
 `delegated_wait` 是有界长轮询（默认 300 秒），沿用与 elicitation 对齐的结果词表：`completed`、`declined`、`cancelled`、`expired`。失败是终态，但原因不能丢：回答带 `error_code` 与 `error_message`（例如 `conflict` 加一句说明哪个 alias 已存在），调用方不必回到页面才知道该修什么。`delegated_status` 不等待也能回答同一份状态（未知 uuid 读作 `unknown`），本人暂时不在浏览器前时用它。
 
 展示链接时，`display_origin`（scheme 与 host）要和 `purpose_label` 一起给出。只有 `url` 里的地址才是确认页；别的主机不是本服务。不要自动打开，也不要自行抓取。
+
+### webhook 登记是决定，不是副作用
+
+`repo subscribe` 已经用同一次操作登记 secret 并创建或更新 GitHub hook，取进程启动时读到的
+`RHOSOCIAL_GHAT_WEBHOOK_URL`（含映射端口）。`--no-hook` 可关闭。CLI、REST 与 agentplane
+动作走同一个控制器路径。
+
+MCP 面把用户的选择显式化：
+
+- `webhook_register` 为一个仓库创建或更新**本服务**的 hook，使用其已保存的 secret 与
+  `GHAT_WEBHOOK_URL`。它需要 `ghat.credentials:write`，不是委托链接，也不携带 secret。它的
+  `state` 是 `pushed`、`no_secret` 或 `failed`；`failed` 表示 GitHub 写入本身没有成功。即使
+  写入成功（`pushed`），下一次被动检查仍可能是 `failed`：那表示 hook 已写入，但网络不可达。
+- `webhook_unregister` 删除本服务在某仓库上的全部 hook。订阅仍然保留；GitHub 只是在这之后
+  不再推送事件，直到有人重新登记 hook。scope 相同，规则相同：不是委托链接，也不携带 secret。
+
+登记 hook 不等于让 URL 可达。即使 `GHAT_WEBHOOK_URL` 指向网络无法到达的名字，
+`webhook_register` 仍会写入 GitHub hook；它无法修好 DNS、NAT、端口转发、TLS 或防火墙。
+这会在下一次被动检查里表现为 `webhook.state = "failed"`（ping 不通），而不是自动修复。
+
+健康检查是被动的，没有定时器。`trigger_workflow` 与 `rerun_run` 返回 `webhook` 块：
+
+| 状态 | 含义 |
+|---|---|
+| `fresh` | 距上次投递在 `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS`（默认 21600 秒，即六小时）内；没有发 ping |
+| `pinged` | 通道静默，已发出一次 GitHub ping |
+| `failed` | ping 不通——hook 可能不存在，或 URL/网络不可达 |
+
+失败的检查只报告，绝不自动修复；用户自己选择 `webhook_register` 或 `webhook_unregister`。
+`webhook reconcile` 与 `webhook ping-all` 是运营者的一次性 CLI 命令（全部仓库，或 `--name`
+指定一个）。这里没有 watchdog、没有计划任务、也没有后台轮询。webhook 只降低延迟：漏掉的
+投递由读路径回填。
 
 ### URL elicitation 是回落路径，不是承诺
 

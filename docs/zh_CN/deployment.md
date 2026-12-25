@@ -152,8 +152,17 @@ GitHub 的 **fine-grained PAT 必须由操作者创建**，本项目的任何环
 | Actions: Read | 读取 run、job 与日志 |
 | Actions: Write | 触发、重跑与取消 |
 | Contents: Read | 未传入 `commit_sha` 时解析 ref 的 head |
-| Administration: Read and write（repository hooks） | 仅在使用 CLI 管理 webhook 时需要 |
+| Administration: Read and write（repository hooks） | `repo subscribe`、`webhook_register` 或 `webhook reconcile` 创建/更新 webhook 时需要 |
 | Metadata: Read | 自动授予且必需 |
+
+webhook secret 按仓库保存，**不是环境变量**。`repo subscribe` 成功时，服务在同一条命令里
+生成或保留该 secret，并用它与 `GHAT_WEBHOOK_URL` 创建或更新 GitHub hook（`--no-hook` 可关闭）。
+CLI、REST 与 agentplane 动作走同一条路径。如果凭据缺少 Administration 写权限而被 GitHub
+拒绝，secret 保持待推送状态并只显示一次，由运营者粘贴到 GitHub。这是拒绝，不是自动修复。
+
+Actions 写权限**按仓库测量**。`ci_status.trigger_scope` 逐个仓库报告 `trigger_allowed`；未知
+按 false 处理并说明原因。`add_pat` 探测用户登记的第一个仓库，
+`credential pat refresh --probe-repo owner/repo` 记录另一个仓库的答案。探测失败不会删除凭据。
 
 推荐通过文件注入令牌，并设置 `GHAT_BOOTSTRAP_PAT_FILE` 与只读挂载。这样令牌不会进入 `docker inspect`，
 也不会出现在进程列表中。之后可以使用技能的 `check_pat.py` 验证令牌：读权限会被实际测试；Actions **写**权限保持
@@ -162,10 +171,33 @@ GitHub 的 **fine-grained PAT 必须由操作者创建**，本项目的任何环
 ### 4. MCP 监听的开放范围
 
 - **任何部署都要认证。** `local` 模式必须设置 `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`：
-  浏览器在 web 监听器的 `/auth/login` 登录，MCP 与 REST 调用方携带不透明本地令牌。
-  `agentplane` 模式接受控制台 JWT。两种模式都没有开放端点。
+  浏览器通过 web 监听器的 `rhosocial.user.identity.web.LocalLoginSurface` 登录，MCP 与 REST
+  调用方携带不透明本地令牌。`agentplane` 模式接受控制台 JWT，用 issuer 的缓存 JWKS 本地验签，
+  并读取父域 `RHOSOCIAL_ACCESS` cookie。两种模式互斥、在装配时固定；两种都没有开放端点，
+  也没有匿名回退。身份永不作为输入，应用与发行者之间没有共享身份表。
 - **公网或组织内共享**：应参照 webhook 监听的方式，为 8001 端口配置 TLS。能访问 MCP 端点
   就能调用 `trigger_workflow`，每个调用方消耗的都是**运营者的** CI 分钟，因此凭证不可省略。
+
+## 自动化边界
+
+**本服务负责（自动）：**
+
+- `repo subscribe` 时的仓库 webhook secret，以及用该 secret 与 `GHAT_WEBHOOK_URL` 创建或更新
+  的 GitHub hook（`--no-hook` 可关闭）。GitHub 拒绝时 secret 保持待推送并只显示一次。
+- `trigger_workflow` 与 `rerun_run` 上的被动 `fresh` / `pinged` / `failed` 检查，以及显式的
+  MCP 动作 `webhook_register` / `webhook_unregister`。
+- 凭据探测、按仓库记录能力，以及委托链接的生命周期。
+- 运营者执行时的 `webhook reconcile` / `webhook ping-all`——一次性命令，不是 watchdog 或计划任务。
+
+**运营者负责（本服务不做）：**
+
+- 公网域名、DNS 记录、TLS 证书、路由器/防火墙配置，以及网关端口转发 / UPnP / NAT。本服务
+  从不与网关通信，也从不创建 DNS 记录、证书或端口映射。
+- GitHub 的 webhook 投递只走 IPv4，因此 webhook 路径需要一条指向公网 IPv4 的 DNS `A` 记录，
+  以及公网 IPv4 端口路由。`AAAA` 可以服务一般的 IPv6 客户端，但不是 GitHub webhook 的路径。
+- `GHAT_WEBHOOK_URL` 必须已经是可达的 URL，并带上真实映射端口。否则 `webhook_register` 仍会
+  写入 GitHub hook，但无法让网络变得可达：被动检查会一直报告 `failed`，直到运营者修好
+  DNS / NAT / UPnP / 防火墙。
 
 ## 证书检查
 
@@ -187,12 +219,17 @@ OAuth `resource` 标识。未设置该变量时，公网 MCP 部署会对**每�
 反向代理、多入口等非常规形态可以使用 `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` 与
 `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` 覆盖推导结果。
 
-### GitHub 不会向只有 IPv6 的主机名投递
+### GitHub 的 webhook 投递只走 IPv4
 
-这一结论来自实测，不是推断。把 hook 指向一个仅有 AAAA 记录的公网服务时，`failed to connect to host`
-在 0.01 秒内返回，而同一地址对公网上的客户端能够应答。因此 webhook 主机名必须同时配置 **A 与 AAAA 两条记录**。
-REST 与 MCP 的主机名如果不需要 IPv4，可以只保留 AAAA。该结论决定的是 DNS 配置，不是代码实现，
-并且必须在登记第一个 hook 之前确定；一个无法投递的 hook 看起来就像服务发生故障。
+GitHub 的 webhook 投递只使用 IPv4。因此 webhook 主机名需要一条指向公网 IPv4 地址的 DNS
+`A` 记录，部署也需要一条到 webhook 端口的公网 IPv4 路由。`AAAA` 记录可以服务一般的 IPv6
+客户端，但**不是** GitHub webhook 的路径；不要围绕它规划 hook。webhook 容器保留双栈监听，
+同一端口对两个协议族都应答；GitHub 使用的路径仍然是 IPv4。webhook 容器保留双栈监听，
+同一端口对两个协议族都应答；GitHub 使用的路径仍然是 IPv4。
+
+这条结论决定 DNS 与路由器，不是代码。只有 AAAA 的 webhook 主机名就是一个无法投递的 hook，
+而无法投递的 hook 看起来就像服务坏了。公网 URL 必须带上真实映射端口，因为接收端监听的是
+运营者发布的端口，不一定是 443。
 
 启动绑定之前，以及执行 `cert` 命令时，服务会读取证书与私钥这一对并报告检查结果。**这些检查全部是建议性质**，
 没有任何一项会阻止启动。一个会阻止启动的检查，其价值低于该检查本应提供的诊断信息。

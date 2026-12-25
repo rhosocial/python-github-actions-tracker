@@ -91,6 +91,11 @@ for a tracker-specific suspension.
 
 `--probe-repo` names an `owner/repo` repository and is used to measure Actions write permission and
 webhook management permission. Both answers are repository-scoped; without one they stay unknown.
+The delegated `add_pat` action probes the first repository the user registered, and
+`credential pat refresh --probe-repo` records another repository's answer in
+`ghat_credential_repository_capabilities`. A failed probe leaves the credential in place and the
+capability unknown. `ci_status.trigger_scope` reads that per-repository answer; it never treats the
+credential-level flag as permission on every repository.
 
 `add` takes `--token` on the command line only. For a file or standard input use `ensure`, which adds
 a missing credential and rotates an existing one.
@@ -113,6 +118,18 @@ a missing credential and rotates an existing one.
 | `webhook ping` | `--name` | none | sends one ping |
 | `webhook status` | `--name` | none | whether the local secret is configured, its state and hook id |
 | `webhook rotate-secret` | `--name` | `--create-hook` | rotates the secret; shown once when not pushed |
+
+`repo subscribe` does two things in one command: it registers the repository's webhook secret and
+creates or updates the GitHub hook with that secret and the `RHOSOCIAL_GHAT_WEBHOOK_URL` the process
+read at startup (including any mapped port). `--no-hook` registers the secret and skips the GitHub
+write. When GitHub refuses the hook (no Administration write), the secret stays pending and is
+printed once; that is a normal outcome, not an automatic repair. REST and the agentplane action take
+the same controller path.
+
+`webhook reconcile` and `webhook ping-all` are one-shot operator commands: all tracked repositories,
+or one with `--name`. There is no watchdog, no scheduled task and no background polling. A
+`webhook reconcile` with no `--name` walks every tracked repository; with `--name` it targets that
+exact repository, not a name search.
 
 `repo discover` uses the deployment's ambient credential while no binding exists yet; `--credential`
 selects an alias instead (for example `work`). The other `repo` commands name a credential as

@@ -8,27 +8,39 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 - 认证随部署的身份模式：`local` 模式下每个请求携带 `Authorization: Bearer <本地令牌>`
   （由独立身份签发，`rar-user token issue`）；`agentplane`（OAuth）模式下携带
   `Authorization: Bearer <access token>`
-  ——Keycloak 签发的 JWT，由与 MCP 面同一个验证器本地验签。凭证被拒是 `401`，带
-  `WWW-Authenticate: Bearer` 挑战并指向 RFC 9728 资源元数据文档
-  （`/.well-known/oauth-protected-resource`）；令牌有效但缺少该路由的 scope 是 `403`。
+  ——Keycloak 签发的 JWT，由与 MCP 面同一个验证器本地验签。`agentplane` 模式下凭证被拒是
+  `401`，带 `WWW-Authenticate: Bearer` 挑战并指向 RFC 9728 资源元数据文档
+  （`/.well-known/oauth-protected-resource`）；`local` 模式下该文档回答 `404`，挑战也不指向它。
+  令牌有效但缺少该路由的 scope 是 `403`。
 - 自动文档：`GET /docs` 提供交互式 OpenAPI 页面，`GET /openapi.json` 提供机器可读的完整 schema。
   参数与响应字段以这份 schema 为准。
 
 ## 身份模式
 
-服务有两种身份模式，选哪一种属于部署装配的选择，业务核心不变。
+服务有两种身份模式，选哪一种属于部署装配的选择，业务核心不变。模式在部署时固定，不能更改；
+没有按请求回退，也没有匿名模式。
 
 | 模式 | 适用 | 身份来源 |
 |---|---|---|
-| 独立身份（`local`，默认） | 单用户、自部署、小团队 | 浏览器用用户名登录；REST 与 MCP 接受不透明本地令牌，每次都重读 `local_tokens` 与账号行 |
-| OAuth | 小型组织 | Keycloak 签发的 JWT：REST 与 MCP 用 issuer 的 JWKS 本地验签（同一个验证器），浏览器读 user-app 的会话 cookie |
+| 独立身份（`local`，默认） | 单用户、自部署、小团队 | `LocalLoginSurface` 接收用户名与密码；REST 与 MCP 接受不透明本地令牌，每次都重读 `local_tokens` 与账号行，因此撤销或提升 `session_epoch` 立即生效 |
+| 控制台身份（`agentplane`） | 小型组织 | 短期 Keycloak JWT：REST 与 MCP 用 issuer 的缓存 JWKS 本地验签（同一个验证器），浏览器读父域 `RHOSOCIAL_ACCESS` cookie |
 
 - **REST 接受该部署的凭证。** `local` 模式下令牌自带 scope，`agentplane` 模式下 REST
   接受与 MCP 相同的控制台 JWT；两种模式都按每条路由需要的 scope 放行，
   用的是同一套词汇（`ghat.<resource>:<action>`）；已验证的身份会把“属于该用户”的答案收窄，
   而控制器只收到解析出的 `user_id`——**身份绝不作为参数**。
+- **只有 `agentplane` 发布 RFC 9728 元数据。** 此时
+  `/.well-known/oauth-protected-resource` 回答 `200` 并指向 Keycloak。`local` 没有外部发行者
+  可公布：同一路径回答 `404`，`401` 挑战也不带 `resource_metadata`。
 - **MCP 两者皆可。** 设置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
-- **浏览器页面用会话 cookie。** web 监听器（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
+- **浏览器页面用会话 cookie。** `local` 模式下 web 监听器提供
+  `rhosocial.user.identity.web.LocalLoginSurface`，并在每次请求时用 host-only 签名 cookie
+  核对账号；`agentplane` 模式下 web 监听器本地验证同一个 issuer，请求路径上不回源。
+- **两种模式保留不同的表。** `local` 把身份行（`users`、`user_infos`、`password_auths`、
+  `local_tokens`）放在应用自己的 schema，且没有跨应用 SSO；`agentplane` 没有身份库的用户/角色
+  表：`ghat_users` 只是应用对 `(issuer, subject)` 的不透明所有者映射，不是 Keycloak 目录的副本。
+- **身份永不作为输入。** 领域所有者键是不透明的 `(issuer, kind, subject)`，应用与身份库之间
+  没有共享表或外键。
 - `local` 模式的登录来自独立身份库；仓库登记、委托确认页与身份墓碑都以“已登录的人”为前提。
 
 ## 响应约定
@@ -49,6 +61,11 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 | `DELETE /repositories/{repo_id}` | 路径 `repo_id` | `204` |
 
 `token_name` 可以写 CLI 显示的 `work`，也可以写其他接口显示的 `pat/work`。
+
+`POST /repositories` 与 `repo subscribe` 走同一条路径：登记该仓库的 webhook secret，并用它与
+`GHAT_WEBHOOK_URL` 创建或更新 GitHub hook。响应是仓库对象；GitHub 拒绝 hook 时，secret 保持
+待推送，CLI 是它只显示一次的地方。这条路由没有 `--no-hook`——只想登记 secret、不做 GitHub
+写入的调用方使用 CLI。
 
 ### Workflow
 

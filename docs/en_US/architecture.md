@@ -42,5 +42,25 @@ The project also follows **fat models, thin controllers**:
 `config.py`, `database.py`, `container.py` and `views.py` sit at the package root;
 `adapters/` holds one App per protocol.
 
+## Cross-cutting boundaries the shape keeps
+
+- **Identity is assembled, not looked up per request.** `config.identity` is the one place the
+  canonical identity block is read. A `local` deployment builds
+  `rhosocial.user.identity.web.LocalLoginSurface` plus a signed-session and local-token verifier; an
+  `agentplane` deployment
+  builds one `AsyncKeycloakResolver`-backed verifier from the issuer's cached JWKS. They are
+  mutually exclusive, chosen at assembly, with no runtime fallback. The controller only receives a
+  resolved `user_id`; identity is never an argument, and the domain owner key is the opaque
+  `(issuer, kind, subject)` pair. The application shares no tables or foreign keys with an identity
+  store.
+- **The push channel is passive.** A webhook delivery is a write sequence, not a unit of work; reads
+  from GitHub are the repair path. `repo subscribe` owns the application-side hook registration, and
+  `trigger_workflow` / `rerun_run` report a passive `webhook` check. There is no watchdog, scheduled
+  task or background poller — network reachability (DNS `A`, IPv4 route, port mapping, TLS) belongs
+  to the operator, not to a controller.
+- **Capability is data, per repository.** A credential's measured Actions write is stored in
+  `ghat_credential_repository_capabilities` keyed by `(credential, repository)`; the trigger gate
+  reads that row and treats a missing row as unknown, never as permission.
+
 See [Design decisions](design.md) for why these shapes were chosen, and
 [Extending the service](extending.md) for how to add to them.

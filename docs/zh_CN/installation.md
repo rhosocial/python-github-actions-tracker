@@ -283,8 +283,8 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听 |
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听 |
-| *(webhook secret)* | — | **不是环境变量。** 每个仓库在 `ghat_repo_webhook_secrets` 里有自己的 secret；用 `webhook rotate-secret --name owner/repo` 生成/轮换，该命令会同时推送到该仓库的 hook。没有 secret 的仓库会被以 `secret_not_configured` 拒绝 |
-| `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时的默认回调 URL |
+| *(webhook secret)* | — | **不是环境变量。** 每个仓库在 `ghat_repo_webhook_secrets` 里有自己的 secret；`repo subscribe` 在没有时生成一个（也可用 `--webhook-secret-file` 提供）并推送到 hook；`webhook rotate-secret --name owner/repo` 是显式轮换路径。没有 secret 的仓库会被以 `secret_not_configured` 拒绝 |
+| `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | **完整的公网 webhook URL，包含映射端口**；启动时读取一次。为空会导致 hook 登记失败。DNS `A`、IPv4 路由/端口映射与 TLS 由运营者负责，服务从不创建它们 |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | 部署对自己的绝对 URL：action URL 前缀、MCP resource 的默认来源、证书主机名的来源 |
 | `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 推断 | `agentplane`（中心发行者 JWT，本地验签）/ `local`（独立身份：浏览器登录、签名会话、不透明本地令牌）。未设置时有 issuer 即 `agentplane`，否则 `local` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 本地验签的发行者；`agentplane` 模式必填 |
@@ -333,6 +333,14 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 web 监听器读取 user-app 的 `RHOSOCIAL_ACCESS` cookie，并用同一身份块（同 issuer /
 audience / JWKS 地址）在本地验签，因此两个面不会指向不同的部署。
 已登录的本地用户持有该部署的整套 scope 词表：单用户部署只有一个角色。
+`local` 不发布 RFC 9728 文档（`/.well-known/oauth-protected-resource` 回答 `404`，因为没有
+外部发行者），身份行保存在应用自己的 schema。`agentplane` 模式没有身份库的用户/角色表：
+`ghat_users` 只是不透明的所有者映射，发布的元数据指向 Keycloak。两种模式里身份都永不作为
+输入：领域所有者键是不透明的 `(issuer, kind, subject)`。
+
+凭据的 Actions 写权限按仓库测量。`add_pat` 探测用户登记的第一个仓库；
+`credential pat refresh --name … --probe-repo owner/repo` 记录另一个仓库的答案，
+`ci_status.trigger_scope` 逐个仓库报告 `trigger_allowed`。探测失败时凭据保留，能力保持未知。
 
 capture 控制台接受带 `ghat.admin:admin` scope 或 Keycloak realm 角色 `service-admin` 的主体。
 运维人员应在 Keycloak 中分配该角色；user-app 的本地 RBAC 只在 user-app 内生效。

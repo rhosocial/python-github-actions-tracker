@@ -32,4 +32,19 @@ PostgreSQL
 
 `config.py`、`database.py`、`container.py` 与 `views.py` 位于包根目录；`adapters/` 下每种协议对应一个 App。
 
+## 架构守住的几条横切边界
+
+- **身份在装配时选定，不按请求查。** `config.identity` 是读取规范身份块的唯一位置。`local`
+  部署构造 `rhosocial.user.identity.web.LocalLoginSurface`，以及签名会话与本地令牌验证器；
+  `agentplane` 部署用 issuer 的缓存 JWKS 构造一个 `AsyncKeycloakResolver` 验证器。两者互斥、
+  在装配时选定、没有运行时回退。控制器只收到解析后的 `user_id`；身份永不作为参数，领域
+  所有者键是不透明的 `(issuer, kind, subject)`。应用与身份库之间没有共享表或外键。
+- **推送通道是被动的。** 一条 webhook 投递是一次写序列，不是 unit of work；从 GitHub 的
+  读路径才是修复路径。`repo subscribe` 负责应用侧的 hook 登记，`trigger_workflow` /
+  `rerun_run` 报告一次被动 `webhook` 检查。这里没有 watchdog、计划任务或后台轮询——网络可达性
+  （DNS `A`、IPv4 路由、端口映射、TLS）属于运营者，不属于控制器。
+- **能力是按仓库的数据。** 凭据实测的 Actions 写权限保存在
+  `ghat_credential_repository_capabilities`，按 `(凭据, 仓库)` 唯一；触发闸门读这一行，缺行
+  视为未知，绝不当作有权限。
+
 每一步取舍的理由见[设计取舍](design.md)；二次开发见[自定义开发](extending.md)。

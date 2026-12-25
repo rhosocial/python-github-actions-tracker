@@ -164,8 +164,20 @@ repository, select:
 | Actions: Read | runs, jobs, logs |
 | Actions: Write | trigger, re-run, cancel |
 | Contents: Read | resolving a ref's head when `commit_sha` is not passed |
-| Administration: Read and write, repository hooks | only if the CLI will manage the webhook |
+| Administration: Read and write, repository hooks | needed to create or update the webhook from `repo subscribe`, `webhook_register` or `webhook reconcile` |
 | Metadata: Read | automatic and required |
+
+The webhook secret is per repository and **not** an environment variable. On a successful
+`repo subscribe`, the service generates or keeps that secret and creates or updates the GitHub hook
+with it and `GHAT_WEBHOOK_URL` in the same command (`--no-hook` opts out). CLI, REST and the
+agentplane action take the same path. If GitHub refuses the hook because the credential lacks
+Administration write, the secret stays pending and is printed once; the operator pastes it into
+GitHub. That is a refusal, not an automatic repair.
+
+Actions write is measured **per repository**. `ci_status.trigger_scope` reports `trigger_allowed`
+one repository at a time; unknown is treated as false and says so. `add_pat` probes the first
+repository the user registered, and `credential pat refresh --probe-repo owner/repo` records an
+answer for another. A failed probe does not remove the credential.
 
 Inject it from a file (`GHAT_BOOTSTRAP_PAT_FILE`, mounted read-only) so the token
 never reaches `docker inspect` or a process list, then verify it with the skill's
@@ -176,13 +188,41 @@ than an honest gap.
 ### 4. Who can reach the MCP listener
 
 - **Every deployment authenticates.** `local` mode requires
-  `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`; a browser signs in at `/auth/login` on the web
-  listener, and MCP/REST callers present an opaque local token. `agentplane` mode accepts
-  the console JWT instead. There is no open endpoint in either mode.
+  `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`; a browser signs in through
+  `rhosocial.user.identity.web.LocalLoginSurface` on the web listener, and MCP/REST callers present
+  an opaque local token. `agentplane` mode accepts the console JWT instead, verified locally against
+  the issuer's cached JWKS, and reads the parent-domain `RHOSOCIAL_ACCESS` cookie. The two modes are
+  mutually exclusive and fixed at assembly; there is no open endpoint and no anonymous fallback in
+  either mode. Identity is never an input, and the app shares no identity tables with the issuer.
 - **Public, or shared inside an organisation**: put TLS in front of port 8001
   the same way the webhook listener has it. A caller that can reach the MCP endpoint
   can call `trigger_workflow` and spend **your** CI minutes, so the credential is not
   optional.
+
+## Automation boundary
+
+**The tracker owns (automatic):**
+
+- On `repo subscribe`, the repository's webhook secret plus the GitHub hook created or updated with
+  that secret and `GHAT_WEBHOOK_URL` (`--no-hook` opts out). A GitHub refusal leaves the secret
+  pending and shows it once.
+- The passive `fresh` / `pinged` / `failed` check on `trigger_workflow` and `rerun_run`, and the
+  explicit MCP actions `webhook_register` / `webhook_unregister`.
+- Credential probing, per-repository capability recording, and delegated-link lifecycle.
+- `webhook reconcile` / `webhook ping-all` when an operator runs them — one-shot commands, not a
+  watchdog or scheduled task.
+
+**The operator owns (the tracker does not do it):**
+
+- The public domain, DNS records, TLS certificates, router/firewall configuration, and gateway
+  port forwarding / UPnP / NAT. The tracker never talks to a gateway and never creates a DNS
+  record, certificate or port mapping.
+- GitHub delivers webhook events over IPv4, so the webhook path needs a DNS `A` record for a public
+  IPv4 address and a public IPv4 port route. `AAAA` may serve IPv6 clients generally, but it is not
+  the GitHub webhook path.
+- `GHAT_WEBHOOK_URL` must already be the reachable URL, including the real mapped port. If it is
+  not, `webhook_register` still writes the GitHub hook, but it cannot make the network reachable:
+  the passive check reports `failed` until the operator fixes DNS/NAT/UPnP/firewall.
 
 ## TLS
 
@@ -211,15 +251,20 @@ green — a failure that logs on neither side. `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS
 `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` override the derivation for reverse proxies and
 multi-entry deployments.
 
-### GitHub will not deliver to an IPv6-only hostname
+### GitHub delivers webhooks over IPv4
 
-Measured, not assumed: a hook pointed at a pure-AAAA public service failed with
-`failed to connect to host` in 0.01s, while the same address answered a client
-on the public internet. So the webhook's name needs **both** an `A` record and an
-`AAAA` record; the REST and MCP names can be AAAA-only if nothing else needs
-IPv4 for them. This decides the DNS, not the code — and it decides it before the
-first hook is registered, because a hook that cannot be delivered to is a hook
-that looks broken.
+GitHub's webhook deliveries are IPv4-only. The webhook name therefore needs a DNS
+`A` record pointing at a public IPv4 address, and the deployment needs a public
+IPv4 route to the webhook port. An `AAAA` record may serve IPv6 clients in
+general, but it is **not** the GitHub webhook path; do not plan the hook around
+it. The webhook container keeps a dual-stack listener, so the same port answers
+both families; the route GitHub uses is still IPv4.
+
+This decides the DNS and the router, not the code. A pure-AAAA webhook hostname
+is a hook that cannot be delivered to, and a hook that cannot be delivered to
+looks like a broken service. The public URL must carry the actual mapped port,
+because the receiver listens on the port the operator published, not necessarily
+on 443.
 
 ### The certificate is checked before a boot binds it
 

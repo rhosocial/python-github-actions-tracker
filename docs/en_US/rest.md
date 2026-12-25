@@ -10,33 +10,44 @@ REST is the programmatic surface for scripts and clients other than MCP and the 
   `Authorization: Bearer <local token>` (issued by the standalone identity, `rar-user token issue`);
   in `agentplane` (`OAuth`) mode it carries
   `Authorization: Bearer <access token>` -- a Keycloak JWT verified locally by the same verifier the
-  MCP listener uses. A refused credential is `401` with a `WWW-Authenticate: Bearer` challenge naming
-  the RFC 9728 resource metadata document (`/.well-known/oauth-protected-resource`); a valid token that
-  lacks the route's scope is `403`.
+  MCP listener uses. In `agentplane` mode a refused credential is `401` with a
+  `WWW-Authenticate: Bearer` challenge naming the RFC 9728 resource metadata document
+  (`/.well-known/oauth-protected-resource`); in `local` mode that document answers `404` and the
+  challenge does not name it. A valid token that lacks the route's scope is `403`.
 - Generated docs: `GET /docs` serves the interactive OpenAPI page and `GET /openapi.json` the machine
   schema. Parameters and response fields follow that schema.
 
 ## Identity modes
 
 The service runs in one of two identity modes; which one is an assembly choice, and the business core
-is the same in both.
+is the same in both. The mode is fixed at deploy time and cannot change; there is no per-request
+fallback and no anonymous mode.
 
 | Mode | Who it is for | Where identity comes from |
 |---|---|---|
-| Standalone identity (`local`, default) | one user, self-hosted, a small team | a username signs the browser in; REST and MCP take an opaque local token, re-checked against `local_tokens` and the account row |
-| OAuth | a small organisation | a Keycloak-issued JWT: REST and MCP verify it locally from the issuer's JWKS (one shared verifier), the browser reads the user-app session cookie |
+| Standalone identity (`local`, default) | one user, self-hosted, a small team | `LocalLoginSurface` takes a username and password; REST and MCP take an opaque local token, re-checked against `local_tokens` and the account row, so revocation or a bumped `session_epoch` takes effect immediately |
+| Console identity (`agentplane`) | a small organisation | a short-lived Keycloak-issued JWT: REST and MCP verify it locally from the issuer's cached JWKS (one shared verifier), the browser reads the parent-domain `RHOSOCIAL_ACCESS` cookie |
 
 - **REST takes the deployment's credential.** In `local` mode a token carries its own scopes, and
   each route checks the scope it needs in the one vocabulary. In `agentplane` mode REST accepts the same
   console JWT as MCP and checks the scope each route needs, in the one vocabulary
   (`ghat.<resource>:<action>`); a verified identity scopes user-owned answers, and the controller only
   ever receives the resolved user id -- never the identity as an argument.
+- **Only `agentplane` publishes RFC 9728 metadata.** There the `/.well-known/oauth-protected-resource`
+  document answers `200` and points at Keycloak. `local` has no external issuer to advertise: the same
+  path answers `404`, and a `401` challenge does not name `resource_metadata`.
 - **MCP takes either.** With `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set, a tool call is admitted by the scope its grant
   carries; see [Permissions](mcp.md#permissions-scopes).
-- **The browser pages take the session cookie.** In `local` mode the web listener serves its own
-  `/auth/login` form and verifies the signed cookie against the account on every request. In
-  `agentplane` mode it verifies the user app's `RHOSOCIAL_ACCESS` cookie against the same issuer,
-  locally, with no call to it on the request path.
+- **The browser pages take the session cookie.** In `local` mode the web listener serves
+  `rhosocial.user.identity.web.LocalLoginSurface` and verifies the host-only signed cookie against the
+  account on every request. In `agentplane` mode it verifies the user app's `RHOSOCIAL_ACCESS` cookie
+  against the same issuer, locally, with no call to it on the request path.
+- **The two modes keep different tables.** `local` stores its identity rows (`users`, `user_infos`,
+  `password_auths`, `local_tokens`) in the application's own schema, and has no cross-app SSO.
+  `agentplane` keeps no identity-store user or role table: `ghat_users` is the app's opaque
+  `(issuer, subject)` owner mapping, not a copy of Keycloak's directory.
+- **Identity is never an input.** The domain owner key is opaque -- `(issuer, kind, subject)` -- and
+  the application shares no tables or foreign keys with an identity store.
 - Registrations, the delegated confirmation pages and the identity tombstone all rest on a
   signed-in person, which both modes now have.
 
@@ -59,6 +70,12 @@ is the same in both.
 | `DELETE /repositories/{repo_id}` | path `repo_id` | `204` |
 
 `token_name` accepts the CLI name (`work`) and the `kind/name` form other surfaces show (`pat/work`).
+
+`POST /repositories` takes the same path as `repo subscribe`: it registers the repository's webhook
+secret and creates or updates the GitHub hook with that secret and `GHAT_WEBHOOK_URL`. The response is
+the repository object; when GitHub refuses the hook, the secret stays pending and the CLI is where
+it is shown once. There is no `--no-hook` on this route — a caller that wants the secret without the
+GitHub write uses the CLI.
 
 ### Workflows
 

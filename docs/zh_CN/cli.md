@@ -75,7 +75,10 @@ Contents read 权限。
 | `credential pat remove` | `--name` | 无 | 删除凭据；仍被仓库引用时拒绝 |
 
 `--probe-repo` 指定 `owner/repo` 形式的仓库，用于测量 Actions 写权限与 webhook 管理权限。
-两项能力都与仓库相关，不指定时保持未知。
+两项能力都与仓库相关，不指定时保持未知。委托的 `add_pat` 动作会探测用户登记的第一个仓库；
+`credential pat refresh --probe-repo` 会把另一个仓库的答案记录到
+`ghat_credential_repository_capabilities`。探测失败时凭据保留，能力保持未知。
+`ci_status.trigger_scope` 读取这份按仓库的答案，绝不把凭据级标记当成对每个仓库的权限。
 
 `add` 只接受命令行上的 `--token`。需要从文件或标准输入读取时使用 `ensure`，它同时负责“不存在
 则新增、已存在则轮换”。
@@ -98,6 +101,16 @@ Contents read 权限。
 | `webhook ping` | `--name` | 无 | 发送一次 ping |
 | `webhook status` | `--name` | 无 | 本地 secret 是否配置、状态与 hook 编号 |
 | `webhook rotate-secret` | `--name` | `--create-hook` | 轮换 secret；未推送时只显示一次 |
+
+`repo subscribe` 一条命令做两件事：登记该仓库的 webhook secret，并用该 secret 与进程启动时
+读取的 `RHOSOCIAL_GHAT_WEBHOOK_URL`（含映射端口）创建或更新 GitHub hook。`--no-hook` 只登记
+secret、跳过 GitHub 写入。GitHub 拒绝时（没有 Administration 写权限），secret 保持待推送状态
+并只显示一次；这是正常结果，不是自动修复。REST 与 agentplane 动作走同一个控制器路径。
+
+`webhook reconcile` 与 `webhook ping-all` 是运营者的一次性命令：默认遍历全部已跟踪仓库，
+加 `--name` 只针对一个仓库。这里没有 watchdog、没有计划任务、也没有后台轮询。
+`webhook reconcile` 不带 `--name` 时遍历全部；带 `--name` 时按精确名称定位该仓库，而不是按
+名称做搜索。
 
 `repo discover` 在还没有任何绑定时使用部署的 ambient 凭据；`--credential` 可以改为按别名指定
 （例如 `work`）。其他 `repo` 命令按 `kind/name` 形式指定凭据（例如 `pat/work`）。

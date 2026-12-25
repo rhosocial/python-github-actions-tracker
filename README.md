@@ -23,6 +23,9 @@ English | [简体中文](README.zh-CN.md)
 | | |
 |---|---|
 | **Ask once, in any protocol** | `ci_status`, `find_runs`, `get_run`, `get_job`, `get_job_log`, `search_job_log`, `get_run_failed_logs`, `wait_for_run`, `trigger_workflow` — over MCP (Streamable HTTP), REST and a CLI. One flow, three shapes; a model or a script uses the same answers. |
+| **Identity is a deploy-time choice** | One codebase, two modes. `local` signs a person in with a username and password through the standalone login surface, a host-only signed session cookie (with `session_epoch` so a password change or disable revokes it), and opaque hashed tokens for REST/MCP; its RFC 9728 metadata answers `404`, and there is no cross-app SSO. `agentplane` verifies Keycloak-issued JWTs locally (cached JWKS), reads the parent-domain `RHOSOCIAL_ACCESS` cookie, and publishes RFC 9728 metadata that points at Keycloak. The mode is assembled once and never switches per request; there is no anonymous fallback. |
+| **A hook is registered, then observed** | `repo subscribe` generates or keeps the repository's secret and creates or updates the GitHub hook in the same command (`--no-hook` opts out). A trigger or re-run checks the channel passively: `fresh` if a delivery arrived recently, `pinged` if one ping was sent, `failed` if the ping did not work. Nothing is repaired behind your back; `webhook_register` and `webhook_unregister` are explicit choices. |
+| **A write permission is measured** | A fine-grained PAT's Actions permission is repository-scoped. The service stores the probe result per `(credential, repository)` and `ci_status.trigger_scope` answers `trigger_allowed` one repository at a time: true only after a measured write, false after a measured refusal, and unknown — reported as false with the reason — when nobody measured it. |
 | **A delegated write states its reason** | `delegated_request` and `request_repo_management` act through a one-time browser link, so both require `reason_codes` from a closed, service-owned vocabulary. Empty, unknown or free-text reasons are refused with `delegation.reason_required` / `delegation.reason_unknown`; a selection that does not fit adds `delegation.reason_duplicate` / `delegation.reason_cardinality`. The list is read at call time from `delegated_purposes`, because a vocabulary can change. |
 | **Three layers, one step each** | `get_run` names the job that failed, `get_job` names the step, `get_job_log` returns its text. No call answers two layers, so no caller has to know which one it is looking at. A failed job read without a scope starts at its failed steps; `whole_job=true` asks for everything. |
 | **One failure in twelve jobs, one group** | `get_run_failed_logs` groups a run's failed-step texts by byte equality: one copy plus the jobs that printed it. Same cause or twelve? One call, and no judgement about meaning. |
@@ -110,6 +113,13 @@ default, with `zh_CN`, `ar`, `fr`, `ru` and `es` available, and `zh-TW` resolved
 answer carries the purpose's codes with their labels and risk, its cardinality
 (`exactly_one` / `one_or_more`, with `reason_max_selected`), and `reason_version`.
 
+`add_pat` and `update_pat` links live 900 seconds; a `manage_repos` link lives 300 seconds and is a
+session window, not a single redemption. Every page request and submit also authenticates the
+browser session and checks the link's subject against the signed-in principal, and uses a CSRF
+double-submit token. CSRF is not authentication, and the link is not a permission grant: the target
+action receives `user` from the link's subject, never from the form, and a secret is typed on the
+page and never appears in MCP arguments or results.
+
 The vocabulary is data rather than part of a tool's input schema: codes can be
 added or retired without a schema change, and a link keeps the labels it was
 issued with. So read it at call time — a list memorised into a prompt goes stale
@@ -158,6 +168,47 @@ expired" for an operation that already succeeded. The only navigation the page
 performs is a step-up redirect the server asks for. A second submission reads
 the state the link reached (it does not decide or execute again), and a result
 payload is still handed out exactly once.
+
+## What the service does, and what it deliberately does not
+
+The tracker owns the application side of the channel; the network path belongs
+to the operator. Keeping that line explicit prevents "the service created the
+hook" from being read as "the service made the deployment reachable".
+
+**Automatic (the service owns it):**
+
+- On a successful `repo subscribe`, generating or keeping the repository's
+  webhook secret and creating or updating the GitHub hook with that secret and
+  the operator-configured `RHOSOCIAL_GHAT_WEBHOOK_URL`.
+- The passive health check on `trigger_workflow` / `rerun_run` — `fresh`,
+  `pinged` or `failed` — and the explicit MCP actions `webhook_register` /
+  `webhook_unregister`.
+- Credential probing on `add_pat`, recording the result per repository, and the
+  delegated-link lifecycle. A failed probe leaves the credential in place and
+  the capability unknown.
+
+**Not automatic, and not the tracker's job:**
+
+- The public domain, DNS records, TLS certificates, router or firewall
+  configuration, and gateway port forwarding / UPnP / NAT. In an IPv4 internal
+  deployment the tracker does **not** register a UPnP port mapping; it only
+  writes the GitHub hook.
+- `RHOSOCIAL_GHAT_WEBHOOK_URL` must already be the publicly reachable URL,
+  including the actual mapped port. The operator owns the DNS `A` record, the
+  WAN port route and the TLS certificate. GitHub delivers webhook events over
+  IPv4; an `AAAA` record may serve IPv6 clients generally but is not the
+  webhook path.
+- If the URL is not reachable, `webhook_register` still writes the GitHub
+  hook, but it cannot make the network reachable. The passive check reports
+  `failed` until the operator fixes DNS/NAT/UPnP/firewall. There is no
+  watchdog, no scheduled task and no background polling.
+
+Reads backfill, so a missing delivery costs latency, never correctness.
+
+Two identity facts complete the boundary: identity is never an input to a
+domain action, and the tracker keeps no shared tables or foreign keys with an
+identity store. It knows a person only as an opaque `(issuer, kind, subject)`
+owner key.
 
 ## Where the details live
 
