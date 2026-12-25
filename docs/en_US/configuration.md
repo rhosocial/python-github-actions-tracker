@@ -35,6 +35,7 @@ Every application variable is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_
   A repository without one is refused with `secret_not_configured`. |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's own absolute URL: prefix for absolute action URLs, the default basis of the MCP resource, and the hostname the webhook certificate is checked against |
+| `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | empty | the REST/web surface's canonical origin when MCP and REST are published under different hostnames. The "add a repository" hint uses it; it falls back to `RHOSOCIAL_GHAT_PUBLIC_URL` |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook TLS; empty means plain HTTP |
 | `RHOSOCIAL_GHAT_REST_SSL_CERTFILE/KEYFILE` | empty | REST TLS; empty means plain HTTP |
 | `RHOSOCIAL_GHAT_MCP_SSL_CERTFILE/KEYFILE` | empty | MCP TLS; empty means plain HTTP |
