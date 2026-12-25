@@ -97,8 +97,8 @@ GHAT_BOOTSTRAP_PAT_FILE=/run/secrets/github-actions-tracker-pat
 
 ```bash
 pip install rhosocial-github-actions-tracker                # if the package is not installed yet
-rhosocial-github-actions-tracker serve all                  # REST :8000 + webhook :18080
-rhosocial-github-actions-tracker serve mcp                  # MCP :8001
+rhosocial-github-actions-tracker serve all                  # rest 8000, web 8002, mcp 8001, webhook 18080
+rhosocial-github-actions-tracker serve mcp                  # MCP only :8001
 ```
 
 **Compose**, after initialization:
@@ -264,19 +264,25 @@ Two practical notes for a NAS:
 | Port | Process | Meaning |
 |---|---|---|
 | 8000 | `serve all` / `serve rest` | REST API, plain HTTP, container-only by default |
+| 8002 | `serve all` / `serve web` | browser pages: sign-in, delegated confirmation, capture console |
+| 8001 | `serve all` / `serve mcp` | MCP Streamable HTTP, plain HTTP |
 | 18080 | `serve all` / `serve webhook` | GitHub webhook receiver; can terminate TLS |
-| 8001 | `serve mcp` | MCP Streamable HTTP, plain HTTP |
 
-`docker-compose.yml` splits the service into two long-running containers and one one-shot container:
+`serve all` runs every listener in one process; each may also run alone.
 
-- `web`: `serve all`, REST 8000 + webhook 18080; only 18080 is published.
-- `mcp`: `serve mcp`, 8001; only 8001 is published.
-- `init`: runs `./docker/init.d` on first boot (database, tables, PAT), then exits; `web` and `mcp`
-  wait for it to succeed.
+`docker-compose.yml` splits the service into one one-shot container and one container per listener:
 
-Both long-running containers use the same image and differ only in `command`. You can also start one
-container directly with `docker run`, but you must mount the init.d directory; otherwise the first boot
-fails explicitly instead of continuing uninitialized.
+- `init`: runs `./docker/init.d` on first boot (database, tables, PAT), then exits; every listener
+  waits for it to succeed.
+- `rest`: `serve rest`, 8000, published on loopback.
+- `webhook`: `serve webhook`, 18080, published on all interfaces because GitHub calls it, and it
+  consumes the log-capture queue by default.
+- `web`: `serve web`, 8002, published on loopback.
+- `mcp`: `serve mcp`, 8001, published on loopback.
+
+All four long-running containers use the same image and differ only in `command`. You can also start
+one container directly with `docker run`, but you must mount the init.d directory; otherwise the first
+boot fails explicitly instead of continuing uninitialized.
 
 When several containers share one database, only one of them should initialize; the rest set
 `GHAT_INITDB=skip`.

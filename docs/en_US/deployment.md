@@ -9,9 +9,10 @@ docker compose --env-file docker/stack.env up -d
 curl -k https://127.0.0.1:18080/readyz
 ```
 
-`docker-compose.yml` defines three services: `init` (once, runs `./docker/init.d`
-and exits), `web` (`serve all`, REST 8000 + webhook 18080) and `mcp`
-(`serve mcp`, 8001). `web` and `mcp` start only after `init` succeeded.
+`docker-compose.yml` defines one one-shot service and one service per listener:
+`init` (once, runs `./docker/init.d` and exits), `rest` (`serve rest`, 8000),
+`webhook` (`serve webhook`, 18080), `web` (`serve web`, 8002) and `mcp`
+(`serve mcp`, 8001). Every listener starts only after `init` succeeded.
 
 ## Shape two: bundled `vistart/postgres-exts:18`
 
@@ -34,7 +35,7 @@ read-only at `/docker-entrypoint-init.d` — the same mechanism as the MySQL ima
 | `docker/init.d/20-pat.sh` | when a PAT is configured, runs `credential pat ensure`: adds the credential or rotates it in place |
 
 "First" is decided by database state, not the container filesystem. The runner first
-calls `rhosocial-github-actions-tracker-db is-initialized`: if every `ct_*` table exists
+calls `rhosocial-github-actions-tracker-db is-initialized`: if every `ghat_*` table exists
 it skips the scripts, otherwise it runs them in filename order. Container recreation and
 image upgrades never re-initialise. **Any script failing fails `init`**, and `web` and
 `mcp` do not start against an uninitialised database.

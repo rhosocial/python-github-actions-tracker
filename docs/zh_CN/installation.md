@@ -92,8 +92,8 @@ GHAT_BOOTSTRAP_PAT_FILE=/run/secrets/github-actions-tracker-pat
 
 ```bash
 pip install rhosocial-github-actions-tracker                # 若还没有安装包
-rhosocial-github-actions-tracker serve all                  # REST :8000 + webhook :18080
-rhosocial-github-actions-tracker serve mcp                  # MCP :8001
+rhosocial-github-actions-tracker serve all                  # 四个监听器：rest 8000、web 8002、mcp 8001、webhook 18080
+rhosocial-github-actions-tracker serve mcp                  # 只起 MCP :8001
 ```
 
 `pip install rhosocial-github-actions-tracker` 提供两个命令行入口。镜像和 CI 都运行
@@ -248,17 +248,22 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | 端口 | 进程 | 说明 |
 |---|---|---|
 | `8000` | `serve all` / `serve rest` | REST API，明文 HTTP，默认只在容器网络内 |
+| `8002` | `serve all` / `serve web` | 浏览器页面：登录、委托确认页、采集控制台 |
+| `8001` | `serve all` / `serve mcp` | MCP Streamable HTTP，明文 HTTP，默认按需发布 |
 | `18080` | `serve all` / `serve webhook` | GitHub webhook 接收端；可终止 TLS，GitHub 要求 https 回调 |
-| `8001` | `serve mcp` | MCP Streamable HTTP，明文 HTTP，默认按需发布 |
 
-`docker-compose.yml` 将服务拆分为两个常驻容器和一个一次性容器：
+`serve all` 在一个进程里起全部监听器；每个监听器也可以单独运行。
 
-- `web`：`serve all`，REST 8000 + webhook 18080；只发布 18080。
-- `mcp`：`serve mcp`，8001；只发布 8001。
+`docker-compose.yml` 把它们拆成一个一次性容器，外加每个监听器一个容器：
+
 - `init`：首次启动执行 `./docker/init.d` 下的运营脚本（建库建表、PAT 注入），成功后退出；
-  `web`、`mcp` 等它成功后才启动。
+  所有监听器容器都等它成功后才启动。
+- `rest`：`serve rest`，8000，发布到本机回环。
+- `webhook`：`serve webhook`，18080，发布到所有网卡（GitHub 会来调用），并默认消费日志采集队列。
+- `web`：`serve web`，8002，发布到本机回环。
+- `mcp`：`serve mcp`，8001，发布到本机回环。
 
-两个常驻容器使用同一个镜像，仅 `command` 不同。也可以直接使用 `docker run` 单独启动其中一个，
+四个常驻容器使用同一个镜像，仅 `command` 不同。也可以直接使用 `docker run` 单独启动其中一个，
 但必须把 init.d 目录挂进去；否则首次启动会明确报错，而不是在未初始化状态下继续运行。
 
 多个容器共用一个库时，只让其中一个承担初始化，其余设 `GHAT_INITDB=skip`。

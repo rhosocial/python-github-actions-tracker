@@ -12,7 +12,7 @@ mkdir -p docker/certs && cp <fullchain.pem> <privkey.pem> docker/certs/
 docker compose --env-file docker/stack.env up -d
 ```
 
-启动顺序由 `depends_on` 保证：`init` 先建库建表并处理 PAT，随后 `web` 与 `mcp` 启动。数据库可以是任意 PostgreSQL，
+启动顺序由 `depends_on` 保证：`init` 先建库建表并处理 PAT，随后 `rest`、`webhook`、`web` 与 `mcp` 四个监听器启动。数据库可以是任意 PostgreSQL，
 包括本机的 `localhost:5432`、compose 内的 `postgres`，或任何可达的数据库服务；本服务不要求数据库与应用部署在同一台机器上。
 
 ## 形态二：一体化镜像 `vistart/postgres-exts:18`
@@ -41,8 +41,8 @@ docker compose -f docker-compose.yml -f docker-compose.bundled.yml \
 | `docker/init.d/20-pat.sh` | 配置了 PAT 时执行 `credential pat ensure`：不存在则新增，存在则原地轮换 |
 
 “首次”由数据库状态判定，而不是由容器文件系统判定。runner 先执行
-`rhosocial-github-actions-tracker-db is-initialized`：如果全部 `ct_*` 表都存在，就跳过脚本；否则按文件名顺序执行。
-容器重建与镜像升级都不会重复初始化。脚本任一失败都会导致 `init` 失败，`web` 与 `mcp` 不会在数据库未初始化时启动。
+`rhosocial-github-actions-tracker-db is-initialized`：如果全部 `ghat_*` 表都存在，就跳过脚本；否则按文件名顺序执行。
+容器重建与镜像升级都不会重复初始化。脚本任一失败都会导致 `init` 失败，所有监听器容器都不会在数据库未初始化时启动。
 
 `20-pat.sh` 从环境变量读取配置，这些变量写在 `docker/stack.env`：
 
