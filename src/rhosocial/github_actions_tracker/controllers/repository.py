@@ -787,7 +787,11 @@ class RepositoryController(DatabaseConnectionMixin):
         moved, or an inactive hook. It reuses the stored secret -- never a new
         one -- so an existing delivery channel keeps verifying the same key.
         """
-        repositories = await self.list_repositories(full_name)
+        if full_name:
+            repo = await self._store.by_name(full_name)
+            repositories = [repo] if repo is not None else []
+        else:
+            repositories = await self.list_repositories()
         results: list[dict[str, Any]] = []
         for repo in repositories:
             async with self.connection():
