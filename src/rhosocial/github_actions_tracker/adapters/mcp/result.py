@@ -101,7 +101,8 @@ def origin() -> str:
 
 def settings_url() -> str:
     """The absolute URL a user opens to add repositories, or "" when unknown."""
-    base = origin()
+    identity = IdentitySettings.from_env()
+    base = identity.rest_public_url or origin()
     return f"{base}{SETTINGS_PATH}" if base else ""
 
 

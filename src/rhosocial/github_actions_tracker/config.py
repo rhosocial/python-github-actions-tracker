@@ -361,6 +361,11 @@ class IdentitySettings:
     JWKS_URI_FIELD: ClassVar[str] = "IDENTITY_OAUTH_JWKS_URI"
     RESOURCE_FIELD: ClassVar[str] = "IDENTITY_RESOURCE"
     PUBLIC_URL_FIELD: ClassVar[str] = "PUBLIC_URL"
+    #: The canonical address of the REST/web surface, when this deployment
+    #: publishes MCP and REST under different hostnames. The hint a tool prints
+    #: for "where to add a repository" belongs to that surface, not to the MCP
+    #: host that answered the call.
+    REST_PUBLIC_URL_FIELD: ClassVar[str] = "REST_PUBLIC_URL"
     #: The browser session cookie this service reads (set by the user app).
     ACCESS_COOKIE_FIELD: ClassVar[str] = "ACCESS_COOKIE"
     #: Canonical names, composed from the brand when they are read.
@@ -370,6 +375,7 @@ class IdentitySettings:
     JWKS_URI_ENV = ComposedName(JWKS_URI_FIELD)
     RESOURCE_ENV = ComposedName(RESOURCE_FIELD)
     PUBLIC_URL_ENV = ComposedName(PUBLIC_URL_FIELD)
+    REST_PUBLIC_URL_ENV = ComposedName(REST_PUBLIC_URL_FIELD)
     ACCESS_COOKIE_ENV = ComposedName(ACCESS_COOKIE_FIELD)
     #: Names earlier releases spelled instead, read after the composed name and
     #: its pre-brand spelling (which :class:`Environment` supplies).
@@ -393,6 +399,8 @@ class IdentitySettings:
     jwks_uri: str = ""
     resource: str = ""
     public_url: str = ""
+    #: The REST/web origin, when it is not the same host as this surface.
+    rest_public_url: str = ""
     #: The session cookie this service's pages read; set by the user app.
     access_cookie: str = ""
 
@@ -408,6 +416,9 @@ class IdentitySettings:
         object.__setattr__(self, "jwks_uri", self.jwks_uri.strip())
         object.__setattr__(self, "resource", self.resource.strip().rstrip("/"))
         object.__setattr__(self, "public_url", self.public_url.strip().rstrip("/"))
+        object.__setattr__(
+            self, "rest_public_url", self.rest_public_url.strip().rstrip("/")
+        )
         object.__setattr__(
             self,
             "access_cookie",
@@ -465,6 +476,7 @@ class IdentitySettings:
             jwks_uri=env.first(cls.JWKS_URI_FIELD),
             resource=env.first(cls.RESOURCE_FIELD, *cls.RESOURCE_ALIASES),
             public_url=env.first(cls.PUBLIC_URL_FIELD, *cls.PUBLIC_URL_ALIASES),
+            rest_public_url=env.first(cls.REST_PUBLIC_URL_FIELD),
             access_cookie=env.first(cls.ACCESS_COOKIE_FIELD),
         )
 

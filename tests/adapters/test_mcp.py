@@ -205,6 +205,20 @@ def test_repository_errors_do_not_send_a_user_to_the_operator_rest_path(monkeypa
     assert settings_url() == "https://tracker.example.com/api/v1/repositories"
 
 
+def test_the_repository_hint_names_the_rest_surface_when_it_has_its_own_host(
+    monkeypatch,
+) -> None:
+    """MCP and REST may be published under different hostnames.
+
+    The "add a repository" hint belongs to the REST surface; using this surface's
+    own public URL would send the user to the MCP host, which serves only ``/mcp``.
+    """
+    monkeypatch.setenv("GHAT_REST_PUBLIC_URL", "https://tracker-rest.example.com")
+    monkeypatch.delenv("GHAT_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("GHAT_PUBLIC_BASE_URL", raising=False)
+    assert settings_url() == "https://tracker-rest.example.com/api/v1/repositories"
+
+
 def test_error_envelope_raises_for_the_transport() -> None:
     """A failure must raise, so the MCP layer reports ``isError: true``.
 

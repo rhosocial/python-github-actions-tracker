@@ -3136,6 +3136,23 @@ class AddPat(AsyncAction):
                     details={"token_name": data.name},
                 ) from exc
             raise _core_error(exc) from exc
+        # The page names no repository, so the user-owned path adds the
+        # credential without a capability probe. Measure it against one
+        # repository the user already registered; a failed probe leaves the
+        # credential in place and its capability unknown -- never assume write.
+        repositories = await self._container.repository.list_repositories_for_user(user.id)
+        if repositories:
+            try:
+                await self._container.token.capabilities(
+                    record.name, probe_repo=repositories[0].full_name
+                )
+            except Exception as exc:  # noqa: BLE001 - the add itself succeeded
+                log.warning(
+                    "could not probe the new credential %s against %s: %s",
+                    record.name,
+                    repositories[0].full_name,
+                    exc,
+                )
         return {"credential": f"pat/{record.name}", "added": True}
 
 

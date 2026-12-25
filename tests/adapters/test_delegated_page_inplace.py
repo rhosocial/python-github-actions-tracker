@@ -123,6 +123,10 @@ class _Tokens:
         self.calls.append({"op": "add", "name": name, "token": token, "user_id": user_id})
         return SimpleNamespace(name=name)
 
+    async def capabilities(self, name: str, probe_repo: str | None = None) -> Any:
+        self.calls.append({"op": "capabilities", "name": name, "probe_repo": probe_repo})
+        return {}
+
 
 class _Repositories:
     def __init__(self, directory: _Directory) -> None:
@@ -431,9 +435,42 @@ async def test_the_add_pat_page_collects_alias_and_token_in_place() -> None:
     assert answer["state"] == "completed", answer
     assert answer["purpose"] == ADD_PAT_PURPOSE
     assert slice_.tokens.calls == [
-        {"op": "add", "name": "alice-new", "token": NEW_TOKEN, "user_id": 1}
+        {"op": "add", "name": "alice-new", "token": NEW_TOKEN, "user_id": 1},
+        {"op": "capabilities", "name": "alice-new", "probe_repo": "alice/one"},
     ]
     assert NEW_TOKEN not in response.text
+
+
+async def test_the_added_pat_is_probed_against_a_registered_repository() -> None:
+    """A user-owned credential is added without a probe; measure it afterwards.
+
+    The first repository the user registered is the probe target. The add is
+    never rolled back for a failed probe, but a successful one turns the
+    credential's unknown ``can_write_actions`` into a measured answer.
+    """
+    slice_ = _Slice()
+    slice_.container.directory.repositories.add("alice/one")
+    link = await slice_.store.issue(
+        purpose=ADD_PAT_PURPOSE,
+        subject="alice",
+        requester="mcp",
+        reason_codes=["pat_missing"],
+    )
+
+    async with _client(slice_.web) as client:
+        html = await _page(client, link.uuid)
+        csrf = _csrf(html)
+        response = await client.post(
+            f"{DELEGATED_PREFIX}/{link.uuid}",
+            data={"csrf_token": csrf, "credential_name": "alice-new", "token": NEW_TOKEN},
+            headers={"x-test-subject": "alice", **JSON_HEADERS},
+        )
+
+    assert response.status_code == 200, response.text
+    assert slice_.tokens.calls == [
+        {"op": "add", "name": "alice-new", "token": NEW_TOKEN, "user_id": 1},
+        {"op": "capabilities", "name": "alice-new", "probe_repo": "alice/one"},
+    ]
 
 
 # --- the reusable window answers with the state it left behind ----------------
