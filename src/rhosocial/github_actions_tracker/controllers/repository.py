@@ -779,6 +779,49 @@ class RepositoryController(DatabaseConnectionMixin):
             raise ValidationError(f"No webhook secret is registered for '{full_name}'")
         return record.secret
 
+    async def reconcile_webhooks(self, full_name: str | None = None) -> list[dict[str, Any]]:
+        """Ensure every tracked repository's hook points at this service.
+
+        New subscriptions already register their hook. This is the one-shot
+        repair path for drift: a hook deleted by hand, a callback URL that
+        moved, or an inactive hook. It reuses the stored secret -- never a new
+        one -- so an existing delivery channel keeps verifying the same key.
+        """
+        repositories = await self.list_repositories(full_name)
+        results: list[dict[str, Any]] = []
+        for repo in repositories:
+            async with self.connection():
+                record = await AsyncRepoWebhookSecret.for_repository(repo.id or 0)
+            if record is None:
+                results.append(
+                    {
+                        "repository": repo.full_name,
+                        "state": "no_secret",
+                        "hint": f"No webhook secret is registered for '{repo.full_name}'",
+                    }
+                )
+                continue
+            try:
+                await self._register_secret(repo, record.secret, True, None)
+            except GhatError as exc:  # noqa: BLE001 - one repo must not stop the rest
+                results.append(
+                    {
+                        "repository": repo.full_name,
+                        "state": "failed",
+                        "error": str(exc),
+                    }
+                )
+                continue
+            status = await self.webhook_status(repo.full_name)
+            results.append(
+                {
+                    "repository": repo.full_name,
+                    "state": status.get("state", "unknown"),
+                    "webhook_id": status.get("webhook_id"),
+                }
+            )
+        return results
+
     async def _delete_own_hooks(self, repo: AsyncRepository) -> None:
         """Remove the hooks whose callback URL is this service's own.
 

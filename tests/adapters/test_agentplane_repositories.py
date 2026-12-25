@@ -39,8 +39,10 @@ class _RepositoryService:
         self.calls.append(("list",))
         return [_repo()]
 
-    async def subscribe_repository(self, *, full_name: str, token_id: int):
-        self.calls.append(("subscribe", full_name, token_id))
+    async def subscribe_repository(
+        self, *, full_name: str, token_id: int, create_webhook: bool = False
+    ):
+        self.calls.append(("subscribe", full_name, token_id, create_webhook))
         return _repo(2)
 
     async def unsubscribe_repository(self, *, repo_id: int) -> None:
@@ -92,8 +94,8 @@ def test_subscribe_resolves_the_token_alias() -> None:
     assert legacy.status_code == migrated.status_code == 201
     assert legacy.json() == migrated.json()
     assert service.calls == [
-        ("subscribe", "acme/demo", 5),
-        ("subscribe", "acme/demo", 5),
+        ("subscribe", "acme/demo", 5, True),
+        ("subscribe", "acme/demo", 5, True),
     ]
 
 

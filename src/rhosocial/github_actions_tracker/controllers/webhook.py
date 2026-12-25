@@ -261,6 +261,30 @@ class WebhookController(DatabaseConnectionMixin):
 
         raise WebhookNotFoundError(f"No webhook for this service on repository '{repo_full_name}'")
 
+    async def ping_all(self, repo_full_name: str | None = None) -> list[dict[str, Any]]:
+        """Ping every tracked repository's hook, one line each.
+
+        This is the scheduled health check: a ping travels GitHub -> the
+        webhook with the stored signature, so a 200 in the delivery ledger is
+        proof the whole channel (DNS, port mapping, TLS, secret) works.
+        """
+        if repo_full_name:
+            repositories = [await self._repos.by_name(repo_full_name)]
+            repositories = [repo for repo in repositories if repo is not None]
+        else:
+            repositories = await self._repos.list_all()
+        results: list[dict[str, Any]] = []
+        for repo in repositories:
+            try:
+                result = await self.ping_webhook(repo.full_name)
+            except GhatError as exc:  # noqa: BLE001 - one repo must not stop the rest
+                results.append(
+                    {"repository": repo.full_name, "state": "failed", "error": str(exc)}
+                )
+                continue
+            results.append({"repository": repo.full_name, "state": "pinged", **result})
+        return results
+
     # -- intake ----------------------------------------------------------------
 
     async def process_webhook(

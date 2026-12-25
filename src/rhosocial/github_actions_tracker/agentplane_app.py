@@ -1508,6 +1508,7 @@ class SubscribeRepository(AsyncAction):
             repo = await self._repository.subscribe_repository(
                 full_name=data.full_name,
                 token_id=token_id,
+                create_webhook=True,
             )
         except Exception as exc:  # noqa: BLE001 - the adapter's 409, made semantic
             raise DuplicateObject(

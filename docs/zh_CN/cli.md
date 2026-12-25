@@ -84,13 +84,15 @@ Contents read 权限。
 
 | 命令 | 必填参数 | 可选参数 | 输出 |
 |---|---|---|---|
-| `repo subscribe` | `--name` | `--credential`、`--webhook-secret-file`、`--create-hook` | 订阅结果；secret 未推送时只显示一次 |
+| `repo subscribe` | `--name` | `--credential`、`--webhook-secret-file`、`--no-hook` | 订阅结果；默认用已保存的 secret 创建或更新 GitHub hook；推送被拒时只显示一次 secret |
 | `repo list` | 无 | 无 | 已订阅仓库，以及每个仓库使用的凭据与写权限 |
 | `repo unsubscribe` | `--name` | 无 | 删除本地订阅与缓存 |
 | `repo bind` | `--name`、`--credential` | 无 | 绑定结果 |
 | `repo unbind` | `--name` | 无 | 解除绑定 |
 | `repo discover` | 无 | `--credential` | 该凭据在 GitHub 上可以访问的仓库 |
 | `webhook create` | `--name` | 无 | 在 GitHub 创建 hook |
+| `webhook reconcile` | 无 | `--name` | 确保所有（或一个）已跟踪仓库都有指向本服务的 active hook，使用已保存的 secret |
+| `webhook ping-all` | 无 | `--name` | 向所有（或一个）已跟踪仓库的 hook 发 ping，逐条报告结果 |
 | `webhook delete` | `--name` | 无 | 删除 GitHub hook |
 | `webhook list` | `--name` | 无 | GitHub hook 的信息 |
 | `webhook ping` | `--name` | 无 | 发送一次 ping |

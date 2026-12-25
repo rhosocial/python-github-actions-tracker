@@ -100,6 +100,7 @@ async def subscribe_repository(
         repo = await service.subscribe_repository(
             full_name=request.full_name,
             token_id=await resolve_credential_ref(request.token_name, tokens),
+            create_webhook=True,
         )
     except ValueError as e:
         raise DuplicateResourceError("repository", request.full_name) from e

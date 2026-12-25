@@ -51,6 +51,12 @@ async def run(args: argparse.Namespace, container: Any) -> None:
     elif args.webhook_command == "ping":
         result = await service.ping_webhook(repo_full_name=args.name)
         print(f"Ping result: {result}")
+    elif args.webhook_command == "reconcile":
+        results = await container.repository.reconcile_webhooks(getattr(args, "name", None))
+        print(format_output({"webhooks": results}, args.format, args.verbose))
+    elif args.webhook_command == "ping-all":
+        results = await container.webhook.ping_all(getattr(args, "name", None))
+        print(format_output({"webhooks": results}, args.format, args.verbose))
     elif args.webhook_command == "status":
         data = await container.repository.webhook_status(args.name)
         print(format_output(data, args.format, args.verbose))

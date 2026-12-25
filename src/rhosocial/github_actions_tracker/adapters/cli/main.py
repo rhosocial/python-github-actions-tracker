@@ -397,13 +397,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     repo_subscribe.add_argument(
-        "--create-hook",
+        "--no-hook",
         action="store_true",
         help=(
-            "Also create the GitHub hook, pushing the secret to it. Needs the "
-            "Administration write permission; when GitHub refuses, the secret "
-            "is left for you to paste."
+            "Do not register or update the GitHub hook. By default a successful "
+            "subscription registers the hook with GHAT_WEBHOOK_URL and pushes "
+            "the repository's secret to it; a refusal leaves the secret pending."
         ),
+    )
+    repo_subscribe.add_argument(
+        "--create-hook",
+        action="store_true",
+        help=argparse.SUPPRESS,
     )
     repo_unsubscribe = repo_subparsers.add_parser("unsubscribe")
     repo_unsubscribe.add_argument("--name", required=True)
@@ -429,6 +434,10 @@ def build_parser() -> argparse.ArgumentParser:
     webhook_subparsers = webhook_parser.add_subparsers(dest="webhook_command")
     webhook_create = webhook_subparsers.add_parser("create")
     webhook_create.add_argument("--name", required=True)
+    webhook_reconcile = webhook_subparsers.add_parser("reconcile")
+    webhook_reconcile.add_argument("--name", default=None)
+    webhook_ping_all = webhook_subparsers.add_parser("ping-all")
+    webhook_ping_all.add_argument("--name", default=None)
     webhook_delete = webhook_subparsers.add_parser("delete")
     webhook_delete.add_argument("--name", required=True)
     webhook_list = webhook_subparsers.add_parser("list")

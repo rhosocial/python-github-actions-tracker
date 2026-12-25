@@ -99,13 +99,15 @@ a missing credential and rotates an existing one.
 
 | Command | Required | Optional | Output |
 |---|---|---|---|
-| `repo subscribe` | `--name` | `--credential`, `--webhook-secret-file`, `--create-hook` | subscription result; the secret is shown once when it was not pushed |
+| `repo subscribe` | `--name` | `--credential`, `--webhook-secret-file`, `--no-hook` | subscription result; by default the GitHub hook is created or updated with the stored secret; the secret is shown once when the push was refused |
 | `repo list` | none | none | subscribed repositories, each with its credential and write capability |
 | `repo unsubscribe` | `--name` | none | removes the local subscription and cache |
 | `repo bind` | `--name`, `--credential` | none | binding result |
 | `repo unbind` | `--name` | none | removes the binding |
 | `repo discover` | none | `--credential` | repositories the credential can reach on GitHub |
 | `webhook create` | `--name` | none | creates the hook on GitHub |
+| `webhook reconcile` | none | `--name` | ensures every tracked repository (or one) has an active hook at this service's URL, using its stored secret |
+| `webhook ping-all` | none | `--name` | pings every tracked repository's hook (or one) and reports each result |
 | `webhook delete` | `--name` | none | deletes the GitHub hook |
 | `webhook list` | `--name` | none | information about the GitHub hook |
 | `webhook ping` | `--name` | none | sends one ping |

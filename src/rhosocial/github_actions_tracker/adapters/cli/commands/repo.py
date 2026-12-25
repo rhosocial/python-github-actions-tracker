@@ -80,7 +80,7 @@ async def _subscribe(args: argparse.Namespace, service: object) -> None:
     repo = await service.subscribe_repository(  # type: ignore[attr-defined]
         full_name=args.name,
         token_id=ref,
-        create_webhook=getattr(args, "create_hook", False),
+        create_webhook=not getattr(args, "no_hook", False),
         webhook_secret=supplied,
     )
     bound = f" with {args.credential}" if kind else " anonymously"

@@ -171,7 +171,7 @@ async def _dispatch_inner(args: argparse.Namespace, as_json: bool, container: An
     elif args.action == "repo":
         service = container.repository
         if args.repo_command == "subscribe":
-            repo = await service.subscribe_repository(full_name=args.name)
+            repo = await service.subscribe_repository(full_name=args.name, create_webhook=True)
             print(f"Subscribed to '{repo.full_name}' (id={repo.id}).")
         elif args.repo_command == "unsubscribe":
             await service.unsubscribe_repository(full_name=args.name)
