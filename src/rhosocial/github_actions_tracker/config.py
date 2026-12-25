@@ -816,6 +816,9 @@ class ServiceSettings:
     #: Where an anonymous browser is sent to sign in (the user app's
     #: ``/auth/continue``). Empty keeps anonymous pages anonymous.
     login_url: str = ""
+    #: How long a HITL task stays actionable, in seconds. A pending task past
+    #: this deadline reads as ``expired``; no sweeper is involved.
+    task_ttl_seconds: int = 900
     #: Base URL the shared webui stylesheets are linked from (a CDN or reverse
     #: proxy in front of ``/static/webui``). Empty means this application serves
     #: them itself, which is the offline-first default.
@@ -938,6 +941,7 @@ class ServiceSettings:
             log_level=env.text("LOG_LEVEL", "INFO"),
             wait_max_seconds=env.number("WAIT_MAX_SECONDS", 300.0),
             pat_name=env.text("PAT_NAME", "default"),
+            task_ttl_seconds=env.integer("TASK_TTL_SECONDS", 900),
         )
 
 

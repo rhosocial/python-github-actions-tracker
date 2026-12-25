@@ -276,6 +276,7 @@ class Schema:
             "ghat_delegated_link_uses",
             "ghat_delegated_links",
             "ghat_delegation_events",
+            "ghat_user_tasks",
             "ghat_job_logs",
             "ghat_step_logs",
             "ghat_steps",
@@ -1001,6 +1002,58 @@ CORE_SCHEMA = Schema(
                 Index("idx_delegation_events_token", ("token", "at")),
                 # "What happened lately", across links.
                 Index("idx_delegation_events_at", ("at",)),
+            ),
+        ),
+        Table(
+            # A HITL task: an agent asks a person to do exactly one thing, and
+            # the person does it in their own session. The row carries no
+            # grant: ``token`` is an unguessable uuid the URL carries, ``target``
+            # is shown read-only, ``intent`` is the agent's reason, and the
+            # terminal state is what the agent reads back.
+            #
+            # ``active_key`` duplicates ``target_key`` while the task is pending
+            # and is NULL afterwards, so UNIQUE(subject, active_key) means "one
+            # waiting task per subject per target" and lets finished rows keep
+            # the same target. Postgres allows the many NULLs that leaves.
+            #
+            # ``expired`` is derived from ``expires_at`` and never stored; a
+            # failed action is ``completed`` with outcome.status = failed, not a
+            # state of its own.
+            name="ghat_user_tasks",
+            columns=(
+                _SERIAL,
+                # The uuid the task URL carries. Unique, never reused.
+                Column("token", ColumnType.VARCHAR, length=64, nullable=False, unique=True),
+                # The subject the task belongs to, as the issuing credential
+                # resolved it (local user id, or the console's mapped subject).
+                Column("subject", ColumnType.VARCHAR, length=255, nullable=False),
+                # One of the task-enabled actions.
+                Column("action_id", ColumnType.VARCHAR, length=64, nullable=False),
+                # Read-only target fields the page shows (repository, alias, ...).
+                Column("target", ColumnType.JSONB, nullable=False),
+                # Normalised target: owner/name lower-cased, or the alias.
+                Column("target_key", ColumnType.VARCHAR, length=255, nullable=False),
+                # target_key while pending, NULL once terminal (see above).
+                Column("active_key", ColumnType.VARCHAR, length=255),
+                # The agent's stated reason: bounded, escaped, labelled unverified.
+                Column("intent", ColumnType.VARCHAR, length=512),
+                # pending | completed | declined. Expiry is derived.
+                Column("state", ColumnType.VARCHAR, length=16, nullable=False, default="pending"),
+                # executed | observed; NULL while pending.
+                Column("source", ColumnType.VARCHAR, length=16),
+                # outcome.status = succeeded | failed, plus error_code/message.
+                Column("outcome", ColumnType.JSONB),
+                _TIMESTAMP_CREATED,
+                Column("expires_at", ColumnType.TIMESTAMPTZ, nullable=False),
+                Column("completed_at", ColumnType.TIMESTAMPTZ),
+                Column("completed_by", ColumnType.VARCHAR, length=255),
+                Column("declined_at", ColumnType.TIMESTAMPTZ),
+                Column("declined_by", ColumnType.VARCHAR, length=255),
+            ),
+            unique_constraints=(UniqueConstraint(("subject", "active_key")),),
+            indexes=(
+                # "What is waiting for me" and the inbox's state filter.
+                Index("idx_user_tasks_subject_state", ("subject", "state")),
             ),
         ),
     ),

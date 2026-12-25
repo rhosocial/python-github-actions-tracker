@@ -49,6 +49,7 @@ from .user import (
     GhatUserTombstone,
 )
 from .user_repository import AsyncUserRepository, UserRepository
+from .user_task import AsyncUserTask, UserTask
 from .webhook_delivery import (
     EVENT_WORKFLOW_JOB,
     EVENT_WORKFLOW_RUN,
@@ -158,6 +159,7 @@ __all__ = [
     "DelegatedLinkRecord",
     "DelegatedLinkUseRecord",
     "DelegationEvent",
+    "UserTask",
     # async twins
     "AsyncPatCredential",
     "AsyncCredentialRepositoryCapability",
@@ -178,6 +180,7 @@ __all__ = [
     "AsyncDelegatedLinkRecord",
     "AsyncDelegatedLinkUseRecord",
     "AsyncDelegationEvent",
+    "AsyncUserTask",
     "identity_fingerprint",
     # constants
     "EVENT_WORKFLOW_JOB",
