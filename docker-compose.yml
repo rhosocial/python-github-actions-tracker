@@ -41,23 +41,23 @@ x-app: &app
     dockerfile: Dockerfile
   restart: unless-stopped
   environment: &app-env
-    GHAT_DB_HOST: ${GHAT_DB_HOST:-postgres}
-    GHAT_DB_PORT: ${GHAT_DB_PORT:-5432}
-    GHAT_DB_USER: ${GHAT_DB_USER:-github_actions_tracker}
-    GHAT_DB_PASSWORD: ${GHAT_DB_PASSWORD:-github_actions_tracker}
-    GHAT_DB_NAME: ${GHAT_DB_NAME:-github_actions_tracker}
-    GHAT_DB_SSLMODE: ${GHAT_DB_SSLMODE:-prefer}
-    GHAT_API_KEY: ${GHAT_API_KEY:-}
+    RHOSOCIAL_GHAT_DB_HOST: ${RHOSOCIAL_GHAT_DB_HOST:-postgres}
+    RHOSOCIAL_GHAT_DB_PORT: ${RHOSOCIAL_GHAT_DB_PORT:-5432}
+    RHOSOCIAL_GHAT_DB_USER: ${RHOSOCIAL_GHAT_DB_USER:-github_actions_tracker}
+    RHOSOCIAL_GHAT_DB_PASSWORD: ${RHOSOCIAL_GHAT_DB_PASSWORD:-github_actions_tracker}
+    RHOSOCIAL_GHAT_DB_NAME: ${RHOSOCIAL_GHAT_DB_NAME:-github_actions_tracker}
+    RHOSOCIAL_GHAT_DB_SSLMODE: ${RHOSOCIAL_GHAT_DB_SSLMODE:-prefer}
+    RHOSOCIAL_GHAT_API_KEY: ${RHOSOCIAL_GHAT_API_KEY:-}
     # The canonical identity block (same names every application of the
-    # organisation uses). An unset GHAT_IDENTITY_SYSTEM is inferred: an issuer
+    # organisation uses). An unset RHOSOCIAL_GHAT_IDENTITY_SYSTEM is inferred: an issuer
     # means agentplane, anything else local.
-    GHAT_IDENTITY_SYSTEM: ${GHAT_IDENTITY_SYSTEM:-}
-    GHAT_IDENTITY_OAUTH_ISSUER: ${GHAT_IDENTITY_OAUTH_ISSUER:-}
-    GHAT_IDENTITY_OAUTH_AUDIENCE: ${GHAT_IDENTITY_OAUTH_AUDIENCE:-}
-    GHAT_IDENTITY_OAUTH_JWKS_URI: ${GHAT_IDENTITY_OAUTH_JWKS_URI:-}
-    GHAT_IDENTITY_RESOURCE: ${GHAT_IDENTITY_RESOURCE:-}
-    GHAT_PUBLIC_URL: ${GHAT_PUBLIC_URL:-}
-    GHAT_WEBHOOK_URL: ${GHAT_WEBHOOK_URL:-}
+    RHOSOCIAL_GHAT_IDENTITY_SYSTEM: ${RHOSOCIAL_GHAT_IDENTITY_SYSTEM:-}
+    RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER: ${RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER:-}
+    RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE: ${RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE:-}
+    RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI: ${RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI:-}
+    RHOSOCIAL_GHAT_IDENTITY_RESOURCE: ${RHOSOCIAL_GHAT_IDENTITY_RESOURCE:-}
+    RHOSOCIAL_GHAT_PUBLIC_URL: ${RHOSOCIAL_GHAT_PUBLIC_URL:-}
+    RHOSOCIAL_GHAT_WEBHOOK_URL: ${RHOSOCIAL_GHAT_WEBHOOK_URL:-}
     # Deprecated for one release: mapped onto the canonical block above, with
     # the canonical name winning when both are set.
     GHAT_PUBLIC_BASE_URL: ${GHAT_PUBLIC_BASE_URL:-}
@@ -66,17 +66,17 @@ x-app: &app
     GHAT_RESOURCE_URL: ${GHAT_RESOURCE_URL:-}
     # Where a delegated link points. Empty means the MCP listener does not
     # offer the delegated tools (a link nobody can open is worse than none).
-    GHAT_DELEGATED_WEB_URL: ${GHAT_DELEGATED_WEB_URL:-}
+    RHOSOCIAL_GHAT_DELEGATED_WEB_URL: ${RHOSOCIAL_GHAT_DELEGATED_WEB_URL:-}
     # Exactly one process consumes the capture queue; the webhook is that
     # process by default. The lease makes a second safe, not useful.
-    GHAT_CAPTURE_WORKER_ENABLED: ${GHAT_CAPTURE_WORKER_ENABLED:-0}
-    GHAT_LOG_LEVEL: ${GHAT_LOG_LEVEL:-INFO}
+    RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED: ${RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED:-0}
+    RHOSOCIAL_GHAT_LOG_LEVEL: ${RHOSOCIAL_GHAT_LOG_LEVEL:-INFO}
     # Alias of the PAT the whole process uses. The credential is resolved once
     # at startup and handed to every controller, so a rotation needs a restart.
     # Sourced from the bootstrap name so init.d and the runtime cannot end up
     # naming different rows; leave it pointing at a name that was never
     # registered and the controllers fall back to per-repository bindings.
-    GHAT_PAT_NAME: ${GHAT_BOOTSTRAP_PAT_NAME:-default}
+    RHOSOCIAL_GHAT_PAT_NAME: ${GHAT_BOOTSTRAP_PAT_NAME:-default}
     # 1 disables the init.d runner on every container. Set it for a
     # pre-provisioned ("legacy") deployment that manages schema and credentials
     # itself. Per-service, GHAT_INITDB=skip is the equivalent.
@@ -113,8 +113,8 @@ services:
     environment:
       <<: *app-env
       GHAT_INITDB: "skip"
-      GHAT_REST_HOST: 0.0.0.0
-      GHAT_REST_PORT: "8000"
+      RHOSOCIAL_GHAT_REST_HOST: 0.0.0.0
+      RHOSOCIAL_GHAT_REST_PORT: "8000"
     ports:
       - "127.0.0.1:${GHAT_REST_PORT_HOST:-8000}:8000"
     healthcheck:
@@ -145,14 +145,14 @@ services:
       # init already ran the scripts; doing it again would race the schema on
       # a first boot and rotate the same credential from two containers.
       GHAT_INITDB: "skip"
-      GHAT_WEBHOOK_HOST: 0.0.0.0
-      GHAT_WEBHOOK_PORT: "18080"
-      GHAT_CAPTURE_WORKER_ENABLED: ${GHAT_CAPTURE_WORKER_ENABLED:-1}
+      RHOSOCIAL_GHAT_WEBHOOK_HOST: 0.0.0.0
+      RHOSOCIAL_GHAT_WEBHOOK_PORT: "18080"
+      RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED: ${RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED:-1}
       # The HMAC secret belongs in docker/stack.env; TLS material is mounted
       # from the host. Set either path empty to serve plain HTTP (a deployment
       # that terminates TLS in a reverse proxy).
-      GHAT_WEBHOOK_SSL_CERTFILE: ${GHAT_WEBHOOK_SSL_CERTFILE-/certs/fullchain.pem}
-      GHAT_WEBHOOK_SSL_KEYFILE: ${GHAT_WEBHOOK_SSL_KEYFILE-/certs/privkey.pem}
+      RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE: ${RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE-/certs/fullchain.pem}
+      RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE: ${RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE-/certs/privkey.pem}
     ports:
       # The fixed port. GitHub reaches the webhook receiver here over https.
       - "${GHAT_WEBHOOK_PORT_HOST:-18080}:18080"
@@ -193,11 +193,11 @@ services:
     environment:
       <<: *app-env
       GHAT_INITDB: "skip"
-      GHAT_WEB_HOST: 0.0.0.0
-      GHAT_WEB_PORT: "8002"
+      RHOSOCIAL_GHAT_WEB_HOST: 0.0.0.0
+      RHOSOCIAL_GHAT_WEB_PORT: "8002"
       # Base URL for the shared webui stylesheets; empty serves them from this
       # process at /static/webui (offline-first). The local mount stays either way.
-      GHAT_WEB_ASSET_BASE_URL: ${GHAT_WEB_ASSET_BASE_URL:-}
+      RHOSOCIAL_GHAT_WEB_ASSET_BASE_URL: ${RHOSOCIAL_GHAT_WEB_ASSET_BASE_URL:-}
     ports:
       - "127.0.0.1:${GHAT_WEB_PORT_HOST:-8002}:8002"
     healthcheck:
@@ -222,8 +222,8 @@ services:
     environment:
       <<: *app-env
       GHAT_INITDB: "skip"
-      GHAT_MCP_HOST: 0.0.0.0
-      GHAT_MCP_PORT: "8001"
+      RHOSOCIAL_GHAT_MCP_HOST: 0.0.0.0
+      RHOSOCIAL_GHAT_MCP_PORT: "8001"
     ports:
       - "127.0.0.1:${GHAT_MCP_PORT_HOST:-8001}:8001"
     healthcheck:

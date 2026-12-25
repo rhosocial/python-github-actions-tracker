@@ -23,7 +23,7 @@ rhosocial-github-actions-tracker --format json runs --repo owner/repo --limit 5
 
 The ORM normally writes a debug line per query to standard error. The CLI fixes the libraries' level
 at `WARNING` and only `--verbose` raises it to `DEBUG`. Redirected JSON or text therefore stays clean;
-use `--verbose` when diagnosing. `GHAT_LOG_LEVEL` belongs to the service process and does not affect a
+use `--verbose` when diagnosing. `RHOSOCIAL_GHAT_LOG_LEVEL` belongs to the service process and does not affect a
 command.
 
 ## Query and action commands
@@ -179,7 +179,7 @@ What the wrapper fills in, and what it leaves to you:
   `module:Class` (or dotted `module.Class`) is passed through, so another project's models work too.
 - **Backend**: inferred from the `Async` prefix of the class name, which is this project's
   sync/async naming rule. An explicit `--backend-class` wins.
-- **Connection**: read from `GHAT_DB_*` -- the same variables the service reads -- so the password
+- **Connection**: read from `RHOSOCIAL_GHAT_DB_*` -- the same variables the service reads -- so the password
   never appears in `ps` output. The tracker's settings carry no `sslrootcert`, so a `verify-full`
   deployment passes one per invocation: `--config sslrootcert=/path/root.pem` (the library merges it
   on top). An explicit `--connection` or `--config-class` wins.

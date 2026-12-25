@@ -5,7 +5,7 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 ## 端点、认证与文档
 
 - 基础路径：`/api/v1`；webhook 接收端是 `/webhooks/github`，供 GitHub 调用，不属于用户接口。
-- 认证：设置 `GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。
+- 认证：设置 `RHOSOCIAL_GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。
 - 自动文档：`GET /docs` 提供交互式 OpenAPI 页面，`GET /openapi.json` 提供机器可读的完整 schema。
   参数与响应字段以这份 schema 为准。
 
@@ -15,12 +15,12 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 
 | 模式 | 适用 | 身份来源 |
 |---|---|---|
-| 静态 bearer（默认） | 单用户、自部署、小团队 | `GHAT_API_KEY`：REST、MCP 与 CLI 都以运营者身份行事 |
+| 静态 bearer（默认） | 单用户、自部署、小团队 | `RHOSOCIAL_GHAT_API_KEY`：REST、MCP 与 CLI 都以运营者身份行事 |
 | OAuth | 小型组织 | Keycloak 签发的 JWT：MCP 用 issuer 的 JWKS 本地验签，浏览器读 user-app 的会话 cookie |
 
 - **REST 只接受静态 bearer。** 浏览器会话不是 REST 凭据，REST 也没有按路由的 scope：那一个 key 就是运营者，它携带全部 scope。
-- **MCP 两者皆可。** 设置 `GHAT_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
-- **浏览器页面用会话 cookie。** web 监听器（`GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
+- **MCP 两者皆可。** 设置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
+- **浏览器页面用会话 cookie。** web 监听器（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
 - 静态 bearer 部署不需要用户目录。登记关系、委托确认页与身份墓碑都属于 OAuth 模式，因为它们都以“已登录的人”为前提。
 
 ## 响应约定
@@ -118,7 +118,7 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 
 ## 浏览器页面
 
-有两组页面不属于 JSON 接口，也不接受 REST bearer：它们跑在 web 监听器上（`GHAT_WEB_PORT`，默认 8002），读会话 cookie，写入由 CSRF 保护。
+有两组页面不属于 JSON 接口，也不接受 REST bearer：它们跑在 web 监听器上（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002），读会话 cookie，写入由 CSRF 保护。
 
 | 页面 | 路径 | 谁可以打开 |
 |---|---|---|
@@ -135,28 +135,28 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
-| `GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：委托页与 `/admin/capture` |
-| `GHAT_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持静态 bearer 模式 |
-| `GHAT_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `GHAT_RESOURCE_URL` |
-| `GHAT_LOGIN_URL` | 空 | 匿名浏览器被送往的地址，如 `https://<host>:8081/auth/continue`；本服务会追加 `next=<url>`。为空则匿名页面保持匿名 |
-| `GHAT_DELEGATED_WEB_URL` | 空 | 委托链接指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供委托工具——没人能打开的链接比没有链接更糟 |
-| `GHAT_STEP_UP_URL` | 空 | step-up 检查把浏览器送往的地址；默认由 `GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到 |
-| `GHAT_DELEGATED_STEP_UP_MAX_AGE` | `300` | 敏感决定允许的令牌 `auth_time` 上限（秒） |
-| `GHAT_DELEGATED_STEP_UP_ACR` | 空 | 设置后要求令牌的 `acr` 与该值相符，例如 MFA 上下文 |
-| `GHAT_DIRECTORY_SYNC_TOKEN` | 空 | user-app 调 `POST /internal/users/status` 的共享密钥；为空即关闭该端点 |
-| `GHAT_CAPTURE_WORKER_ENABLED` | `0` | 本进程是否消费采集队列。一个部署只应有一个进程打开 |
+| `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：委托页与 `/admin/capture` |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持静态 bearer 模式 |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` |
+| `RHOSOCIAL_GHAT_LOGIN_URL` | 空 | 匿名浏览器被送往的地址，如 `https://<host>:8081/auth/continue`；本服务会追加 `next=<url>`。为空则匿名页面保持匿名 |
+| `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` | 空 | 委托链接指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供委托工具——没人能打开的链接比没有链接更糟 |
+| `RHOSOCIAL_GHAT_STEP_UP_URL` | 空 | step-up 检查把浏览器送往的地址；默认由 `RHOSOCIAL_GHAT_LOGIN_URL` 把 `/auth/continue` 换成 `/auth/step-up` 得到 |
+| `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE` | `300` | 敏感决定允许的令牌 `auth_time` 上限（秒） |
+| `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` | 空 | 设置后要求令牌的 `acr` 与该值相符，例如 MFA 上下文 |
+| `RHOSOCIAL_GHAT_DIRECTORY_SYNC_TOKEN` | 空 | user-app 调 `POST /internal/users/status` 的共享密钥；为空即关闭该端点 |
+| `RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED` | `0` | 本进程是否消费采集队列。一个部署只应有一个进程打开 |
 
 ## 示例
 
 ```bash
-curl -H "Authorization: Bearer $GHAT_API_KEY" \
+curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" \
   "https://tracker.example.com:8000/api/v1/runs?repository=owner/repo&branch=main&per_page=10"
 
-curl -X POST -H "Authorization: Bearer $GHAT_API_KEY" -H "Content-Type: application/json" \
+curl -X POST -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" -H "Content-Type: application/json" \
   -d '{"repository":"owner/repo","ref":"main"}' \
   "https://tracker.example.com:8000/api/v1/workflows/12345/trigger"
 
-curl -H "Authorization: Bearer $GHAT_API_KEY" \
+curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" \
   "https://tracker.example.com:8000/api/v1/capture/queue?state=dropped&limit=20"
 ```
 

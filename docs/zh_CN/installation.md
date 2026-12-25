@@ -44,13 +44,13 @@ docker compose run --rm -e GHAT_INITDB=auto init
 docker run -d --name tracker-web --restart unless-stopped \
   -v "$PWD/docker/init.d:/docker-entrypoint-init.d:ro" \
   -v /path/to/certs:/certs:ro \
-  -e GHAT_DB_HOST=<db-host> -e GHAT_DB_PORT=5432 \
-  -e GHAT_DB_USER=<user> -e GHAT_DB_PASSWORD=<password> \
-  -e GHAT_DB_NAME=github_actions_tracker \
-  -e GHAT_API_KEY=<bearer> \
+  -e RHOSOCIAL_GHAT_DB_HOST=<db-host> -e RHOSOCIAL_GHAT_DB_PORT=5432 \
+  -e RHOSOCIAL_GHAT_DB_USER=<user> -e RHOSOCIAL_GHAT_DB_PASSWORD=<password> \
+  -e RHOSOCIAL_GHAT_DB_NAME=github_actions_tracker \
+  -e RHOSOCIAL_GHAT_API_KEY=<bearer> \
   -e GHAT_BOOTSTRAP_PAT=<fine-grained-pat> \
-  -e GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem \
-  -e GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem \
+  -e RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem \
+  -e RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem \
   registry.cn-shanghai.aliyuncs.com/vistart_public/github-actions-tracker:latest   # 国内
   # docker.io/vistart/github-actions-tracker:latest                               # 国外，二选一
 ```
@@ -113,7 +113,7 @@ curl -k https://127.0.0.1:18080/readyz        # {"status":"ready",...}
 Docker 不是必需项。原生安装得到的是同一套服务，行为相同，差别只在首次初始化由谁触发、
 常驻进程由谁守护。
 
-所有 compose `environment:` 配置项在原生部署里都来自 `GHAT_*` 环境变量，两个命令都会读取：
+所有 compose `environment:` 配置项在原生部署里都来自 `RHOSOCIAL_GHAT_*` 环境变量，两个命令都会读取：
 数据库坐标、API key、webhook 回调地址、TLS 路径与 PAT 名。不需要配置文件、init 目录或数据卷。
 `docker/stack.env.example` 仍然可以直接作为逐项检查清单。
 
@@ -158,7 +158,7 @@ Restart=unless-stopped
 WantedBy=multi-user.target
 ```
 
-MCP 监听沿用同一份 unit，将 `ExecStart` 改为 `serve mcp`。`EnvironmentFile` 是 `GHAT_*`
+MCP 监听沿用同一份 unit，将 `ExecStart` 改为 `serve mcp`。`EnvironmentFile` 是 `RHOSOCIAL_GHAT_*`
 变量的存放位置，相当于原生部署中的 `docker/stack.env`，同样不应提交到仓库。
 
 ---
@@ -240,7 +240,7 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 
 在 NAS 上部署，有两点要注意：
 
-- **优先确认内存，而不是 CPU。** 服务由两个 `serve` 进程和 PostgreSQL 组成。三者部署在同一台机器上时，建议预留至少 2 GB 内存。如果 NAS 同时担任数据库主机，可以调小 PostgreSQL 的 `shared_buffers`，或者让 `GHAT_DB_*` 指向其他位置的数据库；本服务不限制数据库的部署位置。
+- **优先确认内存，而不是 CPU。** 服务由两个 `serve` 进程和 PostgreSQL 组成。三者部署在同一台机器上时，建议预留至少 2 GB 内存。如果 NAS 同时担任数据库主机，可以调小 PostgreSQL 的 `shared_buffers`，或者让 `RHOSOCIAL_GHAT_DB_*` 指向其他位置的数据库；本服务不限制数据库的部署位置。
 - **不要将日志卷与备份放在同一块机械盘上。** 日志是本服务写入量最大的数据。`db partitions --drop-before` 之所以快，是因为该命令删除整张表，属于一次元数据操作，而不是逐行删除；这需要底层文件系统支持。
 
 ## 端口与部署形态
@@ -265,34 +265,38 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 
 ## 全部环境变量
 
-`GHAT_PUBLIC_BASE_URL` 是 MCP 返回的绝对 action URL 使用的外部地址，也是 webhook 回调 URL 的
+`RHOSOCIAL_GHAT_PUBLIC_URL` 是 MCP 返回的绝对 action URL 使用的外部地址，也是 webhook 回调 URL 的
 默认前缀。
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `GHAT_DB_HOST/PORT` | `localhost:5432`（compose 内为 `postgres:5432`） | PostgreSQL 坐标 |
-| `GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | 数据库账号与库名 |
-| `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
-| `GHAT_DB_SCHEMA` | `ghat` | 本服务拥有的 PostgreSQL schema；连接时作为会话 `search_path`（`<schema>,public`）一次性选定 |
-| `GHAT_POOL_MIN/MAX` | `1` / `10` | 连接池。作用域是每次数据库操作，长等待不占连接，见[连接池](operations.md#连接池一次数据库操作占用一条连接) |
-| `GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；空表示不鉴权（启动告警），公网必须设置 |
-| `GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听 |
-| `GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
-| `GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听 |
+| `RHOSOCIAL_GHAT_DB_HOST/PORT` | `localhost:5432`（compose 内为 `postgres:5432`） | PostgreSQL 坐标 |
+| `RHOSOCIAL_GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | 数据库账号与库名 |
+| `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
+| `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | 本服务拥有的 PostgreSQL schema；连接时作为会话 `search_path`（`<schema>,public`）一次性选定 |
+| `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | 连接池。作用域是每次数据库操作，长等待不占连接，见[连接池](operations.md#连接池一次数据库操作占用一条连接) |
+| `RHOSOCIAL_GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；空表示不鉴权（启动告警），公网必须设置 |
+| `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听 |
+| `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
+| `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听 |
 | *(webhook secret)* | — | **不是环境变量。** 每个仓库在 `ghat_repo_webhook_secrets` 里有自己的 secret；用 `webhook rotate-secret --name owner/repo` 生成/轮换，该命令会同时推送到该仓库的 hook。没有 secret 的仓库会被以 `secret_not_configured` 拒绝 |
-| `GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时的默认回调 URL |
-| `GHAT_PUBLIC_URL` | 空 | 部署对自己的绝对 URL：action URL 前缀、MCP resource 的默认来源、证书主机名的来源 |
-| `GHAT_IDENTITY_SYSTEM` | 推断 | `agentplane`（中心发行者 JWT，本地验签）/ `local`（静态密钥）。未设置时有 issuer 即 `agentplane`，否则 `local` |
-| `GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 本地验签的发行者；`agentplane` 模式必填 |
-| `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud` |
-| `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
-| `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | 本面的 RFC 8707 resource 标识；也是 MCP Host/Origin 白名单的依据 |
-| `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | 空 | webhook 的 fullchain 与私钥路径；空表示明文 HTTP |
-| `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | 订阅的 webhook 事件 |
-| `GHAT_WAIT_MAX_SECONDS` | `300` | `wait_for_run` 或 `wait_for_job` 单次可等待的上限（`timeout_seconds` 默认 45 秒，超过会被截断）。工具回报的 `p50/p90` 与 `suggested_timeout_seconds` 也受它约束 |
-| `GHAT_LOG_CAPTURE` | `1` | 是否采集 step 日志。`0/false/no/off` 关闭后，所有日志读取都走整 job 的合并文本 |
-| `GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | run 结束后多久之内仍然尝试采集 step 分片。该值是**实测结果**，不是官方承诺；调大不会产生负面影响，调小会减少采集范围 |
-| `GHAT_LOG_LEVEL` | `INFO` | 日志级别；日志一律走 stdout/stderr |
+| `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时的默认回调 URL |
+| `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | 部署对自己的绝对 URL：action URL 前缀、MCP resource 的默认来源、证书主机名的来源 |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 推断 | `agentplane`（中心发行者 JWT，本地验签）/ `local`（静态密钥）。未设置时有 issuer 即 `agentplane`，否则 `local` |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 本地验签的发行者；`agentplane` 模式必填 |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud` |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
+| `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` | `<RHOSOCIAL_GHAT_PUBLIC_URL>/mcp` | 本面的 RFC 8707 resource 标识；也是 MCP Host/Origin 白名单的依据 |
+| `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | 空 | webhook 的 fullchain 与私钥路径；空表示明文 HTTP |
+| `RHOSOCIAL_GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | 订阅的 webhook 事件 |
+| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | `wait_for_run` 或 `wait_for_job` 单次可等待的上限（`timeout_seconds` 默认 45 秒，超过会被截断）。工具回报的 `p50/p90` 与 `suggested_timeout_seconds` 也受它约束 |
+| `RHOSOCIAL_GHAT_LOG_CAPTURE` | `1` | 是否采集 step 日志。`0/false/no/off` 关闭后，所有日志读取都走整 job 的合并文本 |
+| `RHOSOCIAL_GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | run 结束后多久之内仍然尝试采集 step 分片。该值是**实测结果**，不是官方承诺；调大不会产生负面影响，调小会减少采集范围 |
+| `RHOSOCIAL_GHAT_LOG_LEVEL` | `INFO` | 日志级别；日志一律走 stdout/stderr |
+
+应用读取的变量名统一为 `<BRAND>_GHAT_<FIELD>`（`<BRAND>` 取自 `APP_BRAND`，默认
+`RHOSOCIAL`）；无品牌前缀的 `GHAT_<FIELD>` 旧名在本次发布仍作为别名接受。容器编排专用的
+`GHAT_INITDB` / `GHAT_LEGACY` / `GHAT_BOOTSTRAP_*` 不是应用设置，保留原拼写。
 
 > **凭据不会进日志**：掩码由 ORM 库负责。SQL 参数行只在 `DEBUG` 记录（`INFO` 看不到），且未命名位置参数
 > 渲染为 `<N params: types>` 而不打印值。因此在生产默认的 `INFO` 下，PAT 与 webhook secret 不会出现在日志里。
@@ -308,18 +312,18 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_IMAGE` | 发布镜像 | compose 使用的镜像；本地构建后设为 `github-actions-tracker:local` |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | 宿主发布的 webhook 端口（容器内固定 18080） |
 | `GHAT_MCP_PORT_HOST` | `8001` | 宿主发布的 MCP 端口（容器内固定 8001） |
-| `GHAT_OAUTH_ISSUER`、`GHAT_OAUTH_AUDIENCE` | 已弃用 | `GHAT_IDENTITY_OAUTH_ISSUER` / `GHAT_IDENTITY_OAUTH_AUDIENCE` 的别名；canonical 非空时压过别名 |
-| `GHAT_LOGIN_URL` | 空 | 匿名浏览器跳转的 user-app 入口，如 `http://<host>:8081/auth/continue`；tracker 会附加 `next=<url>`，留空则匿名页面保持匿名 |
-| `GHAT_RESOURCE_URL` | 已弃用 | `GHAT_IDENTITY_RESOURCE` 的别名；canonical 非空时压过别名 |
-| `GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 resource 推导并附带 loopback |
-| `GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`（逗号分隔）。默认由 resource 推导；只在请求带 `Origin` 头时校验 |
+| `GHAT_OAUTH_ISSUER`、`GHAT_OAUTH_AUDIENCE` | 已弃用 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` / `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` 的别名；canonical 非空时压过别名 |
+| `RHOSOCIAL_GHAT_LOGIN_URL` | 空 | 匿名浏览器跳转的 user-app 入口，如 `http://<host>:8081/auth/continue`；tracker 会附加 `next=<url>`，留空则匿名页面保持匿名 |
+| `GHAT_RESOURCE_URL` | 已弃用 | `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` 的别名；canonical 非空时压过别名 |
+| `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 resource 推导并附带 loopback |
+| `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`（逗号分隔）。默认由 resource 推导；只在请求带 `Origin` 头时校验 |
 
-`GHAT_PUBLIC_BASE_URL` 是 `GHAT_PUBLIC_URL` 的已弃用别名：再保留一个发布周期，
+`GHAT_PUBLIC_BASE_URL` 是 `RHOSOCIAL_GHAT_PUBLIC_URL` 的已弃用别名：再保留一个发布周期，
 canonical 名称非空时压过它。
 
 ## 凭据方式
 
-身份块选 `local` 时，REST 与 MCP 接受**静态操作员密钥**（`GHAT_API_KEY`）；选
+身份块选 `local` 时，REST 与 MCP 接受**静态操作员密钥**（`RHOSOCIAL_GHAT_API_KEY`）；选
 `agentplane` 时接受 **Keycloak 签发的 JWT**，此时静态密钥完全不参与。web 监听器读取
 user-app 的 `RHOSOCIAL_ACCESS` cookie，并用同一身份块（同 issuer / audience / JWKS
 地址）在本地验签，因此两个面不会指向不同的部署。
@@ -340,8 +344,8 @@ cp <证书目录>/privkey.pem  docker/certs/
 然后在环境里指向容器内路径：
 
 ```dotenv
-GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem
-GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem
+RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem
+RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem
 ```
 
 `docker-compose.yml` 已将 `./docker/certs` 只读挂载到 `/certs`。证书续期后，替换宿主机文件并重启

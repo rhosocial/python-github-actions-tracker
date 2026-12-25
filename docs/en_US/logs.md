@@ -88,7 +88,7 @@ Capture is triggered by two different paths, and their retry budgets are not sha
 | Path | When it runs | Retries | When it fails |
 |---|---|---|---|
 | **Read path** | a read inside the window, `get_job(refresh_logs=true)` | 6 attempts, 60 s apart (404/502/503 count as "archive not ready" and retry too) | reports `steps_without_logs` and the reason honestly |
-| **Webhook capture** | a `workflow_run` completion delivery | 3 attempts, 5 s apart inside one download (`GHAT_CAPTURE_WEBHOOK_RETRIES` / `..._RETRY_DELAY_SECONDS`); the queue row itself is retried with backoff up to `GHAT_CAPTURE_MAX_ATTEMPTS` | the row backs off, then `dropped` — visible in `ci_status.health.capture`, repairable by a read inside the window or a re-queue |
+| **Webhook capture** | a `workflow_run` completion delivery | 3 attempts, 5 s apart inside one download (`RHOSOCIAL_GHAT_CAPTURE_WEBHOOK_RETRIES` / `..._RETRY_DELAY_SECONDS`); the queue row itself is retried with backoff up to `RHOSOCIAL_GHAT_CAPTURE_MAX_ATTEMPTS` | the row backs off, then `dropped` — visible in `ci_status.health.capture`, repairable by a read inside the window or a re-queue |
 
 Webhook capture is a persistent queue (`ghat_capture_jobs`): the delivery
 verifies, stores and enqueues, then answers GitHub; a worker elsewhere claims

@@ -7,8 +7,8 @@ CI 使用 service container。
 
 ```bash
 # 方式一：直接指定地址
-GHAT_DB_HOST=localhost GHAT_DB_PORT=5432 \
-GHAT_DB_USER=github_actions_tracker GHAT_DB_PASSWORD=github_actions_tracker \
+RHOSOCIAL_GHAT_DB_HOST=localhost RHOSOCIAL_GHAT_DB_PORT=5432 \
+RHOSOCIAL_GHAT_DB_USER=github_actions_tracker RHOSOCIAL_GHAT_DB_PASSWORD=github_actions_tracker \
 PYTHONPATH=tests python -m pytest tests -q
 
 # 方式二：使用共享的 postgres_scenarios.yaml

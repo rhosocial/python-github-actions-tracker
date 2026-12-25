@@ -6,10 +6,10 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 ## 端点与认证
 
 - 端点：`http://127.0.0.1:8001/mcp`，使用 Streamable HTTP；配置 TLS 后使用 `https://<主机>:8001/mcp`。
-- 认证：配置 `GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。比较在常量时间完成，错误令牌由 SDK 以 `401` 拒绝。
-- 配置 `GHAT_OAUTH_ISSUER` 时，端点改为验证该 issuer 签发的访问令牌（本地用 JWKS 验签，`GHAT_OAUTH_AUDIENCE` 为受众）。此时每个工具还需要下表列出的 scope。
+- 认证：配置 `RHOSOCIAL_GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。比较在常量时间完成，错误令牌由 SDK 以 `401` 拒绝。
+- 配置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 时，端点改为验证该 issuer 签发的访问令牌（本地用 JWKS 验签，`RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` 为受众）。此时每个工具还需要下表列出的 scope。
 - key 为空且未配置 issuer 表示不鉴权，启动日志会告警。仅在受信网络中使用，不能直接暴露在公网。
-- 委托类工具（`delegated_request`、`delegated_wait`、`delegated_purposes`、`delegated_status`、`request_repo_management`）只在 `GHAT_DELEGATED_WEB_URL` 指明浏览器端点时才提供——链接总得有人能打开。
+- 委托类工具（`delegated_request`、`delegated_wait`、`delegated_purposes`、`delegated_status`、`request_repo_management`）只在 `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` 指明浏览器端点时才提供——链接总得有人能打开。
 
 ## 工具与输入输出
 
@@ -76,7 +76,7 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与静态运营者
 `capture_status` 报告后台采集队列——投递之后抓取 job 日志与 run 归档的那些行。它返回 `summary`（各状态计数、最老的 pending 等待、过期租约与终止原因）、按 `state` / `limit` / `offset` 取的一页 `jobs`，以及 `hint`。
 
 - 队列不存日志文本，也不存凭据；一行只显示目标、尝试次数、租约持有者与到期时间，以及最近一次原因。
-- `expired_leases` 长期偏高说明 worker 在心跳之前就死了；`dropped` 表示某行用完了 `GHAT_CAPTURE_MAX_ATTEMPTS`。
+- `expired_leases` 长期偏高说明 worker 在心跳之前就死了；`dropped` 表示某行用完了 `RHOSOCIAL_GHAT_CAPTURE_MAX_ATTEMPTS`。
 - 该工具只读。要重试某个已放弃的目标，对其 job 调 `get_job(refresh_logs=true)`，或使用队列的管理路由（见 [REST 接口](rest.md) 的采集队列一节）。
 - 当前进程没有配置队列时，工具回答 `service_unavailable`。
 
@@ -96,7 +96,7 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与静态运营者
 - **先读词表再写。** `delegated_purposes` 返回每个用途的 code 及其本地化 `label`、`risk`，以及 `reason_cardinality`（`exactly_one` / `one_or_more`，配合 `reason_max_selected`）与 `reason_version`。词表可以在不改 schema 的前提下增删 code，而链接保留签发时的 label——把 code 列表背进提示词，迟早过期，然后每个请求都报 `delegation.reason_unknown`。
 - **链接一次性、绑定 subject。** 五分钟后过期，只能兑换一次，且只能由签发时的 subject 兑换；换一个已登录用户打开，得到的是无效/已过期，而不是表单。
 - **`add_pat` 不覆盖已有凭据。** alias 已存在时以 `conflict` 拒绝；调用方要么改用 `update_pat` 处理本人已有的凭据，要么换一个 alias。
-- **敏感决定要求近期登录。** 页面按 `GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）检查令牌的 `auth_time`，配置了 `GHAT_DELEGATED_STEP_UP_ACR` 时还要求令牌的 `acr` 与之相符。会话过期会跳去重新认证，认证完成后回到同一条仍是 pending 的链接；跳转途中不做任何决定。
+- **敏感决定要求近期登录。** 页面按 `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE`（默认 300 秒）检查令牌的 `auth_time`，配置了 `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` 时还要求令牌的 `acr` 与之相符。会话过期会跳去重新认证，认证完成后回到同一条仍是 pending 的链接；跳转途中不做任何决定。
 - **决定与审计留在服务端。** `ghat_delegation_events` 记录签发、查看、决定与执行。令牌值和链接的私有字段都不经 MCP 通道；工具回答只有公开投影。
 - **标签已翻译。** 用途与事由标签支持 `en`、`zh_CN`、`ar`、`fr`、`ru`、`es`；`zh-TW` 等中文标签归一化为 `zh_CN`，不支持的语言回落 `en`。
 
@@ -120,7 +120,7 @@ delegated_wait(token=<uuid>, timeout=300)                  → completed / decli
 
 **默认情况下不会发生。** 本服务以 stateless Streamable HTTP 暴露 MCP，没有回程通道：请求发不回去，工具回答就是 `url`、`display_origin`、`purpose_label`、`expires_at`，没有 `elicitation` 字段。这是正常路径，不是降级。不要在提示词或接入指南里承诺宿主内弹窗；展示 URL 即可。
 
-需要宿主真正呈现链接的部署设 `GHAT_MCP_BACKCHANNEL=1`：端点改用 2025-era 有状态会话（`initialize` → `2025-11-25`、`Mcp-Session-Id`、GET 流），支持的客户端会收到 elicitation。会话在进程内，因此要单 worker 或粘性路由；代理不得缓冲两条 SSE 流；`GHAT_MCP_SESSION_IDLE_TIMEOUT` 必须长于 `delegated_wait`，否则会话在等待中被丢弃。完成通知只发给真正收到过该链接的那条会话，且只发一次。
+需要宿主真正呈现链接的部署设 `RHOSOCIAL_GHAT_MCP_BACKCHANNEL=1`：端点改用 2025-era 有状态会话（`initialize` → `2025-11-25`、`Mcp-Session-Id`、GET 流），支持的客户端会收到 elicitation。会话在进程内，因此要单 worker 或粘性路由；代理不得缓冲两条 SSE 流；`RHOSOCIAL_GHAT_MCP_SESSION_IDLE_TIMEOUT` 必须长于 `delegated_wait`，否则会话在等待中被丢弃。完成通知只发给真正收到过该链接的那条会话，且只发一次。
 
 无论哪种情况，决定本身都不受影响：它发生在页面上，对着已登录会话，经过 step-up 检查并留下审计。`accept` / `decline` / `cancel` 从不决定、执行或跳过任何事；表单型 elicitation 也不能替代——那会丢掉状态机、授权窗口与审计，还可能把机密经模型带回来。
 
@@ -218,7 +218,7 @@ find_runs(repository="vistart/Dockerfiles", branch="php", status="failure")
 
 ## 等待与预算
 
-`wait_for_run` 是一次有界长轮询，单次默认 45 秒，上限由 `GHAT_WAIT_MAX_SECONDS` 控制，默认 300 秒。`timed_out` 表示仍在运行，不是失败。
+`wait_for_run` 是一次有界长轮询，单次默认 45 秒，上限由 `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` 控制，默认 300 秒。`timed_out` 表示仍在运行，不是失败。
 
 `wait_for_job` 面向矩阵：任一候选 job 结束就返回，不等整个 run。`failed_first`（默认 true）只决定同一次读取中已终态的 job 谁优先——已可见的失败优先于成功的 job，但绝不会为了等失败而扣住已结束的 job。用 `job_name_prefix` 只盯住一组矩阵腿。返回一个 job 后，把它给出的 `cursor` 作为 `from_job_id` 传入，即可按 GitHub 的创建顺序越过它；游标是 GitHub 可见的名册状态，服务不记忆调用历史。超时的 `wait_for_job` 返回各候选 job 的当前状态，以及同样的 `observed` / `suggested_timeout_seconds` 证据；`exhausted` 表示游标已到名册末尾，这是答案而不是超时。
 
@@ -231,7 +231,7 @@ find_runs(repository="vistart/Dockerfiles", branch="php", status="failure")
 ## 接入编码 Agent
 
 四款主流 agent 都支持 Streamable HTTP 与静态 Bearer。下列配置指向同一个部署，本机运行且未设置 API key。
-OAuth 部署（设置了 `GHAT_OAUTH_ISSUER`）里，客户端走自己的 OAuth 流程，令牌需携带上文列出的 scope；
+OAuth 部署（设置了 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER`）里，客户端走自己的 OAuth 流程，令牌需携带上文列出的 scope；
 下面的静态 header 示例此时不适用。
 
 ### Claude Code
@@ -239,7 +239,7 @@ OAuth 部署（设置了 `GHAT_OAUTH_ISSUER`）里，客户端走自己的 OAuth
 ```bash
 claude mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp
 claude mcp add --transport http github-actions-tracker https://tracker.example.com:8001/mcp \
-  --header "Authorization: Bearer <GHAT_API_KEY>"
+  --header "Authorization: Bearer <RHOSOCIAL_GHAT_API_KEY>"
 ```
 
 `type` 必须显式写成 `http`（别名 `streamable-http`）；只写 `url` 会被当成 stdio 服务器而跳过。项目级 `.mcp.json` 需要批准后才会加载。
@@ -253,7 +253,7 @@ url = "http://127.0.0.1:8001/mcp"
 # 配置 TLS 与 key 时：
 [mcp_servers.github-actions-tracker]
 url = "https://tracker.example.com:8001/mcp"
-bearer_token_env_var = "GHAT_API_KEY"
+bearer_token_env_var = "RHOSOCIAL_GHAT_API_KEY"
 tool_timeout_sec = 120
 ```
 
@@ -270,13 +270,13 @@ tool_timeout_sec = 120
       "url": "http://127.0.0.1:8001/mcp",
       "enabled": true,
       "oauth": false,
-      "headers": { "Authorization": "Bearer {env:GHAT_API_KEY}" }
+      "headers": { "Authorization": "Bearer {env:RHOSOCIAL_GHAT_API_KEY}" }
     }
   }
 }
 ```
 
-`oauth: false` 必须显式设置，否则一次 401 会让 OpenCode 打开浏览器走发现流程。`{env:GHAT_API_KEY}` 从进程环境展开；桌面启动的进程可能读不到 shell 临时变量。
+`oauth: false` 必须显式设置，否则一次 401 会让 OpenCode 打开浏览器走发现流程。`{env:RHOSOCIAL_GHAT_API_KEY}` 从进程环境展开；桌面启动的进程可能读不到 shell 临时变量。
 
 ### Command Code
 

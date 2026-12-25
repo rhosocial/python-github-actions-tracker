@@ -26,7 +26,7 @@ docker compose -f docker-compose.yml -f docker-compose.bundled.yml \
 
 该 overlay 只增加一个名为 `vistart/postgres-exts:18` 的数据库服务。中国大陆用户可以使用阿里云镜像
 `registry.cn-shanghai.aliyuncs.com/vistart_public/postgres-exts:18`，两者 digest 一致。该 overlay 同时把
-`init`、`web` 与 `mcp` 的 `GHAT_DB_HOST` 固定为 `postgres`，因此 `stack.env` 中残留的外部数据库地址不会生效。
+`init`、`web` 与 `mcp` 的 `RHOSOCIAL_GHAT_DB_HOST` 固定为 `postgres`，因此 `stack.env` 中残留的外部数据库地址不会生效。
 数据保存在命名卷 `pgdata` 中：`docker compose ... down` 保留数据，`down -v` 删除数据。
 
 ## 首次启动初始化（init.d）
@@ -120,7 +120,7 @@ docker compose exec web rhosocial-github-actions-tracker credential pat show --n
 
 ### 2. 数据库连接是否经过公网
 
-`GHAT_DB_SSLMODE=prefer` 是默认值。服务端提供 TLS 时会加密连接，但不验证服务端身份。该设置适用于私网链路。
+`RHOSOCIAL_GHAT_DB_SSLMODE=prefer` 是默认值。服务端提供 TLS 时会加密连接，但不验证服务端身份。该设置适用于私网链路。
 如果连接跨公网，例如连接任何托管数据库或位于另一机房的数据库，应使用 `verify-full` 并配置 CA 包，同时
 `--host` 必须是证书签发给它的**名字**。IP 地址无法进行这种校验，因此不能交付一个“看起来验证过”的配置。
 
@@ -161,18 +161,18 @@ GitHub 的 **fine-grained PAT 必须由操作者创建**，本项目的任何环
 
 ### 4. MCP 监听的开放范围
 
-- **本机或内网**：不需要证书，也不需要 API key，`GHAT_API_KEY` 可以留空。监听会在启动时发出告警，并正常提供服务。
-- **公网或组织内共享**：需要设置 `GHAT_API_KEY`。此后每次 MCP 与 REST 调用都必须携带
+- **本机或内网**：不需要证书，也不需要 API key，`RHOSOCIAL_GHAT_API_KEY` 可以留空。监听会在启动时发出告警，并正常提供服务。
+- **公网或组织内共享**：需要设置 `RHOSOCIAL_GHAT_API_KEY`。此后每次 MCP 与 REST 调用都必须携带
   `Authorization: Bearer <key>`。同时应参照 webhook 监听的方式，为 8001 端口配置 TLS。开放的
   MCP 端点等于开放的 `trigger_workflow`，每个调用方消耗的都是**运营者的** CI 分钟。
 
 ## 证书检查
 
-证书材料位于镜像之外：把一个目录挂载到 `/certs`，并让 `GHAT_WEBHOOK_SSL_CERTFILE` 与
+证书材料位于镜像之外：把一个目录挂载到 `/certs`，并让 `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE` 与
 `_KEYFILE` 指向其中的两个文件。GitHub 要求 HTTPS 回调地址。
 
 三个监听各自终止 TLS，因此为 REST 与 MCP 配置域名证书后也能加密。REST 与 MCP 都携带 API key，其中 MCP 还能触发 CI，
-明文传输无法接受。三对变量分别是 `GHAT_WEBHOOK_SSL_*`、`GHAT_REST_SSL_*` 与 `GHAT_MCP_SSL_*`。
+明文传输无法接受。三对变量分别是 `RHOSOCIAL_GHAT_WEBHOOK_SSL_*`、`RHOSOCIAL_GHAT_REST_SSL_*` 与 `RHOSOCIAL_GHAT_MCP_SSL_*`。
 常见情况下三者指向同一份证书文件，因为一张多域名证书可以覆盖部署发布的全部主机名。
 
 `certfile` 必须提供**完整证书链**，叶子证书在前，中间证书随后。客户端不应自行补齐中间证书。
@@ -183,8 +183,8 @@ GitHub 的 **fine-grained PAT 必须由操作者创建**，本项目的任何环
 `Origin` 的白名单，用于防止 DNS rebinding，未配置时只包含 loopback；以及配置 verifier 时的
 OAuth `resource` 标识。未设置该变量时，公网 MCP 部署会对**每个**请求返回
 `421 Invalid Host header`，而 `/readyz` 仍然正常，形成一条两边都不记账的故障。
-反向代理、多入口等非常规形态可以使用 `GHAT_MCP_ALLOWED_HOSTS` 与
-`GHAT_MCP_ALLOWED_ORIGINS` 覆盖推导结果。
+反向代理、多入口等非常规形态可以使用 `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` 与
+`RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` 覆盖推导结果。
 
 ### GitHub 不会向只有 IPv6 的主机名投递
 
@@ -203,17 +203,17 @@ REST 与 MCP 的主机名如果不需要 IPv4，可以只保留 AAAA。该结论
 | `key_unreadable` / `key_not_a_key` | 私钥缺失或无法解析；加密私钥会**明确指出**其已加密 | 在部署流程中解密 |
 | `key_mismatch` | 私钥与证书的公钥不一致 | 最常见的事故是更换证书时没有更换私钥 |
 | `cert_expired` / `cert_not_yet_valid` | 不在有效期内；`not_yet_valid` 会指出时钟问题 | 续期，或检查机器时间 |
-| `cert_expiring` | 距到期时间不足 `GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS`，默认 30 天 | 由运营者安排续期 |
-| `cert_hostname_mismatch` | 证书覆盖的名字不包含配置的主机名 | 为主机签发证书，或设置 `GHAT_WEBHOOK_SSL_HOSTNAME` |
-| `cert_chain_unverified` | 无法连接到受信任根证书；措辞会区分“自签”与“缺少中间证书” | 补全证书链。该检查使用文件中的中间证书建链，因此链顶是交叉签名根时，可以落到机器已信任的父证书上；无法等待新版本的部署可以使用 `GHAT_WEBHOOK_SSL_CAFILE` 作为临时方案，代价是把服务自己下发的根证书当作信任锚 |
+| `cert_expiring` | 距到期时间不足 `RHOSOCIAL_GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS`，默认 30 天 | 由运营者安排续期 |
+| `cert_hostname_mismatch` | 证书覆盖的名字不包含配置的主机名 | 为主机签发证书，或设置 `RHOSOCIAL_GHAT_WEBHOOK_SSL_HOSTNAME` |
+| `cert_chain_unverified` | 无法连接到受信任根证书；措辞会区分“自签”与“缺少中间证书” | 补全证书链。该检查使用文件中的中间证书建链，因此链顶是交叉签名根时，可以落到机器已信任的父证书上；无法等待新版本的部署可以使用 `RHOSOCIAL_GHAT_WEBHOOK_SSL_CAFILE` 作为临时方案，代价是把服务自己下发的根证书当作信任锚 |
 | `cert_revoked` / `cert_revocation_unknown` | 响应者报告证书已吊销，或无法查询 | 重新签发；`unknown` 从不阻止启动 |
 | `cert_weak_algorithm` | RSA 少于 2048 位、ECC 少于 256 位，或使用 SHA-1 签名 | 续期；该条仅作提示 |
 
-域名校验需要一个主机名，优先级依次为 `GHAT_WEBHOOK_SSL_HOSTNAME`、
-`GHAT_PUBLIC_BASE_URL` 的 host，以及 `GHAT_WEBHOOK_URL` 的 host。三者都未配置时跳过校验，而不是自行猜测。
+域名校验需要一个主机名，优先级依次为 `RHOSOCIAL_GHAT_WEBHOOK_SSL_HOSTNAME`、
+`RHOSOCIAL_GHAT_PUBLIC_URL` 的 host，以及 `RHOSOCIAL_GHAT_WEBHOOK_URL` 的 host。三者都未配置时跳过校验，而不是自行猜测。
 
-吊销检查默认关闭，因为吊销检查是启动路径上唯一需要访问网络的检查。`GHAT_WEBHOOK_SSL_CRLFILE` 读取本地清单；
-`GHAT_WEBHOOK_SSL_CHECK_OCSP=1` 会询问证书的响应者，查询上限为 3 秒，失败不会误判证书无效。
+吊销检查默认关闭，因为吊销检查是启动路径上唯一需要访问网络的检查。`RHOSOCIAL_GHAT_WEBHOOK_SSL_CRLFILE` 读取本地清单；
+`RHOSOCIAL_GHAT_WEBHOOK_SSL_CHECK_OCSP=1` 会询问证书的响应者，查询上限为 3 秒，失败不会误判证书无效。
 
 ```bash
 rhosocial-github-actions-tracker cert             # 人类可读输出
@@ -245,7 +245,7 @@ scrape_configs:
       - targets: ["tracker-web:8000"]
 ```
 
-服务只写自己的 schema。`GHAT_DB_SCHEMA`（默认 `ghat`）作为 libpq 启动参数 `-c search_path=<schema>,public`
+服务只写自己的 schema。`RHOSOCIAL_GHAT_DB_SCHEMA`（默认 `ghat`）作为 libpq 启动参数 `-c search_path=<schema>,public`
 在连接时一次性设定：查询、DDL、分区计划里的未限定名都在该 schema 下解析，不需要在代码里写 schema 名；
 `public` 保留在第二位，以便扩展对象（`gin_trgm_ops`、`gen_random_uuid`）仍可解析。`db init` 在该值不是 `public` 时
-创建 schema。仍把表放在 `public` 的库把 `GHAT_DB_SCHEMA` 设为 `public`。
+创建 schema。仍把表放在 `public` 的库把 `RHOSOCIAL_GHAT_DB_SCHEMA` 设为 `public`。

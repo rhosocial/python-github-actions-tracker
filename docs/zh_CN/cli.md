@@ -23,7 +23,7 @@ rhosocial-github-actions-tracker --format json runs --repo owner/repo --limit 5
 
 库默认会把每条查询的调试日志写到标准错误。CLI 在启动时把库的日志级别固定为 `WARNING`，
 只有 `--verbose` 才提升到 `DEBUG`。因此重定向标准输出得到的 JSON 或文本不会被日志行打断；
-需要排查时显式加 `--verbose`。`GHAT_LOG_LEVEL` 属于服务进程，不影响命令行。
+需要排查时显式加 `--verbose`。`RHOSOCIAL_GHAT_LOG_LEVEL` 属于服务进程，不影响命令行。
 
 ## 查询与操作命令
 
@@ -157,7 +157,7 @@ rhosocial-github-actions-tracker orm dml delete --model AsyncStepLog --pk '{"id"
   （或点号形式 `module.Class`）原样转发，因此别的项目的模型也能用。
 - **后端**：按类名的 `Async` 前缀判定——这是本项目的同步/异步命名规则。显式的
   `--backend-class` 优先。
-- **连接**：从 `GHAT_DB_*` 读，与服务自身同一批变量，密码因此不出现在 `ps` 里。本项目的
+- **连接**：从 `RHOSOCIAL_GHAT_DB_*` 读，与服务自身同一批变量，密码因此不出现在 `ps` 里。本项目的
   设置里没有 `sslrootcert`，`verify-full` 部署按次传：
   `--config sslrootcert=/path/root.pem`（库会合并到连接之上）。显式的 `--connection` 或
   `--config-class` 优先。

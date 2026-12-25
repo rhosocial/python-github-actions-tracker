@@ -118,7 +118,7 @@
 }
 ```
 
-- 这些值来自镜像环境变量 `GHAT_BUILD_REVISION`、`GHAT_BUILD_NUMBER` 与 `GHAT_BUILD_BUILT_AT`，
+- 这些值来自镜像环境变量 `RHOSOCIAL_GHAT_BUILD_REVISION`、`RHOSOCIAL_GHAT_BUILD_NUMBER` 与 `RHOSOCIAL_GHAT_BUILD_BUILT_AT`，
   由 `images.yml` 在构建时传入；
 - 本地执行 `pip install -e .` 或自建镜像没有这些参数时，四个字段都是 `null`。**`null` 表示镜像没有构建标识，
   不是“旧版本”**；
@@ -131,15 +131,15 @@
 连接作用域是**每操作**的：控制器在读写数据库的那几行外 `async with self.connection()`，
 出块即还，适配层不再开请求级作用域。因此：
 
-- `GHAT_POOL_MAX`（默认 10）只需覆盖**并发 SQL 数**，不必覆盖并发请求数；
+- `RHOSOCIAL_GHAT_POOL_MAX`（默认 10）只需覆盖**并发 SQL 数**，不必覆盖并发请求数；
 - **等待 GitHub 不占连接**：`wait_for_run` 的 300 秒、日志下载、重试 sleep、空闲的 MCP 会话都不持连接；
 - 池饱和时先在 `ci_status.health.pool` 看 `acquire_timeouts` 是否增长，再决定是否调大池子。
 
 Webhook 触发的日志采集是一个持久化队列，不再是进程内执行器：投递只插入一行
-（`ghat_capture_jobs`）就回 GitHub。任一设置 `GHAT_CAPTURE_WORKER_ENABLED=1` 的进程里的
+（`ghat_capture_jobs`）就回 GitHub。任一设置 `RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED=1` 的进程里的
 worker 在租约下领取任务（`SKIP LOCKED`，两个进程不会下载同一目标），执行期间续租，
-失败按退避重试，超过 `GHAT_CAPTURE_MAX_ATTEMPTS` 后 `dropped`。`GHAT_CAPTURE_WORKERS`
-限制每进程的循环数，`GHAT_CAPTURE_RETENTION_DAYS`（默认 7）限制已结束行的保留时长。
+失败按退避重试，超过 `RHOSOCIAL_GHAT_CAPTURE_MAX_ATTEMPTS` 后 `dropped`。`RHOSOCIAL_GHAT_CAPTURE_WORKERS`
+限制每进程的循环数，`RHOSOCIAL_GHAT_CAPTURE_RETENTION_DAYS`（默认 7）限制已结束行的保留时长。
 `ci_status.health.capture` 与 `capture_status` 报告各状态计数、最老 pending 等待、
 过期租约和终止原因；`GET /api/v1/capture/queue` 分页列出队列行，管理页可以重新入队或放弃。
 重启会续作：租约到期后由其它 worker 重新领取。
@@ -148,7 +148,7 @@ worker 在租约下领取任务（`SKIP LOCKED`，两个进程不会下载同一
 
 | `Pool stats` | 含义 | 处理 |
 |---|---|---|
-| `in_use` 接近 `max_size` | **饱和**：并发 SQL 确实超过了连接池容量 | 调大 `GHAT_POOL_MAX`，或减少并发数据库操作 |
+| `in_use` 接近 `max_size` | **饱和**：并发 SQL 确实超过了连接池容量 | 调大 `RHOSOCIAL_GHAT_POOL_MAX`，或减少并发数据库操作 |
 | `available=0` 且 `in_use ≤ 1` | **连接许可泄漏**：等待不会恢复，只能重启 | 重启容器；读这个指标的调用自身占一条连接，所以 `in_use=0` 永远不会成立。这是 1.0.0.dev1 之前版本的缺陷，`python-activerecord` 的 `a55ebbd9` 已修复 |
 
 ## 更新或替换 PAT
@@ -267,14 +267,14 @@ docker compose exec web rhosocial-github-actions-tracker-db drop --yes
 docker compose -f docker-compose.yml -f docker-compose.bundled.yml down -v
 ```
 
-`drop` 只删除 `GHAT_DB_NAME` 指向的数据库，并拒绝删除 `--maintenance-db`，默认值为 `postgres`。
+`drop` 只删除 `RHOSOCIAL_GHAT_DB_NAME` 指向的数据库，并拒绝删除 `--maintenance-db`，默认值为 `postgres`。
 `reset` 会连同凭据行一起清空。要恢复自动注入，可以执行：
 
 ```bash
 docker compose run --rm -e GHAT_INITDB=force init
 ```
 
-执行前请确认 `GHAT_DB_HOST` 与 `GHAT_DB_NAME` 指向正确的环境。
+执行前请确认 `RHOSOCIAL_GHAT_DB_HOST` 与 `RHOSOCIAL_GHAT_DB_NAME` 指向正确的环境。
 
 `stats` 统计行数，`usage` 统计存储占用。行数无法换算为字节，PostgreSQL 使用自己的方式度量存储，
 包括 TOAST、索引与空闲空间；只有 introspector 知道这些信息。`usage` 的行数同样是 planner 的估算，

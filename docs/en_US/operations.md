@@ -25,17 +25,17 @@ has arrived, the second is the normal per-repository binding mode.
 
 Connections are borrowed per database operation, not per request: each controller
 method wraps its SQL in `async with self.connection()` and returns the permit on
-exit. `GHAT_POOL_MAX` (default 10) only has to cover concurrent SQL, not concurrent
+exit. `RHOSOCIAL_GHAT_POOL_MAX` (default 10) only has to cover concurrent SQL, not concurrent
 requests. Waiting on GitHub, log downloads, retry sleeps and idle MCP sessions hold
 no connection at all. Check `ci_status.health.pool` before enlarging the pool.
 
 Webhook-triggered log capture is a persistent queue, not an in-process executor:
 a delivery only inserts a row (`ghat_capture_jobs`) and answers GitHub. A worker
-in any process with `GHAT_CAPTURE_WORKER_ENABLED=1` claims rows under a lease
+in any process with `RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED=1` claims rows under a lease
 (`SKIP LOCKED`, so two processes never download the same target), heartbeats while
-it works, and retries with backoff up to `GHAT_CAPTURE_MAX_ATTEMPTS` before the
-row is `dropped`. `GHAT_CAPTURE_WORKERS` bounds the loops per process;
-`GHAT_CAPTURE_RETENTION_DAYS` (default 7) bounds how long finished rows stay.
+it works, and retries with backoff up to `RHOSOCIAL_GHAT_CAPTURE_MAX_ATTEMPTS` before the
+row is `dropped`. `RHOSOCIAL_GHAT_CAPTURE_WORKERS` bounds the loops per process;
+`RHOSOCIAL_GHAT_CAPTURE_RETENTION_DAYS` (default 7) bounds how long finished rows stay.
 `ci_status.health.capture` and `capture_status` report per-state counts, the
 oldest pending wait, expired leases and terminal reasons; `GET /api/v1/capture/queue`
 pages the rows and the admin page can re-queue or drop one. A restart resumes:
@@ -193,7 +193,7 @@ The connection model is above; this table is only for interpreting the numbers:
 
 | `Pool stats` | Meaning | Action |
 |---|---|---|
-| `in_use` near `max_size` | saturation: concurrent SQL exceeds the pool | raise `GHAT_POOL_MAX`, or reduce concurrent database work |
+| `in_use` near `max_size` | saturation: concurrent SQL exceeds the pool | raise `RHOSOCIAL_GHAT_POOL_MAX`, or reduce concurrent database work |
 | `available=0` and `in_use ≤ 1` | a pool permit leak — waiting will not recover, restart | restart the container. The call reading this metric itself holds one connection, so `in_use=0` can never occur. Fixed in `python-activerecord`'s `a55ebbd9` |
 
 ## How the service learns CI is running

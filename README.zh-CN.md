@@ -74,9 +74,12 @@ opencode:  "mcp": { "github-actions-tracker": { "type": "remote", "url": "…", 
 cmd mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp      # Command Code
 ```
 
-配置了 `GHAT_API_KEY` 时，Claude Code / Command Code 加
+配置了 `RHOSOCIAL_GHAT_API_KEY` 时，Claude Code / Command Code 加
 `--header "Authorization: Bearer <key>"`，Codex 用 `bearer_token_env_var`，
 OpenCode 用 `Authorization` 头并写 `oauth: false`。
+
+应用读取的变量名统一为 `<BRAND>_GHAT_<FIELD>`（`<BRAND>` 取自 `APP_BRAND`，默认
+`RHOSOCIAL`）；无品牌前缀的 `GHAT_<FIELD>` 旧名在本次发布仍作为别名接受。
 
 ## 细节在哪里
 

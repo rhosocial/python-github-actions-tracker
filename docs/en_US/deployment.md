@@ -123,7 +123,7 @@ the schema still arrives on first boot.
 
 ### 2. Is the database connection over a public network?
 
-`GHAT_DB_SSLMODE=prefer` (the default) encrypts when the server offers it and does
+`RHOSOCIAL_GHAT_DB_SSLMODE=prefer` (the default) encrypts when the server offers it and does
 not prove the server is who it claims. That is fine on a private link. Across the internet
 — any managed database, anything in another datacentre — use `verify-full` with the CA
 bundle and a host that is a *name* the certificate is issued for. An IP address cannot be
@@ -176,8 +176,8 @@ than an honest gap.
 ### 4. Who can reach the MCP listener
 
 - **Local or on a private network**: no certificate, no API key. Leave
-  `GHAT_API_KEY` empty; the listener warns at startup and serves.
-- **Public, or shared inside an organisation**: set `GHAT_API_KEY` — every MCP and
+  `RHOSOCIAL_GHAT_API_KEY` empty; the listener warns at startup and serves.
+- **Public, or shared inside an organisation**: set `RHOSOCIAL_GHAT_API_KEY` — every MCP and
   REST call then needs `Authorization: Bearer <key>` — and put TLS in front of port 8001
   the same way the webhook listener has it. An open MCP endpoint is an open
   `trigger_workflow`: every caller spends **your** CI minutes.
@@ -185,13 +185,13 @@ than an honest gap.
 ## TLS
 
 TLS material lives outside the image: mount a directory at `/certs` and point
-`GHAT_WEBHOOK_SSL_CERTFILE` / `_KEYFILE` at the two files inside it. GitHub
+`RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE` / `_KEYFILE` at the two files inside it. GitHub
 requires an HTTPS callback for webhooks.
 
 Each listener terminates TLS on its own name, so a deployment that gives REST
 and MCP hostnames of their own can encrypt them too — they carry the API key and
 one of them can trigger CI, which plain HTTP does not suit. The three pairs are
-`GHAT_WEBHOOK_SSL_*`, `GHAT_REST_SSL_*` and `GHAT_MCP_SSL_*`; the certificate
+`RHOSOCIAL_GHAT_WEBHOOK_SSL_*`, `RHOSOCIAL_GHAT_REST_SSL_*` and `RHOSOCIAL_GHAT_MCP_SSL_*`; the certificate
 file is the same one in all three slots in the common case, because a
 multi-name certificate covers every hostname the deployment publishes.
 
@@ -205,8 +205,8 @@ things: the allowlist the SDK enforces on `Host` and `Origin` (a DNS-rebinding
 guard, and loopback-only until someone fills it), and the OAuth `resource`
 identifier when a verifier is configured. Without it, a public MCP deployment
 answers **`421 Invalid Host header`** on every request while `/readyz` stays
-green — a failure that logs on neither side. `GHAT_MCP_ALLOWED_HOSTS` and
-`GHAT_MCP_ALLOWED_ORIGINS` override the derivation for reverse proxies and
+green — a failure that logs on neither side. `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` and
+`RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` override the derivation for reverse proxies and
 multi-entry deployments.
 
 ### GitHub will not deliver to an IPv6-only hostname
@@ -232,19 +232,19 @@ worth less than the reason it would have given.
 | `key_unreadable` / `key_not_a_key` | the key file is absent or unparseable; an *encrypted* key says so by name | decrypt it as part of the deployment |
 | `key_mismatch` | the key and the certificate carry different public keys | the commonest accident: a renewed certificate with the old key |
 | `cert_expired` / `cert_not_yet_valid` | outside the validity window (`not_yet_valid` names the clock) | renew, or check the machine's time |
-| `cert_expiring` | within `GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS` (default 30) | renew on your schedule |
-| `cert_hostname_mismatch` | the names the certificate covers do not include the configured host | issue for the host, or set `GHAT_WEBHOOK_SSL_HOSTNAME` |
-| `cert_chain_unverified` | no path to a trusted root — the wording separates self-signed from a missing intermediate | serve the full chain. The check builds it out of the intermediates in the file, so a chain ending in a *cross-signed* root verifies against the parent the machine already trusts; setting `GHAT_WEBHOOK_SSL_CAFILE` is the workaround for a deployment that cannot wait for that, at the cost of trusting the served root as its own anchor |
+| `cert_expiring` | within `RHOSOCIAL_GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS` (default 30) | renew on your schedule |
+| `cert_hostname_mismatch` | the names the certificate covers do not include the configured host | issue for the host, or set `RHOSOCIAL_GHAT_WEBHOOK_SSL_HOSTNAME` |
+| `cert_chain_unverified` | no path to a trusted root — the wording separates self-signed from a missing intermediate | serve the full chain. The check builds it out of the intermediates in the file, so a chain ending in a *cross-signed* root verifies against the parent the machine already trusts; setting `RHOSOCIAL_GHAT_WEBHOOK_SSL_CAFILE` is the workaround for a deployment that cannot wait for that, at the cost of trusting the served root as its own anchor |
 | `cert_revoked` / `cert_revocation_unknown` | a responder said revoked / could not be reached | reissue; `unknown` never blocks |
 | `cert_weak_algorithm` | RSA under 2048, ECC under 256, or a SHA-1 signature | renew; this one is a note, not a warning |
 
-Hostname checking needs a hostname: `GHAT_WEBHOOK_SSL_HOSTNAME` first, then
-the host in `GHAT_PUBLIC_BASE_URL`, then `GHAT_WEBHOOK_URL`. With none
+Hostname checking needs a hostname: `RHOSOCIAL_GHAT_WEBHOOK_SSL_HOSTNAME` first, then
+the host in `RHOSOCIAL_GHAT_PUBLIC_URL`, then `RHOSOCIAL_GHAT_WEBHOOK_URL`. With none
 of the three, the check is skipped rather than guessing one.
 
 Revocation is off by default — it is the only check that touches the network
-from the startup path. `GHAT_WEBHOOK_SSL_CRLFILE` reads a local list;
-`GHAT_WEBHOOK_SSL_CHECK_OCSP=1` asks the certificate's responder with a
+from the startup path. `RHOSOCIAL_GHAT_WEBHOOK_SSL_CRLFILE` reads a local list;
+`RHOSOCIAL_GHAT_WEBHOOK_SSL_CHECK_OCSP=1` asks the certificate's responder with a
 3-second bound and soft-fails.
 
 ```bash
@@ -285,7 +285,7 @@ scrape_configs:
       - targets: ["tracker-web:8000"]
 ```
 
-The service keeps to its own schema. `GHAT_DB_SCHEMA` (default `ghat`) is applied as a libpq startup option,
+The service keeps to its own schema. `RHOSOCIAL_GHAT_DB_SCHEMA` (default `ghat`) is applied as a libpq startup option,
 `-c search_path=<schema>,public`, so every query, DDL statement and partition plan resolves there without
 naming it; `public` stays second so extension objects remain reachable. `db init` creates the schema when it is
-not `public`. A database that still keeps its tables in `public` sets `GHAT_DB_SCHEMA=public`.
+not `public`. A database that still keeps its tables in `public` sets `RHOSOCIAL_GHAT_DB_SCHEMA=public`.

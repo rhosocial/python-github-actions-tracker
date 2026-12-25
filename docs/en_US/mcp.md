@@ -7,14 +7,14 @@ next. REST and CLI are described in [REST interface](rest.md) and [The CLI](cli.
 ## Endpoint and authentication
 
 - Endpoint: `http://127.0.0.1:8001/mcp`, Streamable HTTP; with TLS, `https://<host>:8001/mcp`.
-- Authentication: with `GHAT_API_KEY` set, every request carries `Authorization: Bearer <key>`. Comparison
+- Authentication: with `RHOSOCIAL_GHAT_API_KEY` set, every request carries `Authorization: Bearer <key>`. Comparison
   is constant-time; the SDK rejects a wrong token with `401`.
-- With `GHAT_OAUTH_ISSUER` set, the endpoint verifies an access token from that issuer instead (JWKS,
-  locally, with `GHAT_OAUTH_AUDIENCE` as the audience). Each tool then needs the scope listed below.
+- With `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set, the endpoint verifies an access token from that issuer instead (JWKS,
+  locally, with `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` as the audience). Each tool then needs the scope listed below.
 - An empty key and no issuer disables authentication and warns at startup. Use it only on a trusted
   network, never on the public internet.
 - The delegated tools (`delegated_request`, `delegated_wait`, `delegated_purposes`, `delegated_status`,
-  `request_repo_management`) are offered only when `GHAT_DELEGATED_WEB_URL` names the browser endpoint
+  `request_repo_management`) are offered only when `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` names the browser endpoint
   that can open the links they issue.
 
 ## Tools, inputs and outputs
@@ -98,7 +98,7 @@ the terminal reasons), one page of `jobs` under `state` / `limit` / `offset`, an
 - The queue never stores log text or a credential; a row shows its target, attempts, lease owner and
   expiry, and the last reason.
 - `expired_leases` that stays high means workers die before their heartbeat; `dropped` means a row
-  exhausted `GHAT_CAPTURE_MAX_ATTEMPTS`.
+  exhausted `RHOSOCIAL_GHAT_CAPTURE_MAX_ATTEMPTS`.
 - The tool is read-only. To retry one dropped target, call `get_job(refresh_logs=true)` for its job, or
   use the queue's management routes (see [REST interface](rest.md#capture-queue)).
 - The tool answers `service_unavailable` when this process has no queue configured.
@@ -132,7 +132,7 @@ Rules that hold for all three:
 - **`add_pat` does not overwrite.** An alias that already exists is refused with `conflict`; the caller
   must issue `update_pat` for a credential the user already owns, or choose a different alias.
 - **Sensitive decisions require a recent sign-in.** The page checks the token's `auth_time` against
-  `GHAT_DELEGATED_STEP_UP_MAX_AGE` (300 seconds by default) and, when `GHAT_DELEGATED_STEP_UP_ACR` is
+  `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_MAX_AGE` (300 seconds by default) and, when `RHOSOCIAL_GHAT_DELEGATED_STEP_UP_ACR` is
   set, the token's `acr`. A stale session is redirected to re-authenticate and comes back to the same
   pending link; nothing is decided on the way.
 - **The decision and the audit stay on the server.** `ghat_delegation_events` records issue, view,
@@ -174,11 +174,11 @@ back-channel: the request cannot be sent, and the tool answer simply carries `ur
 `purpose_label` and `expires_at` without an `elicitation` field. That is the normal path, not a
 degraded one. Do not promise a host-side dialog in a prompt or an integration guide; show the URL.
 
-A deployment that wants the host to present the link sets `GHAT_MCP_BACKCHANNEL=1`: the endpoint then
+A deployment that wants the host to present the link sets `RHOSOCIAL_GHAT_MCP_BACKCHANNEL=1`: the endpoint then
 serves the stateful 2025-era session transport (`initialize` → `2025-11-25`, `Mcp-Session-Id`, a GET
 stream) and a capable client receives the elicitation. Sessions live in the process, so run one worker
 or route a client to the worker holding its session; a proxy must not buffer either SSE stream; and
-`GHAT_MCP_SESSION_IDLE_TIMEOUT` must outlast `delegated_wait`, or the session is discarded mid-call.
+`RHOSOCIAL_GHAT_MCP_SESSION_IDLE_TIMEOUT` must outlast `delegated_wait`, or the session is discarded mid-call.
 The completion notification goes only to the session that was actually shown the link, once.
 
 The decision itself is unaffected either way: it happens on the page, against the signed-in session,
@@ -303,7 +303,7 @@ one you care about. When triggering such a repo, pass the branch name explicitly
 
 ## Waiting and budgets
 
-`wait_for_run` is a bounded long poll: 45 seconds by default, capped by `GHAT_WAIT_MAX_SECONDS`
+`wait_for_run` is a bounded long poll: 45 seconds by default, capped by `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS`
 (default 300). `timed_out` means “still running”, not failure.
 
 `wait_for_job` is the matrix case: it stops at the first candidate that finishes instead of waiting
@@ -327,7 +327,7 @@ from `next_offset` rather than assuming one call returned everything.
 ## Connecting coding agents
 
 All four clients support Streamable HTTP and a static Bearer header. The examples point at one
-deployment running locally without an API key. In an OAuth deployment (`GHAT_OAUTH_ISSUER` set) the
+deployment running locally without an API key. In an OAuth deployment (`RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set) the
 client uses its own OAuth flow and needs a grant that carries the scopes listed above; the static
 header examples below then do not apply.
 
@@ -336,7 +336,7 @@ header examples below then do not apply.
 ```bash
 claude mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp
 claude mcp add --transport http github-actions-tracker https://tracker.example.com:8001/mcp \
-  --header "Authorization: Bearer <GHAT_API_KEY>"
+  --header "Authorization: Bearer <RHOSOCIAL_GHAT_API_KEY>"
 ```
 
 `type` must be written explicitly as `http` (alias `streamable-http`); a `url` without it is treated
@@ -351,7 +351,7 @@ url = "http://127.0.0.1:8001/mcp"
 # with TLS and a key:
 [mcp_servers.github-actions-tracker]
 url = "https://tracker.example.com:8001/mcp"
-bearer_token_env_var = "GHAT_API_KEY"
+bearer_token_env_var = "RHOSOCIAL_GHAT_API_KEY"
 tool_timeout_sec = 120
 ```
 
@@ -368,14 +368,14 @@ tool_timeout_sec = 120
       "url": "http://127.0.0.1:8001/mcp",
       "enabled": true,
       "oauth": false,
-      "headers": { "Authorization": "Bearer {env:GHAT_API_KEY}" }
+      "headers": { "Authorization": "Bearer {env:RHOSOCIAL_GHAT_API_KEY}" }
     }
   }
 }
 ```
 
 `oauth: false` is required; otherwise a `401` sends OpenCode into a browser discovery flow.
-`{env:GHAT_API_KEY}` expands from the process environment; a desktop launch may not see a shell's
+`{env:RHOSOCIAL_GHAT_API_KEY}` expands from the process environment; a desktop launch may not see a shell's
 temporary variables.
 
 ### Command Code

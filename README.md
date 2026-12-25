@@ -84,9 +84,12 @@ opencode:  "mcp": { "github-actions-tracker": { "type": "remote", "url": "…", 
 cmd mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp      # Command Code
 ```
 
-With `GHAT_API_KEY` set, add `--header "Authorization: Bearer <key>"`
+With `RHOSOCIAL_GHAT_API_KEY` set, add `--header "Authorization: Bearer <key>"`
 (Claude Code, Command Code), `bearer_token_env_var` (Codex) or an
 `Authorization` header with `oauth: false` (OpenCode).
+
+Every application setting is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_BRAND` (default
+`RHOSOCIAL`), and the pre-brand `GHAT_<FIELD>` names are accepted as aliases for one release.
 
 Two tools issue a link instead of acting: `delegated_request` (bind a first PAT with purpose
 `add_pat`, or replace a stored one with `update_pat`) and `request_repo_management` (register or
@@ -123,7 +126,7 @@ and the default MCP endpoint does not have one: it is stateless Streamable HTTP
 (protocol revision 2026-07-28), a single exchange with no session and no way
 back. So **by default the tool returns the URL**, even when the client
 advertises the capability. A deployment that wants the host to present the link
-sets `GHAT_MCP_BACKCHANNEL=1`, which serves the stateful 2025-era transport
+sets `RHOSOCIAL_GHAT_MCP_BACKCHANNEL=1`, which serves the stateful 2025-era transport
 (`initialize` → `2025-11-25`, `Mcp-Session-Id`, a GET stream) instead. That mode
 changes the deployment shape:
 
@@ -131,11 +134,11 @@ changes the deployment shape:
   worker that holds its session (another worker answers `404`);
 - a proxy must not buffer either SSE stream, and its read timeout must cover the
   longest wait;
-- `GHAT_MCP_SESSION_IDLE_TIMEOUT` (default 1800 s) must outlast
-  `delegated_wait` (`GHAT_WAIT_MAX_SECONDS`, default 300 s), or the session —
+- `RHOSOCIAL_GHAT_MCP_SESSION_IDLE_TIMEOUT` (default 1800 s) must outlast
+  `delegated_wait` (`RHOSOCIAL_GHAT_WAIT_MAX_SECONDS`, default 300 s), or the session —
   and with it the back channel — is discarded mid-call; startup warns when it
   is too short;
-- the delegated tools still need `GHAT_DELEGATED_WEB_URL`, or the switch has
+- the delegated tools still need `RHOSOCIAL_GHAT_DELEGATED_WEB_URL`, or the switch has
   nothing to carry (startup warns).
 
 Either way, show the origin, never open the link automatically, and never

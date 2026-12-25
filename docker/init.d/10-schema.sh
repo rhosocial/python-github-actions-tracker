@@ -15,19 +15,20 @@
 # re-running by hand or with GHAT_INITDB=force is safe.
 #
 # The backend CLI reads its connection from POSTGRES_*, while this project names
-# the same values GHAT_DB_*. Mapping them here keeps one vocabulary on each side
-# instead of teaching either of them a second set of names. The password goes
-# through the environment, never through an argument.
+# the same values RHOSOCIAL_GHAT_DB_* (branded) or GHAT_DB_* (the pre-brand
+# spelling, accepted for one release). Mapping them here keeps one vocabulary on
+# each side instead of teaching either of them a second set of names. The
+# password goes through the environment, never through an argument.
 set -eu
 
 echo "github-actions-tracker init: applying the schema's named queries"
 
-POSTGRES_HOST="${GHAT_DB_HOST:-localhost}"
-POSTGRES_PORT="${GHAT_DB_PORT:-5432}"
-POSTGRES_DATABASE="${GHAT_DB_NAME:-test_db}"
-POSTGRES_USER="${GHAT_DB_USER:-root}"
-POSTGRES_PASSWORD="${GHAT_DB_PASSWORD:-password}"
-POSTGRES_SSL="${GHAT_DB_SSLMODE:-prefer}"
+POSTGRES_HOST="${RHOSOCIAL_GHAT_DB_HOST:-${GHAT_DB_HOST:-localhost}}"
+POSTGRES_PORT="${RHOSOCIAL_GHAT_DB_PORT:-${GHAT_DB_PORT:-5432}}"
+POSTGRES_DATABASE="${RHOSOCIAL_GHAT_DB_NAME:-${GHAT_DB_NAME:-test_db}}"
+POSTGRES_USER="${RHOSOCIAL_GHAT_DB_USER:-${GHAT_DB_USER:-root}}"
+POSTGRES_PASSWORD="${RHOSOCIAL_GHAT_DB_PASSWORD:-${GHAT_DB_PASSWORD:-password}}"
+POSTGRES_SSL="${RHOSOCIAL_GHAT_DB_SSLMODE:-${GHAT_DB_SSLMODE:-prefer}}"
 export POSTGRES_HOST POSTGRES_PORT POSTGRES_DATABASE POSTGRES_USER \
     POSTGRES_PASSWORD POSTGRES_SSL
 

@@ -68,7 +68,7 @@ get_run_failed_logs(run_id)          整个 run 中失败 job 的失败 step，�
 | 路径 | 何时触发 | 重试 | 拿不到时 |
 |---|---|---|---|
 | **读路径** | 窗口内的读取请求、`get_job(refresh_logs=true)` | 6 次，间隔 60 秒（404/502/503 视为"归档还没好"同样重试） | 如实报告 `steps_without_logs` 与原因 |
-| **webhook 采集** | run 完成的投递 | 单次下载内 3 次，间隔 5 秒（`GHAT_CAPTURE_WEBHOOK_RETRIES` / `..._RETRY_DELAY_SECONDS`）；队列行本身按退避重试，上限 `GHAT_CAPTURE_MAX_ATTEMPTS` | 行退避后 `dropped`，在 `ci_status.health.capture` 可见，可由窗口内的读请求或重新入队修复 |
+| **webhook 采集** | run 完成的投递 | 单次下载内 3 次，间隔 5 秒（`RHOSOCIAL_GHAT_CAPTURE_WEBHOOK_RETRIES` / `..._RETRY_DELAY_SECONDS`）；队列行本身按退避重试，上限 `RHOSOCIAL_GHAT_CAPTURE_MAX_ATTEMPTS` | 行退避后 `dropped`，在 `ci_status.health.capture` 可见，可由窗口内的读请求或重新入队修复 |
 
 webhook 采集是持久化队列（`ghat_capture_jobs`）：投递只验签、落库、入队就回 GitHub，
 另一个进程里的 worker 在租约下领取并下载。`ci_status.health.capture` 与 `capture_status`

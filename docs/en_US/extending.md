@@ -23,7 +23,7 @@ controllers/   flows, and the only place ORM queries are written
 services/      abilities, wrapped by protocol; github/ holds the one payload translator
 models/        the leaf: table mapping, relations, state machines, row validation
 views.py       what the adapters shape
-config.py      settings from GHAT_* environment variables
+config.py      settings from RHOSOCIAL_GHAT_* environment variables
 database.py    the connection pool and the per-request scope
 container.py   the composition root
 ```

@@ -47,13 +47,13 @@ Single container: mount the `init.d` directory, or the first boot fails explicit
 docker run -d --name tracker-web --restart unless-stopped \
   -v "$PWD/docker/init.d:/docker-entrypoint-init.d:ro" \
   -v /path/to/certs:/certs:ro \
-  -e GHAT_DB_HOST=<db-host> -e GHAT_DB_PORT=5432 \
-  -e GHAT_DB_USER=<user> -e GHAT_DB_PASSWORD=<password> \
-  -e GHAT_DB_NAME=github_actions_tracker \
-  -e GHAT_API_KEY=<bearer> \
+  -e RHOSOCIAL_GHAT_DB_HOST=<db-host> -e RHOSOCIAL_GHAT_DB_PORT=5432 \
+  -e RHOSOCIAL_GHAT_DB_USER=<user> -e RHOSOCIAL_GHAT_DB_PASSWORD=<password> \
+  -e RHOSOCIAL_GHAT_DB_NAME=github_actions_tracker \
+  -e RHOSOCIAL_GHAT_API_KEY=<bearer> \
   -e GHAT_BOOTSTRAP_PAT=<fine-grained-pat> \
-  -e GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem \
-  -e GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem \
+  -e RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem \
+  -e RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem \
   registry.cn-shanghai.aliyuncs.com/vistart_public/github-actions-tracker:latest   # domestic China
   # docker.io/vistart/github-actions-tracker:latest                               # everywhere else
 ```
@@ -115,7 +115,7 @@ curl -k https://127.0.0.1:18080/readyz        # {"status":"ready",...}
 Docker is not required. The native install is the same service with the same behavior; the differences
 are who triggers the first initialization, and who supervises the long-running processes.
 
-Everything in the compose `environment:` block comes from `GHAT_*` environment variables, read by
+Everything in the compose `environment:` block comes from `RHOSOCIAL_GHAT_*` environment variables, read by
 both entry points: the database coordinates, the API key, the webhook callback address, the TLS paths
 and the PAT name. There is no config file, no init directory and no data volume. `docker/stack.env.example`
 is still a ready-made checklist.
@@ -164,7 +164,7 @@ WantedBy=multi-user.target
 ```
 
 Use the same unit with `ExecStart=... serve mcp` for the MCP listener. `EnvironmentFile` is where the
-`GHAT_*` values live, the native equivalent of `docker/stack.env`, and it belongs in the same
+`RHOSOCIAL_GHAT_*` values live, the native equivalent of `docker/stack.env`, and it belongs in the same
 “not committed” category.
 
 ---
@@ -253,7 +253,7 @@ Two practical notes for a NAS:
 
 - **Memory is the constraint, not CPU.** The service is two `serve` processes plus PostgreSQL; 2 GB is
   the comfortable floor for both in one box. If the NAS is the database host too, either give PostgreSQL
-  a small `shared_buffers` or point `GHAT_DB_*` at a database somewhere else — the service does not care
+  a small `shared_buffers` or point `RHOSOCIAL_GHAT_DB_*` at a database somewhere else — the service does not care
   where the database is.
 - **Do not put the log volume on a spinning disk you also use for backups.** The log tables are the
   biggest thing this service writes, and `db partitions --drop-before` is cheap only when the filesystem
@@ -283,34 +283,39 @@ When several containers share one database, only one of them should initialize; 
 
 ## Environment variables
 
-`GHAT_PUBLIC_BASE_URL` is the external address used for the absolute action URLs MCP returns, and the
+`RHOSOCIAL_GHAT_PUBLIC_URL` is the external address used for the absolute action URLs MCP returns, and the
 default prefix for the webhook callback URL.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `GHAT_DB_HOST/PORT` | `localhost:5432` (`postgres:5432` in compose) | PostgreSQL coordinates |
-| `GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | database account and name |
-| `GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
-| `GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
-| `GHAT_POOL_MIN/MAX` | `1` / `10` | pool scoped per database operation; long waits hold none; see [the pool](operations.md#connections-and-webhook-capture) |
-| `GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup), mandatory on the public internet. Not consulted under `GHAT_IDENTITY_SYSTEM=agentplane` |
-| `GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST listener |
-| `GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP listener |
-| `GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
+| `RHOSOCIAL_GHAT_DB_HOST/PORT` | `localhost:5432` (`postgres:5432` in compose) | PostgreSQL coordinates |
+| `RHOSOCIAL_GHAT_DB_USER/PASSWORD/NAME` | `root` / `password` / `test_db` | database account and name |
+| `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
+| `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
+| `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | pool scoped per database operation; long waits hold none; see [the pool](operations.md#connections-and-webhook-capture) |
+| `RHOSOCIAL_GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup), mandatory on the public internet. Not consulted under `RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane` |
+| `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST listener |
+| `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP listener |
+| `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
 | *(webhook secret)* | — | **Not an environment variable.** Each repository stores its own secret in `ghat_repo_webhook_secrets`; create or rotate it with `webhook rotate-secret --name owner/repo`, which also pushes it to the hook. A repository without one is refused with `secret_not_configured` |
-| `GHAT_WEBHOOK_URL` | empty | default callback URL for creating a webhook |
-| `GHAT_PUBLIC_URL` | empty | the deployment's absolute URL: prefix for action URLs, default basis of the MCP resource, certificate hostname source |
-| `GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) / `local` (static key). Unset: an issuer means `agentplane`, anything else `local` |
-| `GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens are verified locally; required for `agentplane` |
-| `GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
-| `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
-| `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp` | this surface's RFC 8707 resource identifier; also the basis of the MCP Host/Origin allowlist |
-| `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook fullchain and key paths; empty means plain HTTP |
-| `GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed webhook events |
-| `GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call (`timeout_seconds` defaults to 45 seconds); reported `p50`/`p90` and `suggested_timeout_seconds` follow it |
-| `GHAT_LOG_CAPTURE` | `1` | whether to capture step logs; `0/false/no/off` reads the merged job text instead |
-| `GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | how long after completion a capture is still attempted. The value is **measured**, not promised by GitHub; a larger value only retrieves more |
-| `GHAT_LOG_LEVEL` | `INFO` | log level; logs go to stdout/stderr |
+| `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL for creating a webhook |
+| `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's absolute URL: prefix for action URLs, default basis of the MCP resource, certificate hostname source |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) / `local` (static key). Unset: an issuer means `agentplane`, anything else `local` |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens are verified locally; required for `agentplane` |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
+| `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` | `<RHOSOCIAL_GHAT_PUBLIC_URL>/mcp` | this surface's RFC 8707 resource identifier; also the basis of the MCP Host/Origin allowlist |
+| `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook fullchain and key paths; empty means plain HTTP |
+| `RHOSOCIAL_GHAT_DEFAULT_EVENTS` | `workflow_run,workflow_job` | subscribed webhook events |
+| `RHOSOCIAL_GHAT_WAIT_MAX_SECONDS` | `300` | ceiling for one `wait_for_run` or `wait_for_job` call (`timeout_seconds` defaults to 45 seconds); reported `p50`/`p90` and `suggested_timeout_seconds` follow it |
+| `RHOSOCIAL_GHAT_LOG_CAPTURE` | `1` | whether to capture step logs; `0/false/no/off` reads the merged job text instead |
+| `RHOSOCIAL_GHAT_LOG_CAPTURE_WINDOW_MINUTES` | `60` | how long after completion a capture is still attempted. The value is **measured**, not promised by GitHub; a larger value only retrieves more |
+| `RHOSOCIAL_GHAT_LOG_LEVEL` | `INFO` | log level; logs go to stdout/stderr |
+
+Every application variable is `<BRAND>_GHAT_<FIELD>` (`<BRAND>` from `APP_BRAND`,
+default `RHOSOCIAL`); the pre-brand `GHAT_<FIELD>` names are accepted as aliases for one
+release. The container-orchestration variables (`GHAT_INITDB`, `GHAT_LEGACY`,
+`GHAT_BOOTSTRAP_*`) are not app settings and keep their spelling.
 
 > **Credentials never reach the logs**: redaction is the ORM's job. SQL parameter lines are
 > written only at `DEBUG` (invisible at `INFO`), and unnamed positional parameters render as
@@ -328,20 +333,20 @@ default prefix for the webhook callback URL.
 | `GHAT_IMAGE` | published image | the image compose uses; set to `github-actions-tracker:local` for a local build |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | host-published webhook port (18080 in the container) |
 | `GHAT_MCP_PORT_HOST` | `8001` | host-published MCP port (8001 in the container) |
-| `GHAT_OAUTH_ISSUER`, `GHAT_OAUTH_AUDIENCE` | deprecated | aliases of `GHAT_IDENTITY_OAUTH_ISSUER` / `GHAT_IDENTITY_OAUTH_AUDIENCE`; canonical names win when non-empty |
-| `GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status`; empty disables the endpoint |
-| `GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
-| `GHAT_RESOURCE_URL` | deprecated | alias of `GHAT_IDENTITY_RESOURCE`; canonical name wins when non-empty |
-| `GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |
-| `GHAT_MCP_ALLOWED_ORIGINS` | empty | extra allowed `Origin` values. Defaults to the derived resource origin; checked only when a request carries `Origin` |
+| `GHAT_OAUTH_ISSUER`, `GHAT_OAUTH_AUDIENCE` | deprecated | aliases of `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` / `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE`; canonical names win when non-empty |
+| `RHOSOCIAL_GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status`; empty disables the endpoint |
+| `RHOSOCIAL_GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
+| `GHAT_RESOURCE_URL` | deprecated | alias of `RHOSOCIAL_GHAT_IDENTITY_RESOURCE`; canonical name wins when non-empty |
+| `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |
+| `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` | empty | extra allowed `Origin` values. Defaults to the derived resource origin; checked only when a request carries `Origin` |
 
-`GHAT_PUBLIC_BASE_URL` is the deprecated alias of `GHAT_PUBLIC_URL`; it keeps
+`GHAT_PUBLIC_BASE_URL` is the deprecated alias of `RHOSOCIAL_GHAT_PUBLIC_URL`; it keeps
 working for one release, with the canonical name winning whenever it holds a
 non-empty value.
 
 ## Credential shape
 
-REST and MCP accept the **static operator key** (`GHAT_API_KEY`) when the
+REST and MCP accept the **static operator key** (`RHOSOCIAL_GHAT_API_KEY`) when the
 identity block selects `local`, or a **Keycloak-issued JWT** when it selects
 `agentplane`; in that mode the static key is not consulted at all. The web
 listener reads the user-app's `RHOSOCIAL_ACCESS` cookie and verifies it locally
@@ -365,8 +370,8 @@ cp <certificate directory>/privkey.pem  docker/certs/
 Then point the environment at the in-container paths:
 
 ```dotenv
-GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem
-GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem
+RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem
+RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem
 ```
 
 `docker-compose.yml` already mounts `./docker/certs` read-only at `/certs`. After renewal, replace the

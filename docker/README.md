@@ -72,9 +72,9 @@ mcp     serve mcp      MCP 8001（默认只绑 127.0.0.1）
 四个常驻服务等 `init` 以 `service_completed_successfully` 结束后才启动；`init` 失败
 （数据库不可达、建表失败、PAT 校验失败）时它们都不会启动。它们共用同一数据库与同一
 镜像，可以只起其中一个，也可以任意组合。采集队列的消费者默认只在 `webhook` 上开启
-（`GHAT_CAPTURE_WORKER_ENABLED`，其余服务默认 0）。
+（`RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED`，其余服务默认 0）。
 
-每个常驻服务各自持有一个连接池（`GHAT_POOL_MAX`，默认 10）。拆分部署时四个池之和
+每个常驻服务各自持有一个连接池（`RHOSOCIAL_GHAT_POOL_MAX`，默认 10）。拆分部署时四个池之和
 要低于 PostgreSQL 的 `max_connections`；单进程混合形态只算一份。
 
 ## 形态零：单用户、无反向代理
@@ -92,15 +92,15 @@ docker compose --env-file docker\stack.env up -d init rest mcp
 
 - **webhook 可选**：不起 `webhook` 就没有公网回调；`find_runs` / `get_run` 等读路径
   会按需回源 GitHub 补齐，功能不受影响，只是首次查询多一次往返。
-- 不开 `webhook` 时也不要做队列消费者：`GHAT_CAPTURE_WORKER_ENABLED=0`（默认）。
-- `GHAT_DELEGATED_WEB_URL` 留空，MCP 不提供委托工具；静态 bearer 足够单用户使用。
+- 不开 `webhook` 时也不要做队列消费者：`RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED=0`（默认）。
+- `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` 留空，MCP 不提供委托工具；静态 bearer 足够单用户使用。
 
 ## 形态一：外部 PostgreSQL（四个服务可任意组合）
 
 ```powershell
 # 1. 配置（两个文件都在 docker/ 下，均被 git 忽略）
 cp docker\stack.env.example docker\stack.env
-#     填 GHAT_API_KEY、数据库、PAT（webhook secret 见下文，不在这里）
+#     填 RHOSOCIAL_GHAT_API_KEY、数据库、PAT（webhook secret 见下文，不在这里）
 cp <证书目录>\fullchain.pem docker\certs\
 cp <证书目录>\privkey.pem  docker\certs\
 
@@ -112,7 +112,7 @@ curl https://<你的域名>:18080/readyz   # 就绪：含一次数据库往返
 docker compose logs -f init rest webhook web mcp
 ```
 
-`stack.env` 里以 `GHAT_DB_*` 指向外部数据库；`GHAT_DB_HOST` 不设时 compose
+`stack.env` 里以 `RHOSOCIAL_GHAT_DB_*` 指向外部数据库；`RHOSOCIAL_GHAT_DB_HOST` 不设时 compose
 默认用 `postgres`（只有一体化形态才有这个主机名），所以外置形态必须显式设置。
 
 ## 形态二：一体化 postgres:18
@@ -227,16 +227,16 @@ docker compose run --rm -e GHAT_INITDB=force init
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `GHAT_DB_*` | `postgres:5432` / `the tracker` | 数据库坐标；外置形态必须覆盖 |
-| `GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；公网必须设置 |
-| `GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听，容器内 |
-| `GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
-| `GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听，**固定 18080** |
+| `RHOSOCIAL_GHAT_DB_*` | `postgres:5432` / `the tracker` | 数据库坐标；外置形态必须覆盖 |
+| `RHOSOCIAL_GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；公网必须设置 |
+| `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听，容器内 |
+| `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
+| `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听，**固定 18080** |
 | *(webhook secret)* | — | **不是环境变量。** 每个仓库在 `ghat_repo_webhook_secrets`
   里有自己的 secret；用 `webhook rotate-secret --name owner/repo` 生成/轮换，
   它会同时推送到该仓库的 hook。没有 secret 的仓库会被以 `secret_not_configured` 拒绝。 |
-| `GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | `/certs/*.pem` | webhook 的 fullchain 与私钥；显式置空可走前置反代 |
-| `GHAT_PUBLIC_BASE_URL` | 空 | MCP action URL 的绝对前缀 |
+| `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | `/certs/*.pem` | webhook 的 fullchain 与私钥；显式置空可走前置反代 |
+| `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | MCP action URL 的绝对前缀 |
 | `GHAT_BOOTSTRAP_PAT[_FILE]` | 空 | 首次初始化注入的 PAT（由 `20-pat.sh` 读取） |
 | `GHAT_BOOTSTRAP_PAT_NAME` | `default` | 凭据别名 |
 | `GHAT_BOOTSTRAP_PROBE_REPO` | 空 | 验证 Actions 写权限的仓库 |
@@ -246,7 +246,7 @@ docker compose run --rm -e GHAT_INITDB=force init
 | `GHAT_INITDB` | `auto` | `auto` 首次启动执行 init.d / `force` 强制执行 / `skip` 关闭 |
 | `GHAT_INITDB_DIR` | `/docker-entrypoint-init.d` | init.d 脚本目录（compose 只读挂载） |
 | `GHAT_LEGACY` | `0` | `1` 等价于 `GHAT_INITDB=skip` |
-| `GHAT_LOG_LEVEL` | `INFO` | 日志级别；一律走 stdout |
+| `RHOSOCIAL_GHAT_LOG_LEVEL` | `INFO` | 日志级别；一律走 stdout |
 
 ## 备注
 
