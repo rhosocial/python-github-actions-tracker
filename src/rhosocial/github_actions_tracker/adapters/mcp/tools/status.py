@@ -16,6 +16,7 @@ no matter what the caller asks for.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -254,37 +255,50 @@ def _trigger_scope(
     names: list[str],
     workflows_by_repository: dict[str, list[Any]],
     *,
-    writable: bool,
+    writable: Mapping[str, bool | None],
+    has_credentials: bool,
 ) -> list[dict[str, Any]]:
-    """Report which repositories may be dispatched.
+    """Report which repositories may be dispatched, one measurement each.
 
-    One gate: the bound credential must carry Actions write. Nothing else
-    authorizes or refuses a dispatch, so reporting anything more would invent a
-    second gate that does not exist.
+    The gate is the credential's measured Actions write **on that repository**.
+    ``None`` means nobody measured it -- unknown is not permission; a measured
+    ``False`` is a refusal.
 
     Args:
         names: ``owner/repo`` names to report on.
         workflows_by_repository: Each repository's workflows, as the service
             returned them (an empty list where none are known).
-        writable: Whether any active credential measured Actions write.
+        writable: Per-repository measured write permission; missing/``None`` is
+            unknown.
+        has_credentials: Whether the caller has any active user-owned credential.
 
     Returns:
         One entry per repository, each listing its known workflows.
     """
-    return [
-        {
-            "repository": name,
-            "trigger_allowed": writable,
-            "reason": (
-                None if writable else "the bound credential has no Actions write permission"
-            ),
-            "workflows": [
-                {"path": workflow.path, "name": workflow.name}
-                for workflow in workflows_by_repository.get(name, [])
-            ],
-        }
-        for name in names
-    ]
+    entries: list[dict[str, Any]] = []
+    for name in names:
+        state = writable.get(name)
+        allowed = state is True
+        if allowed:
+            reason = None
+        elif not has_credentials:
+            reason = "no active credential is registered"
+        elif state is None:
+            reason = "capability not measured for this repository"
+        else:
+            reason = "the credential has no Actions write permission on this repository"
+        entries.append(
+            {
+                "repository": name,
+                "trigger_allowed": allowed,
+                "reason": reason,
+                "workflows": [
+                    {"path": workflow.path, "name": workflow.name}
+                    for workflow in workflows_by_repository.get(name, [])
+                ],
+            }
+        )
+    return entries
 
 
 class CiStatusReporter:
@@ -369,14 +383,21 @@ class CiStatusReporter:
                 selected = [item for item in repositories if item["full_name"] == repository]
 
             # Triggering needs a bound, active credential AND Actions write on
-            # it. With a fine-grained PAT the write scope is the user's choice,
-            # so this is a measured capability rather than a product tier -- a
-            # read-only token cannot be talked into dispatching.
-            writable = any(item.get("can_write_actions") for item in active)
-
+            # *this* repository. A PAT's permission is repository scoped, so the
+            # credential-level boolean (the last probe) is not an answer here:
+            # ask the per-repository cache, where a missing row means unknown.
             selected_names = [item["full_name"] for item in selected]
+            if selected_names:
+                writable = await container.token.capability_map(user_id, selected_names)
+            else:
+                writable = {}
             workflows = await service.workflows_of(selected_names)
-            allowed = _trigger_scope(selected_names, workflows, writable=writable)
+            allowed = _trigger_scope(
+                selected_names,
+                workflows,
+                writable=writable,
+                has_credentials=bool(active),
+            )
 
             can_trigger = any(entry["trigger_allowed"] for entry in allowed)
             can_rerun = can_trigger

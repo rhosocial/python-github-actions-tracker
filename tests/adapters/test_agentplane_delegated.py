@@ -177,7 +177,7 @@ async def _stored_token(name: str) -> str:
 
 def test_add_pat_is_the_registered_subject_bound_purpose() -> None:
     usage = DELEGATED_PURPOSES["add_pat"]
-    assert usage.ttl_seconds == 300
+    assert usage.ttl_seconds == 900
     assert usage.target == "pat.add"
     assert usage.param_mapping == {"user": "user", "name": "credential_name"}
     assert usage.subject_binding is True
@@ -188,7 +188,7 @@ def test_add_pat_is_the_registered_subject_bound_purpose() -> None:
 
 def test_update_pat_is_the_registered_subject_bound_purpose() -> None:
     usage = DELEGATED_PURPOSES["update_pat"]
-    assert usage.ttl_seconds == 300
+    assert usage.ttl_seconds == 900
     assert usage.target == "pat.update"
     assert usage.param_mapping == {"user": "user", "name": "credential_name"}
     assert usage.subject_binding is True

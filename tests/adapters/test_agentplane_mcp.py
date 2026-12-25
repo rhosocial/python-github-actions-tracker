@@ -61,6 +61,9 @@ class _Tokens:
             }
         ]
 
+    async def capability_map(self, user_id, names):  # noqa: ANN001, ANN202
+        return dict.fromkeys(names, True)
+
 
 class _Status:
     async def snapshot(self):  # noqa: ANN202
@@ -191,6 +194,9 @@ def test_list_repos_without_its_scope_is_refused() -> None:
 class _TriggerTokens:
     async def list_tokens(self, limit=100, offset=0):  # noqa: ANN001, ANN202
         return [{"is_active": True}]
+
+    async def capability_map(self, user_id, names):  # noqa: ANN001, ANN202
+        return dict.fromkeys(names)
 
 
 class _TriggerService:

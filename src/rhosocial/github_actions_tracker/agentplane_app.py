@@ -2753,7 +2753,10 @@ MANAGE_REPOS_REASONS = ReasonPolicy(
 #: the target the caller's subject and the credential alias carried by the link.
 UPDATE_PAT_USAGE = UsageEntry(
     purpose=UPDATE_PAT_PURPOSE,
-    ttl_seconds=300,
+    # A human has to sign in and paste a token; five minutes was too tight
+    # once the page also waits for step-up. Fifteen minutes leaves room without
+    # making a leaked link useful for long.
+    ttl_seconds=900,
     target=UPDATE_PAT_TARGET,
     param_mapping={"user": "user", "name": "credential_name"},
     subject_binding=True,
@@ -2765,7 +2768,7 @@ UPDATE_PAT_USAGE = UsageEntry(
 #: link (`credential_name`) or typed on the page; the token is always typed.
 ADD_PAT_USAGE = UsageEntry(
     purpose=ADD_PAT_PURPOSE,
-    ttl_seconds=300,
+    ttl_seconds=900,
     target=ADD_PAT_TARGET,
     param_mapping={"user": "user", "name": "credential_name"},
     subject_binding=True,

@@ -29,6 +29,10 @@ imports while still letting ``typing.get_type_hints`` resolve the annotations.
 from .attempt import AsyncRunAttempt, RunAttempt
 from .binding import AsyncRepositoryBinding, RepositoryBinding
 from .capture_job import AsyncCaptureJob, CaptureJob
+from .credential_capability import (
+    AsyncCredentialRepositoryCapability,
+    CredentialRepositoryCapability,
+)
 from .delegated_link import AsyncDelegatedLinkRecord, DelegatedLinkRecord
 from .delegated_use import AsyncDelegatedLinkUseRecord, DelegatedLinkUseRecord
 from .delegation_event import AsyncDelegationEvent, DelegationEvent
@@ -57,6 +61,7 @@ from .workflow import AsyncWorkflow, Workflow
 #: Every model class, in dependency-agnostic order.
 _MODEL_CLASSES: tuple[type, ...] = (
     PatCredential,
+    CredentialRepositoryCapability,
     RepositoryBinding,
     Repository,
     Workflow,
@@ -75,6 +80,7 @@ _MODEL_CLASSES: tuple[type, ...] = (
     DelegatedLinkUseRecord,
     DelegationEvent,
     AsyncPatCredential,
+    AsyncCredentialRepositoryCapability,
     AsyncRepositoryBinding,
     AsyncRepository,
     AsyncWorkflow,
@@ -133,6 +139,7 @@ __all__ = [
     "ASYNC_MODELS",
     # sync twins
     "PatCredential",
+    "CredentialRepositoryCapability",
     "RepositoryBinding",
     "RepoWebhookSecret",
     "TriggerDecision",
@@ -153,6 +160,7 @@ __all__ = [
     "DelegationEvent",
     # async twins
     "AsyncPatCredential",
+    "AsyncCredentialRepositoryCapability",
     "AsyncRepositoryBinding",
     "AsyncRepoWebhookSecret",
     "AsyncRepository",

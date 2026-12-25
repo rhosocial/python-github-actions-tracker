@@ -14,10 +14,16 @@ rewrite of the protocol adapters.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
 from ..core.exceptions import TokenNotFoundError
+from ..models import (
+    AsyncCredentialRepositoryCapability,
+    AsyncPatCredential,
+    AsyncRepository,
+)
 from ..services.github.protocols import CredentialProbe
 from ..views import TokenRecord, as_utc
 from .mixins import DatabaseConnectionMixin
@@ -180,12 +186,88 @@ class TokenController(DatabaseConnectionMixin):
             name: Credential alias.
             probe_repo: Repository used to re-test Actions write permission. The
                 answer is repository-scoped, so passing one is what turns an
-                unknown capability into a measured one.
+                unknown capability into a measured one. A successful probe is
+                also recorded in the per-repository capability table.
         """
         ref = await self._find_ref(name)
-        return await self._capabilities(
+        answer = await self._capabilities(
             ref, name, refresh=probe_repo is not None, probe_repo=probe_repo
         )
+        if probe_repo:
+            await self._remember_repository_capability(ref, probe_repo, answer)
+        return answer
+
+    async def capability_map(
+        self, user_id: int | None, repository_names: Sequence[str]
+    ) -> dict[str, bool | None]:
+        """Per-repository Actions-write answers for the caller's credentials.
+
+        ``True`` means an active credential measured write on that repository;
+        ``False`` means it measured a refusal; ``None`` means nobody measured it.
+        A missing row is never read as permission. ``user_id`` is ``None`` on the
+        operator path, where every active credential is in scope.
+        """
+        names = list(dict.fromkeys(repository_names))
+        answer: dict[str, bool | None] = dict.fromkeys(names)
+        async with self.connection():
+            if user_id is None:
+                credentials = await AsyncPatCredential.active().all()
+            else:
+                credentials = await AsyncPatCredential.query().where(
+                    (AsyncPatCredential.c.user_id == user_id)
+                    & (AsyncPatCredential.c.is_active == True)  # noqa: E712 - ORM predicate
+                ).all()
+            credential_ids = [credential.id for credential in credentials if credential.id]
+            if not credential_ids:
+                return answer
+            for name in names:
+                repository = await AsyncRepository.find_by_full_name(name)
+                if repository is None or repository.id is None:
+                    continue
+                measured_false = False
+                for credential_id in credential_ids:
+                    row = await AsyncCredentialRepositoryCapability.find_for(
+                        credential_id, repository.id
+                    )
+                    if row is None:
+                        continue
+                    if row.can_write_actions:
+                        answer[name] = True
+                        break
+                    measured_false = True
+                else:
+                    if measured_false:
+                        answer[name] = False
+        return answer
+
+    async def _remember_repository_capability(
+        self, credential_id: int, repository_name: str, answer: dict[str, Any]
+    ) -> None:
+        """Store the measured answer for one repository, if it is tracked."""
+        async with self.connection():
+            repository = await AsyncRepository.find_by_full_name(repository_name)
+            if repository is None or repository.id is None:
+                return
+            await AsyncCredentialRepositoryCapability.record(
+                credential_id,
+                repository.id,
+                can_read_actions=answer.get("can_read_actions"),
+                can_write_actions=answer.get("can_write_actions"),
+                can_manage_webhooks=answer.get("can_manage_webhooks"),
+                probed_at=self._probe_time(answer.get("probed_at")),
+            )
+
+    @staticmethod
+    def _probe_time(value: Any) -> datetime | None:
+        """Parse the ISO probe stamp a capability answer carries."""
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError:
+                return None
+        return None
 
     async def rotate_token(
         self,

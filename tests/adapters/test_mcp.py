@@ -373,7 +373,12 @@ def test_the_trigger_scope_lists_the_workflows_it_was_given() -> None:
 
     workflows = {"acme/demo": [SimpleNamespace(path=".github/workflows/ci.yml", name="CI")]}
 
-    scope = _trigger_scope(["acme/demo", "acme/none"], workflows, writable=False)
+    scope = _trigger_scope(
+        ["acme/demo", "acme/none"],
+        workflows,
+        writable={"acme/demo": False},
+        has_credentials=True,
+    )
 
     assert [entry["repository"] for entry in scope] == ["acme/demo", "acme/none"]
     assert scope[0]["workflows"] == [{"path": ".github/workflows/ci.yml", "name": "CI"}]
@@ -410,6 +415,9 @@ def test_ci_status_reports_what_the_services_say(monkeypatch) -> None:
                     "can_write_actions": True,
                 }
             ]
+
+        async def capability_map(self, user_id, names):  # noqa: ANN001, ANN202
+            return dict.fromkeys(names, True)
 
     class _Status:
         async def snapshot(self):  # noqa: ANN202
@@ -484,6 +492,9 @@ def test_ci_status_storage_is_the_advisor_answer_verbatim(monkeypatch) -> None:
         async def list_tokens(self, limit=100, offset=0):  # noqa: ANN001, ANN202
             return []
 
+        async def capability_map(self, user_id, names):  # noqa: ANN001, ANN202
+            return dict.fromkeys(names)
+
     class _Status:
         async def snapshot(self):  # noqa: ANN202
             from rhosocial.github_actions_tracker.views import StatusSnapshot
@@ -537,6 +548,9 @@ def _registered(tools_module, register, monkeypatch, *, result):
     class _Tokens:
         async def list_tokens(self, limit=100, offset=0):  # noqa: ANN001, ANN202
             return [{"is_active": True}]
+
+        async def capability_map(self, user_id, names):  # noqa: ANN001, ANN202
+            return dict.fromkeys(names)
 
     class _Trigger:
         async def rerun_workflow(

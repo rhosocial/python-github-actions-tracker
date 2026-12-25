@@ -287,6 +287,7 @@ class Schema:
             "ghat_repository_bindings",
             "ghat_repo_webhook_secrets",
             "ghat_user_repositories",
+            "ghat_credential_repository_capabilities",
             "ghat_repositories",
             "ghat_user_tombstones",
             "ghat_users",
@@ -1048,10 +1049,34 @@ PAT_SCHEMA = Table(
     ),
 )
 
+#: Per-repository probe results. A PAT's Actions permission is repository
+#: scoped; the credential row's boolean only records the last probe, so a
+#: trigger gate must ask "write on *this* repository", not "write somewhere".
+CREDENTIAL_REPOSITORY_CAPABILITY_SCHEMA = Table(
+    name="ghat_credential_repository_capabilities",
+    columns=(
+        _SERIAL,
+        Column("credential_id", ColumnType.INTEGER, nullable=False),
+        Column("repository_id", ColumnType.INTEGER, nullable=False),
+        Column("can_read_actions", ColumnType.BOOLEAN),
+        Column("can_write_actions", ColumnType.BOOLEAN),
+        Column("can_manage_webhooks", ColumnType.BOOLEAN),
+        Column("probed_at", ColumnType.TIMESTAMPTZ),
+        _TIMESTAMP_CREATED,
+        _TIMESTAMP_UPDATED,
+    ),
+    foreign_keys=(
+        ForeignKey("credential_id", "ghat_pat_credentials", on_delete=OnDelete.CASCADE),
+        ForeignKey("repository_id", "ghat_repositories", on_delete=OnDelete.CASCADE),
+    ),
+    unique_constraints=(UniqueConstraint(("credential_id", "repository_id")),),
+    indexes=(Index("idx_capability_repository", ("repository_id",)),),
+)
+
 SCHEMA = Schema(
     tables=CORE_SCHEMA.tables,
     legacy_tables=CORE_SCHEMA.legacy_tables,
-    provider_tables=(PAT_SCHEMA,),
+    provider_tables=(PAT_SCHEMA, CREDENTIAL_REPOSITORY_CAPABILITY_SCHEMA),
 )
 
 
