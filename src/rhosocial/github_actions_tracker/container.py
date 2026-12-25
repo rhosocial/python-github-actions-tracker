@@ -27,7 +27,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from .authorization import AuthorizationService
+from .authorization import AuthorizationService, IdentityVerifier
 from .authorization.loader import WebhookSecretLoader
 from .certificates import CertificateInspector, hostname_of
 from .config import Settings, get_settings
@@ -97,6 +97,12 @@ class Container:
     must not cost a database connection. It belongs to the composition root
     rather than to a controller because it is read on the way in, and because
     every adapter needs the same answer to the same question.
+
+    ``identity_verifier`` is the one JWKS-backed verifier of a console
+    deployment, or ``None`` in ``local`` mode. It lives here for the same reason
+    ``authorization`` does: the REST and MCP surfaces both accept the same
+    console JWT, and one object means one key cache, one issuer and one audience
+    for both -- a key the issuer rotates is picked up once, not per surface.
     """
 
     settings: Settings
@@ -111,6 +117,9 @@ class Container:
     credential: Any | None = None
     tracker: RunTracker | None = None
     authorization: AuthorizationService | None = None
+    #: The shared console-token verifier, built from :attr:`settings`'
+    #: identity block. ``None`` when the deployment selected ``local`` mode.
+    identity_verifier: Any | None = None
     #: The local user directory: the stable ``(issuer, subject)`` key behind a
     #: verified identity. Optional so a container built by a test or a script
     #: can omit it; the agentplane slice then resolves no user.
@@ -141,6 +150,7 @@ class Container:
         client: IGithubClient | None = None,
         credential: Any | None = None,
         tracker: RunTracker | None = None,
+        identity_verifier: Any | None = None,
     ) -> Container:
         """Assemble the controllers, without reading any credential.
 
@@ -155,6 +165,10 @@ class Container:
                 repository.
             tracker: Run tracker override. Defaults to a fresh one, which the
                 trigger and webhook controllers then share.
+            identity_verifier: Console-token verifier override. A test supplies
+                one so no token ever reaches a JWKS endpoint; ``None`` builds
+                it from the settings' identity block (and ``local`` mode builds
+                none at all).
 
         Returns:
             The controllers, ready to be handed to an adapter.
@@ -222,6 +236,11 @@ class Container:
         # snapshot half simply reports "nothing loaded" when there is nothing to
         # load it from.
         authorization = AuthorizationService.from_settings(resolved_settings)
+        # The one console-token verifier, when the deployment selected
+        # ``agentplane``. REST and MCP are handed this same object, so a key the
+        # issuer rotates is fetched and cached once for the whole process.
+        if identity_verifier is None:
+            identity_verifier = IdentityVerifier.from_identity(resolved_settings.identity)
         if database is not None:
             authorization.attach_loader(WebhookSecretLoader(database))
         repositories = RepositoryController(
@@ -283,6 +302,7 @@ class Container:
             credential=credential,
             tracker=shared_tracker,
             authorization=authorization,
+            identity_verifier=identity_verifier,
             directory=UserDirectoryController(database=database),
         )
 
@@ -339,7 +359,9 @@ class Container:
         every delivery from the in-memory snapshot, so "never loaded" means it
         cannot answer at all -- a 503 there. A snapshot that is merely stale
         still verifies, so it is reported and not failed. REST and MCP answer
-        with the static bearer key and only report the snapshot's state.
+        with the identity block's credential -- the static key in ``local``
+        mode, the console JWT in ``agentplane`` mode -- and only report the
+        snapshot's state.
 
         Args:
             surface: ``"webhook"``, ``"rest"``, ``"web"`` or ``"mcp"``.
@@ -396,9 +418,9 @@ class Container:
     async def healthy(self) -> bool:
         """``True`` when this process can serve; the MCP layer's health callback.
 
-        The MCP surface answers with the static bearer key, so its health is the
-        REST shape of the question -- hence the default surface rather than
-        ``"mcp"`` spelled out here.
+        The MCP surface answers with the identity block's credential, so its
+        health is the REST shape of the question -- hence the default surface
+        rather than ``"mcp"`` spelled out here.
         """
         report = await self.readiness()
         return bool(report["ready"])

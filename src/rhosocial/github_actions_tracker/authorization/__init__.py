@@ -14,7 +14,7 @@ allowed to touch the models, and an indirect import would quietly widen it.
 
 from __future__ import annotations
 
-from .identity import IdentityKey, identity_key
+from .identity import STATIC_SUBJECT, IdentityKey, identity_key
 from .service import AuthorizationService
 from .snapshot import (
     AuthData,
@@ -24,12 +24,15 @@ from .snapshot import (
     WebhookVerdict,
     normalize_repository_name,
 )
+from .verifier import IdentityVerifier
 
 __all__ = [
     "AuthData",
     "AuthSnapshot",
     "AuthorizationService",
     "IdentityKey",
+    "IdentityVerifier",
+    "STATIC_SUBJECT",
     "WebhookDecision",
     "WebhookSecret",
     "WebhookVerdict",

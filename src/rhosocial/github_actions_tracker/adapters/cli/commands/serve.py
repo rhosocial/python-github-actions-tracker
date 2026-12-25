@@ -198,7 +198,7 @@ def _serve_rest(args: argparse.Namespace, settings: Any) -> None:
     """Start REST API server."""
     from ...rest.app import create_app
 
-    _warn_if_unauthenticated(settings)
+    _warn_if_unauthenticated()
     _serve(
         create_app,
         args.host,
@@ -208,17 +208,26 @@ def _serve_rest(args: argparse.Namespace, settings: Any) -> None:
     )
 
 
-def _warn_if_unauthenticated(settings: Any) -> None:
+def _warn_if_unauthenticated() -> None:
     """Announce that the REST surface is open.
 
     Empty authorization is a supported local-development mode; the warning is
-    what keeps it from being discovered in production by a stranger.
+    what keeps it from being discovered in production by a stranger. A console
+    deployment has no static key to set: REST answers the short-lived JWT the
+    identity block verifies (through the same verifier the MCP listener uses),
+    so there is nothing open to warn about.
     """
-    if not settings.api_key:
+    from ....config import IdentitySettings
+
+    identity = IdentitySettings.from_env()
+    if identity.uses_oauth:
+        return
+    if not identity.operator_key:
         log.warning(
-            "REST API authentication is disabled: GHAT_API_KEY is empty, "
+            "REST API authentication is disabled: %s is empty, "
             "so any caller can use /api/v1. Set a key before exposing this "
-            "port publicly."
+            "port publicly.",
+            IdentitySettings.OPERATOR_KEY_ENV,
         )
 
 
@@ -311,7 +320,7 @@ def _serve_many(
     from ...rest.app import create_app
 
     if "rest" in services or "webhook" in services:
-        _warn_if_unauthenticated(settings)
+        _warn_if_unauthenticated()
 
     def _address(name: str, host: str, port: int) -> tuple[str, int]:
         if override is not None and len(services) == 1:

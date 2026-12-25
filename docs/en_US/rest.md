@@ -6,7 +6,12 @@ REST is the programmatic surface for scripts and clients other than MCP and the 
 ## Endpoint, authentication and docs
 
 - Base path: `/api/v1`; the webhook receiver is `/webhooks/github`, called by GitHub, not a user API.
-- Authentication: with `RHOSOCIAL_GHAT_API_KEY` set, every request carries `Authorization: Bearer <key>`.
+- Authentication follows the deployment's identity mode: with `RHOSOCIAL_GHAT_API_KEY` set (`local`),
+  every request carries `Authorization: Bearer <key>`; in `agentplane` (`OAuth`) mode it carries
+  `Authorization: Bearer <access token>` -- a Keycloak JWT verified locally by the same verifier the
+  MCP listener uses. A refused credential is `401` with a `WWW-Authenticate: Bearer` challenge naming
+  the RFC 9728 resource metadata document (`/.well-known/oauth-protected-resource`); a valid token that
+  lacks the route's scope is `403`.
 - Generated docs: `GET /docs` serves the interactive OpenAPI page and `GET /openapi.json` the machine
   schema. Parameters and response fields follow that schema.
 
@@ -18,10 +23,13 @@ is the same in both.
 | Mode | Who it is for | Where identity comes from |
 |---|---|---|
 | Static bearer (default) | one user, self-hosted, a small team | `RHOSOCIAL_GHAT_API_KEY`: REST, MCP and the CLI all act as the operator |
-| OAuth | a small organisation | a Keycloak-issued JWT: MCP verifies it locally from the issuer's JWKS, the browser reads the user-app session cookie |
+| OAuth | a small organisation | a Keycloak-issued JWT: REST and MCP verify it locally from the issuer's JWKS (one shared verifier), the browser reads the user-app session cookie |
 
-- **REST takes only the static bearer.** A browser session is not a REST credential, and REST has no
-  per-route scope: the one key is the operator, and it carries every scope.
+- **REST takes the deployment's credential.** The static key is the operator, and it carries every
+  scope (there is no per-route check in `local` mode). In `agentplane` mode REST accepts the same
+  console JWT as MCP and checks the scope each route needs, in the one vocabulary
+  (`ghat.<resource>:<action>`); a verified identity scopes user-owned answers, and the controller only
+  ever receives the resolved user id -- never the identity as an argument.
 - **MCP takes either.** With `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set, a tool call is admitted by the scope its grant
   carries; see [Permissions](mcp.md#permissions-scopes).
 - **The browser pages take the session cookie.** The web listener (`RHOSOCIAL_GHAT_WEB_PORT`, default 8002)

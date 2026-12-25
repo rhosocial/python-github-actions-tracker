@@ -222,35 +222,17 @@ def _transport_security(
 def _oauth_verifier(identity: Any) -> Any:
     """A JWKS-backed verifier for the configured issuer.
 
-    The MCP SDK verifies tokens itself; this adapter is what turns the central
-    issuer into that verification. It is built from the canonical identity
-    block (:class:`~rhosocial.github_actions_tracker.config.IdentitySettings`),
-    so the issuer, the key publication URL and the audience are the same values
-    the web surface verifies against. The audience is the logical API id
+    The construction lives in
+    :class:`~rhosocial.github_actions_tracker.authorization.IdentityVerifier`,
+    which is the one place the canonical identity block becomes a verifier: the
+    issuer, the key publication URL and the audience are the same values the web
+    and REST surfaces verify against. The audience is the logical API id
     (``ghat``) the deployment configures, because Keycloak binds ``aud`` to a
     client scope rather than to the endpoint URL.
     """
-    from rhosocial.agentplane.security import AsyncJwksCache, JwtTokenVerifier
+    from ...authorization import IdentityVerifier
 
-    jwks = AsyncJwksCache(identity.jwks_uri)
-    # The verifier refuses a plain-http resource that is not loopback, because a
-    # token's audience could then be swapped in transit. Local development still
-    # serves this endpoint over http on a LAN name, so the *identifier* handed to
-    # the verifier is a stable https one; aud is checked against the configured
-    # audience, and the SDK's resource comparison is disabled for this service.
-    identifier = identity.surface_resource
-    if identifier.startswith("http://") and not any(
-        marker in identifier for marker in ("localhost", "127.0.0.1", "[::1]")
-    ):
-        # Keep the same host and path; only the scheme changes, so the verifier
-        # still identifies this one deployment.
-        identifier = "https://" + identifier[len("http://") :]
-    return JwtTokenVerifier(
-        jwks,
-        issuer=identity.issuer,
-        resource=identifier,
-        audience=[identity.audience] if identity.audience else None,
-    )
+    return IdentityVerifier.from_identity(identity)
 
 
 def create_mcp_app(
@@ -271,7 +253,9 @@ def create_mcp_app(
     OAuth 2.1 (``GHAT_IDENTITY_SYSTEM=agentplane``)
         A verifier and the canonical issuer are both resolved. The central
         authorization server is the source of identity, verified locally. The
-        static operator key is **not consulted** in this mode.
+        static operator key is **not consulted** in this mode. When a container
+        was handed in, its shared verifier is used, so the REST listener accepts
+        exactly the tokens this one does.
 
     static bearer (``GHAT_IDENTITY_SYSTEM=local`` with ``GHAT_API_KEY``)
         The MCP endpoint enforces the same ``Authorization: Bearer`` key REST
@@ -284,7 +268,8 @@ def create_mcp_app(
     Args:
         verifier: CredentialSource for OAuth token verification. ``None``
             builds one from the identity block when that block selects
-            ``agentplane``.
+            ``agentplane``, preferring the container's shared one when the
+            caller supplied a container.
         resource_url: Public URL of this MCP resource server. ``None`` reads
             the identity block (``GHAT_IDENTITY_RESOURCE``, else
             ``<GHAT_PUBLIC_URL>/mcp``).
@@ -327,7 +312,12 @@ def create_mcp_app(
     configured_resource = resource_url or identity.surface_resource
 
     if verifier is None and identity.uses_oauth:
-        verifier = _oauth_verifier(identity)
+        # The composition root owns the verifier, so REST and MCP verify with
+        # the same object (one JWKS cache, one issuer, one audience). A caller
+        # that hands in a container built elsewhere, or none at all (``serve
+        # mcp`` builds its own lazily), still gets a verifier built from the
+        # same identity block.
+        verifier = getattr(container, "identity_verifier", None) or _oauth_verifier(identity)
 
     # What the authenticated branches add on top of the library's defaults. A
     # bare ``None`` for the session cap means "leave the library's", not

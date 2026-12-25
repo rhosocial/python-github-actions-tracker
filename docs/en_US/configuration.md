@@ -16,7 +16,7 @@ accepted as aliases for one release; the branded name wins when both are set.
 | `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
 | `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | pool; scoped **per database operation** — a controller wraps each SQL statement in `async with self.connection()`. `wait_for_run` holds no connection while waiting on GitHub; only concurrent SQL needs a slot |
-| `RHOSOCIAL_GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup). **Not consulted under `RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane`** |
+| `RHOSOCIAL_GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup). **Not consulted under `RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane`**. Under `agentplane`, REST accepts `Authorization: Bearer <access token>` instead, verified by the same JWKS-backed verifier the MCP listener uses |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_TTL_SECONDS` | `30` | lifetime of the auth snapshot. `0` disables the cache and falls back to the per-request lookup (a rollback switch); see the [probes section of operations](operations.md#probes) |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_MAX_ENTRIES` | `50000` | cap on repositories in the snapshot; exceeding it is reported, not silently dropped |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_REFRESH_BACKOFF_SECONDS` | `5` | how long a failed refresh waits before another request may retry |
@@ -41,7 +41,7 @@ accepted as aliases for one release; the branded name wins when both are set.
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CRLFILE` | empty | revocation list to consult (local, no network) |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS` | `30` | how near expiry is worth a warning |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CHECK_OCSP` | `0` | `1` asks the responder about revocation, bounded and soft-fail |
-| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) or `local` (the static operator key). Unset follows what the deployment configured: an issuer means `agentplane`, anything else `local`; `local` with no key is the unauthenticated development fallback. One deployment selects one system |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally: the MCP listener, the REST listener's `Authorization: Bearer` and the Web session cookie) or `local` (the static operator key). Unset follows what the deployment configured: an issuer means `agentplane`, anything else `local`; `local` with no key is the unauthenticated development fallback. One deployment selects one system |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens this service verifies (cached JWKS, never a call back to the issuer on the request path). Required when the system is `agentplane` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |

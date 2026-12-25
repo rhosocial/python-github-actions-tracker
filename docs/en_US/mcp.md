@@ -242,8 +242,8 @@ A failed tool returns `isError: true` and a JSON envelope as text:
 ```
 
 `code` is for branching, `hint` is for the next step. The envelope has no `action_url`: the only
-settings route it could name is `/api/v1/repositories`, which needs the static bearer a signed-in
-browser user does not have, so pointing there was a dead end. The routes that actually work are a
+settings route it could name is `/api/v1/repositories`, which needs a bearer credential the MCP
+channel does not hold, so pointing there was a dead end. The routes that actually work are a
 delegated link the user can open, and an operator command.
 
 | Code | What it means, and the next step |

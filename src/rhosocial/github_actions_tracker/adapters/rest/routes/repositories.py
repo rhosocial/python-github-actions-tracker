@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request, status
 
 from ...common.errors import DuplicateResourceError, NotFoundError
+from ..identity import RequestIdentity, current_identity
 from ..schemas.requests import SubscribeRepositoryRequest
 from ..schemas.responses import RepositoryResponse
 
@@ -64,10 +65,23 @@ async def resolve_credential_ref(token_name: str, tokens) -> int:
 
 @router.get("/repositories", response_model=list[RepositoryResponse])
 async def list_repositories(
+    identity: RequestIdentity = Depends(current_identity),
     service=Depends(get_repository_service),
 ) -> list[RepositoryResponse]:
-    """List subscribed repositories."""
-    repos = await service.list_repositories()
+    """List subscribed repositories.
+
+    A caller the deployment identified through a console token sees the
+    repositories that user registered; the operator path -- a static key, or a
+    deployment with no credential configured -- sees every row, including the
+    unowned legacy ones. The MCP ``list_repos`` tool answers the same question
+    the same way, and the decision is the adapter's: the controller only asks
+    which rows it may serve.
+    """
+    user_id = await identity.user_id()
+    if user_id is None:
+        repos = await service.list_repositories()
+    else:
+        repos = await service.list_repositories_for_user(user_id)
     return [repository_response(repo) for repo in repos]
 
 

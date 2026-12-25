@@ -11,18 +11,31 @@ from fastapi.responses import JSONResponse
 
 from ... import __version__
 from ...build import build_info
-from ...config import get_settings
+from ...config import IdentitySettings, get_settings
 from ...container import Container
 from ...core.exceptions import GhatError as CoreGhatError
 from ...database import Database
 from ...observability.exposition import MetricsMiddleware
 from ..common.errors import GhatError, from_core_exception
-from .middleware.auth import ApiKeyMiddleware
+from .middleware.auth import RestAuthMiddleware
 from .routes import capture, jobs, repositories, runs, tokens, workflows
+from .scopes import RESTScopes
 
 #: The path prefix the webhook receiver owns. Kept here so the middleware and
 #: the route module cannot spell it differently.
 WEBHOOK_PREFIX = "/webhooks/"
+
+#: Where the REST API lives, and the routers it is made of. One tuple so the
+#: registration and the scope check at assembly cannot disagree about the set.
+API_PREFIX = "/api/v1"
+API_ROUTERS: tuple = (
+    workflows.router,
+    runs.router,
+    jobs.router,
+    repositories.router,
+    tokens.router,
+    capture.router,
+)
 
 
 def _error_response(exc: GhatError) -> JSONResponse:
@@ -147,10 +160,11 @@ def create_app(
     #: Which listener this app is; tests and probes read it instead of guessing
     #: from the route table.
     app.state.surface = surface
-    # The settings this listener was assembled with: the bearer key it answers
-    # with and the build stamp its probes report both come from here, so an
-    # adapter never reads the environment itself. A container handed in already
-    # carries them; without one the process settings stand at their place.
+    # The settings this listener was assembled with: the identity block that
+    # decides which credential opens it, and the build stamp its probes report,
+    # both come from here, so an adapter never reads the environment itself. A
+    # container handed in already carries them; without one the process settings
+    # stand at their place.
     settings = getattr(container, "settings", None) or get_settings()
 
     # A container handed in is available from the moment the app exists, so a
@@ -189,7 +203,7 @@ def create_app(
         slow deliveries saturate the pool. The route opens its own scope once
         the delivery is accepted.
         """
-        if request.url.path in ApiKeyMiddleware.HEALTH_PATHS:
+        if request.url.path in RestAuthMiddleware.HEALTH_PATHS:
             return await call_next(request)
         if request.url.path.startswith(WEBHOOK_PREFIX):
             return await call_next(request)
@@ -201,10 +215,19 @@ def create_app(
         # this request holds no connection.
         return await call_next(request)
 
-    # Authentication: the bearer check is a memory comparison, so it runs
-    # before the connection scope and answers 401 without one. The key is the
-    # one setting the deployment set; an empty key is the open development mode.
-    app.add_middleware(ApiKeyMiddleware, api_key=settings.service.api_key)
+    # Authentication: the credential check is memory -- a constant-time key
+    # comparison, or a cached-key-set JWT verification -- so it runs before the
+    # connection scope and answers 401 without one. Which credential counts is
+    # the deployment's identity block: the static key in ``local`` mode, the
+    # console JWT (verified by the container's shared verifier) in
+    # ``agentplane`` mode. Nothing here reads ``GHAT_API_KEY`` directly; in
+    # ``agentplane`` mode the block resolves it to the empty string.
+    identity = getattr(settings, "identity", None) or IdentitySettings.from_env()
+    app.add_middleware(
+        RestAuthMiddleware,
+        identity=identity,
+        verifier=getattr(container, "identity_verifier", None),
+    )
 
     # Metrics: counted per request, served from /metrics. Wrapped around the
     # application rather than registered as a Starlette middleware so the two
@@ -217,12 +240,12 @@ def create_app(
     # the REST listener alone, and the webhook shell is mounted by the webhook
     # listener's lifespan (see `_mount_webhook_shell`).
     if surface == "rest":
-        app.include_router(workflows.router, prefix="/api/v1")
-        app.include_router(runs.router, prefix="/api/v1")
-        app.include_router(jobs.router, prefix="/api/v1")
-        app.include_router(repositories.router, prefix="/api/v1")
-        app.include_router(tokens.router, prefix="/api/v1")
-        app.include_router(capture.router, prefix="/api/v1")
+        # Every API route must declare the scope it needs *before* it can be
+        # reached, so a route added without an entry fails here at assembly
+        # rather than answering to a token that was never checked.
+        RESTScopes.assert_declares(API_PREFIX, API_ROUTERS)
+        for router in API_ROUTERS:
+            app.include_router(router, prefix=API_PREFIX)
 
     # Probes. Two questions, deliberately answered by two paths:
     #

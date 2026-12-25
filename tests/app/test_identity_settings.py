@@ -399,3 +399,70 @@ def test_the_default_cookie_name_does_not_follow_the_brand(
     monkeypatch.setenv("ACME_GHAT_ACCESS_COOKIE", "acme_access")
 
     assert IdentitySettings.from_env().access_cookie == "acme_access"
+
+
+# -- one verifier, two bearer surfaces -----------------------------------------
+
+
+def test_the_container_owns_one_verifier_shared_by_rest_and_mcp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """REST and MCP accept the console token through the *same* verifier object.
+
+    Two instances would mean two JWKS caches: a signing key the issuer rotated
+    would be trusted by one surface and refused by the other until its cache
+    aged out, and the two could drift on issuer or audience without any test
+    noticing.
+    """
+    import rhosocial.agentplane.shell.mcp as mcp_shell
+
+    from rhosocial.github_actions_tracker.adapters.mcp.server import create_mcp_app
+    from rhosocial.github_actions_tracker.adapters.rest.app import create_app
+    from rhosocial.github_actions_tracker.adapters.rest.middleware.auth import (
+        RestAuthMiddleware,
+    )
+    from rhosocial.github_actions_tracker.authorization import IdentityVerifier
+    from rhosocial.github_actions_tracker.config import get_settings
+    from rhosocial.github_actions_tracker.container import Container
+
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
+    monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
+    monkeypatch.setenv(IdentitySettings.PUBLIC_URL_ENV, PUBLIC)
+    get_settings.cache_clear()
+    settings = get_settings()
+
+    assert IdentityVerifier.from_identity(settings.identity) is not None
+    container = Container.build(settings=settings)
+    verifier = container.identity_verifier
+    assert verifier is not None, "agentplane mode must build the verifier at the root"
+    assert verifier.issuer == ISSUER
+    assert verifier.audience == (IdentitySettings.DEFAULT_AUDIENCE,)
+
+    rest = create_app(container)
+    composed = [item for item in rest.user_middleware if item.cls is RestAuthMiddleware]
+    assert composed, "the REST listener assembles the authentication middleware"
+    assert composed[0].kwargs["verifier"] is verifier
+
+    captured: dict[str, object] = {}
+
+    def fake_build(server, *, config, verifier, **kwargs):  # noqa: ANN001, ANN202
+        del server, config, kwargs
+        captured["verifier"] = verifier
+        return object()
+
+    monkeypatch.setattr(mcp_shell, "build_mcp_app", fake_build)
+    create_mcp_app(container=container, backchannel=False)
+
+    assert captured["verifier"] is verifier
+
+
+def test_local_mode_builds_no_verifier_at_all() -> None:
+    """One identity system: the static-key mode has no JWKS cache to share."""
+    from rhosocial.github_actions_tracker.config import get_settings
+    from rhosocial.github_actions_tracker.container import Container
+
+    get_settings.cache_clear()
+    settings = get_settings()
+
+    assert settings.identity.uses_oauth is False
+    assert Container.build(settings=settings).identity_verifier is None

@@ -14,7 +14,7 @@
 | `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq 的 sslmode |
 | `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | 本服务拥有的 PostgreSQL schema；连接时作为会话 `search_path`（`<schema>,public`）一次性选定 |
 | `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | 连接池。作用域是**每次数据库操作**：控制器只在数据库语句外套 `async with self.connection()`，出块即还；`wait_for_run` 等 GitHub 时不占连接，只需覆盖并发 SQL 数 |
-| `RHOSOCIAL_GHAT_API_KEY` | 空 | REST / MCP 的静态操作员 Bearer 凭据。为空表示不鉴权，启动时会告警；面向公网时必须设置。**`RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane` 时完全不读取该项** |
+| `RHOSOCIAL_GHAT_API_KEY` | 空 | REST / MCP 的静态操作员 Bearer 凭据。为空表示不鉴权，启动时会告警；面向公网时必须设置。**`RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane` 时完全不读取该项**；该模式下 REST 改为接受 `Authorization: Bearer <access token>`，由与 MCP 面同一个 JWKS 验证器验签 |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_TTL_SECONDS` | `30` | 认证快照的缓存时长。`0` 关闭缓存、回退到按请求短查询（回滚开关）；见[运维文档的探针一节](operations.md#探针livez-与-readyz) |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_MAX_ENTRIES` | `50000` | 快照缓存的仓库上限；超出会报告而非静默丢弃 |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_REFRESH_BACKOFF_SECONDS` | `5` | 刷新失败后，下一次请求多久才允许再试 |
@@ -27,7 +27,7 @@
 | *(webhook secret)* | — | **不是环境变量。** 每个仓库的 secret 保存在 `ghat_repo_webhook_secrets` 中；使用 `webhook rotate-secret --name owner/repo` 生成或轮换，该命令会同时推送到仓库的 hook。没有 secret 的仓库会被拒绝，原因是 `secret_not_configured` |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时使用的默认回调 URL |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | 部署对自己使用的绝对 URL：action URL 的前缀、MCP resource 的默认来源，也是校验证书主机名的来源 |
-| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 由已配置的凭据推断 | 该部署唯一的身份体系：`agentplane`（中心发行者签发 JWT、本地验签）或 `local`（静态操作员密钥）。未设置时按已配置的凭据推断——有 issuer 即 `agentplane`，否则 `local`；`local` 且未设密钥即无认证开发回退。一个部署只选一套 |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 由已配置的凭据推断 | 该部署唯一的身份体系：`agentplane`（中心发行者签发 JWT、本地验签：MCP 面、REST 面的 `Authorization: Bearer` 与 Web 会话 cookie）或 `local`（静态操作员密钥）。未设置时按已配置的凭据推断——有 issuer 即 `agentplane`，否则 `local`；`local` 且未设密钥即无认证开发回退。一个部署只选一套 |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 受信任的发行者（Keycloak realm），本服务本地验签、请求路径不回源。`agentplane` 模式必填 |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |

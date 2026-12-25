@@ -53,14 +53,23 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 
 - `agentplane` 模式**不读取静态密钥**：`IdentitySettings` 在该模式下解析出的
   `operator_key` 恒为空，MCP 装配也只走 OAuth 分支（静态 bearer 的 key 比较不会被装上）。
+  鉴权快照（`AuthorizationService`）同样从身份块取键，因此该模式下它也不持有一个可以
+  被误用的静态 key。
 - `local` 模式**不保留 issuer / jwks 坐标**：一个部署只选一套身份体系，不存在"另一套
   还能当回退"的状态。
 - Web 面的会话凭据是 `RHOSOCIAL_ACCESS`；它由同一身份块（同 issuer / audience / JWKS）
   经 agentplane 的 `AsyncKeycloakResolver`（背后是 `AsyncJwksCache`）验签，不是第二套实现。
+- REST 面在 `agentplane` 模式下接受同一套 JWT（`Authorization: Bearer`），并**复用 MCP
+  面的同一个验证器对象**（`Container.identity_verifier`，一个 `JwksCache`、一套 issuer /
+  audience）。401 带 `WWW-Authenticate: Bearer` 挑战并指向 RFC 9728 资源元数据文档
+  （该文档由 REST 面自己发布），缺少 scope 则是 403；路由到 scope 的映射与工具用同一套词表。
+  解析出的 principal 发布在 `request.state.principal`（与 Web 面同一个接缝），控制器只收
+  `user_id`，**身份永不作为参数**。
 - 业务代码不得 import `rhosocial.user`；确有需要时通过注入的服务或可选适配层，并且延迟 import，缺包时给出明确错误而不是 import 崩溃。
 - Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
 - 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）与
-  `tests/app/test_identity_settings.py`（canonical 名称压过别名、`agentplane` 模式不读 `GHAT_API_KEY`、Web 面同一验证器）。
+  `tests/app/test_identity_settings.py`（canonical 名称压过别名、`agentplane` 模式不读 `GHAT_API_KEY`、Web 面同一验证器、
+  REST 与 MCP 共用 `Container.identity_verifier` 的同一个对象）。
 
 ### 委托链接：事由必填，且只能从服务词表里选
 
@@ -89,7 +98,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 - 探针路径豁免 API key，也豁免任何数据库连接（探针要么零 I/O，要么自带一次短查询，不借用控制器的连接）。
 - schema 一次性在启动时检查（`missing_tables`），结果写进 `/readyz` 的 body，但**不参与就绪判定**：建表是部署的事（命名查询由 backend CLI 应用），摘流不会把表建出来。
 - ambient PAT 缺失、台账为空都**不算** not-ready：前者是按仓库绑定的正常模式，后者只是还没收到投递。
-- `/readyz` 的 `auth_cache` 只对 **webhook 面**生效：webhook 的每次投签都从内存快照验，快照从未加载说明它无法回答任何投递，因此 webhook 面 503；快照过期但已加载仍 ready（旧的照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们用静态 key，与快照无关。
+- `/readyz` 的 `auth_cache` 只对 **webhook 面**生效：webhook 的每次投签都从内存快照验，快照从未加载说明它无法回答任何投递，因此 webhook 面 503；快照过期但已加载仍 ready（旧的照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们的凭证来自身份块（`local` 的静态 key 或控制台的 JWT），与快照无关。
 - 各面通过 `Container.readiness(surface=...)` 传入自己是哪一个（`rest` / `webhook` / `mcp`）；REST 与 webhook 共用同一个 `create_app` 外壳（中间件、探针、metrics），但**路由不相交**：REST 只挂 `/api/v1/*`，webhook 只挂 `/webhooks/github`。
 - `/livez`、`/readyz` 与 `ci_status.service` 都带 `build` 块（`revision` / `short_revision` /
   `number` / `built_at`）。`version` 是源码常量，区分不了两次构建；判断“线上是不是我刚推的
@@ -265,8 +274,9 @@ get_run_failed_logs(run_id)→ run 内失败 job 的失败 step，按逐字节�
 （`scripts/probe_connection_scope.py`）。适配层现在**一次都不借**，这也由会计数的假数据库
 守着（`test_mcp_database`、`test_rest_auth_before_db`、`test_webhook_route_wiring`）。
 
-**认证在这一层之前**。`authorization/` 的快照让"请求有没有效"成为一个内存问题：REST 的
-静态 key 与环境变量比较，MCP 在整条请求路径之前比，webhook 从快照验签。所以
+**认证在这一层之前**。`authorization/` 的快照让"请求有没有效"成为一个内存问题：REST 在
+`local` 模式下与静态 key 比较、在 `agentplane` 模式下用缓存的 JWKS 本地验 JWT，MCP 在整条
+请求路径之前比，webhook 从快照验签。所以
 认证失败的请求**不占连接、不写库**——那几个适配层测试用会计数的假数据库守住这条。
 新增的请求路径若先取连接再问"这是谁"，就是退回了这个修复之前的形状。
 

@@ -5,7 +5,11 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 ## 端点、认证与文档
 
 - 基础路径：`/api/v1`；webhook 接收端是 `/webhooks/github`，供 GitHub 调用，不属于用户接口。
-- 认证：设置 `RHOSOCIAL_GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。
+- 认证随部署的身份模式：设置 `RHOSOCIAL_GHAT_API_KEY`（`local`）时每个请求携带
+  `Authorization: Bearer <key>`；`agentplane`（OAuth）模式下携带 `Authorization: Bearer <access token>`
+  ——Keycloak 签发的 JWT，由与 MCP 面同一个验证器本地验签。凭证被拒是 `401`，带
+  `WWW-Authenticate: Bearer` 挑战并指向 RFC 9728 资源元数据文档
+  （`/.well-known/oauth-protected-resource`）；令牌有效但缺少该路由的 scope 是 `403`。
 - 自动文档：`GET /docs` 提供交互式 OpenAPI 页面，`GET /openapi.json` 提供机器可读的完整 schema。
   参数与响应字段以这份 schema 为准。
 
@@ -16,9 +20,12 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 | 模式 | 适用 | 身份来源 |
 |---|---|---|
 | 静态 bearer（默认） | 单用户、自部署、小团队 | `RHOSOCIAL_GHAT_API_KEY`：REST、MCP 与 CLI 都以运营者身份行事 |
-| OAuth | 小型组织 | Keycloak 签发的 JWT：MCP 用 issuer 的 JWKS 本地验签，浏览器读 user-app 的会话 cookie |
+| OAuth | 小型组织 | Keycloak 签发的 JWT：REST 与 MCP 用 issuer 的 JWKS 本地验签（同一个验证器），浏览器读 user-app 的会话 cookie |
 
-- **REST 只接受静态 bearer。** 浏览器会话不是 REST 凭据，REST 也没有按路由的 scope：那一个 key 就是运营者，它携带全部 scope。
+- **REST 接受该部署的凭证。** 静态 key 就是运营者，携带全部 scope（`local` 模式没有按路由的 scope 检查）。
+  `agentplane` 模式下 REST 接受与 MCP 相同的控制台 JWT，并按每条路由需要的 scope 放行，
+  用的是同一套词汇（`ghat.<resource>:<action>`）；已验证的身份会把“属于该用户”的答案收窄，
+  而控制器只收到解析出的 `user_id`——**身份绝不作为参数**。
 - **MCP 两者皆可。** 设置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
 - **浏览器页面用会话 cookie。** web 监听器（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
 - 静态 bearer 部署不需要用户目录。登记关系、委托确认页与身份墓碑都属于 OAuth 模式，因为它们都以“已登录的人”为前提。

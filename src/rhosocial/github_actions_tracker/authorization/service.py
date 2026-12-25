@@ -3,7 +3,9 @@
 
 Two credentials are handled here:
 
-* the static bearer key from ``GHAT_API_KEY``, which never needs the database;
+* the static bearer key the deployment configured (``GHAT_API_KEY``, resolved
+  through the identity block, so ``agentplane`` mode leaves it empty), which
+  never needs the database;
 * a repository's webhook secret, which is read once per TTL into an immutable
   snapshot and then checked in memory.
 
@@ -96,10 +98,17 @@ class AuthorizationService:
         *,
         clock: Callable[[], float] | None = None,
     ) -> AuthorizationService:
-        """Build the service from one settings object."""
+        """Build the service from one settings object.
+
+        The static key comes from the identity block, not from
+        ``settings.service``: one deployment selects one identity system, and in
+        ``agentplane`` mode the block resolves the key to the empty string. A
+        service that held the key anyway would be a comparison a later caller
+        could reach for by accident.
+        """
         auth = settings.auth
         return cls(
-            api_key=settings.service.api_key,
+            api_key=settings.identity.operator_key,
             ttl_seconds=auth.cache_ttl_seconds,
             max_entries=auth.cache_max_entries,
             backoff_seconds=auth.cache_refresh_backoff_seconds,

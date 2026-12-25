@@ -26,11 +26,9 @@ from collections.abc import Iterable
 from mcp.server.auth.provider import AccessToken
 from rhosocial.agentplane.security import SELF_ISSUED, Principal, resolve_for_sdk
 
-__all__ = ["STATIC_SUBJECT", "StaticBearerCredentialSource"]
+from ...authorization.identity import STATIC_SUBJECT
 
-#: The identity a static key acts as.  Not a user id: the key belongs to the
-#: operator, and every tool call is attributed to that one principal.
-STATIC_SUBJECT = "operator"
+__all__ = ["STATIC_SUBJECT", "StaticBearerCredentialSource"]
 
 
 class StaticBearerCredentialSource:
