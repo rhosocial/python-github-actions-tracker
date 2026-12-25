@@ -5,8 +5,10 @@
 # the probe goes to 18080 with certificate checking off.
 $ErrorActionPreference = 'Continue'
 $base = 'https://127.0.0.1:18080'
-$key  = $env:GHAT_API_KEY
-if (-not $key) { $key = 'test-api-key-12345' }
+# A local deployment authenticates with an opaque local token, not a static key.
+# Issue one with `rar-user token issue --user <id> --scope ...` and export it.
+$key  = $env:RHOSOCIAL_GHAT_LOCAL_TOKEN
+if (-not $key) { throw 'set RHOSOCIAL_GHAT_LOCAL_TOKEN before running this probe' }
 
 function Try-Req($method, $url, $headers, $body) {
     try {

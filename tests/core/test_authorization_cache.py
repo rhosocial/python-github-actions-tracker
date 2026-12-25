@@ -95,11 +95,9 @@ def service_with(
     clock: Clock,
     *,
     ttl_seconds: float = 30.0,
-    api_key: str = "",
     backoff_seconds: float = 5.0,
 ) -> AuthorizationService:
     service = AuthorizationService(
-        api_key=api_key,
         ttl_seconds=ttl_seconds,
         backoff_seconds=backoff_seconds,
         clock=clock,
@@ -336,31 +334,15 @@ async def test_zero_ttl_disables_the_snapshot(clock: Clock) -> None:
     assert loader.calls == 0, "a disabled cache loads nothing at startup"
 
 
-# -- the static bearer key ----------------------------------------------------
+# -- no bearer credential of its own -----------------------------------------
 
 
-def test_an_empty_key_is_the_open_development_mode() -> None:
-    service = AuthorizationService(api_key="")
+def test_the_snapshot_service_holds_no_static_key() -> None:
+    """The webhook snapshot is the only credential this object answers."""
+    service = AuthorizationService()
 
-    assert service.api_key_configured is False
-    assert service.verify_bearer("anything") is True
-    assert service.verify_bearer("") is True
-
-
-def test_a_configured_key_accepts_only_itself() -> None:
-    service = AuthorizationService(api_key="topsecret")
-
-    assert service.verify_bearer("topsecret") is True
-    assert service.verify_bearer("topsecre") is False
-    assert service.verify_bearer("") is False
-    assert service.verify_bearer("topsecret ") is False
-
-
-def test_a_non_ascii_token_is_refused_rather_than_raising() -> None:
-    """The comparison is on bytes, so an unencodable candidate cannot 500."""
-    service = AuthorizationService(api_key="topsecret")
-
-    assert service.verify_bearer("töpsecrèt") is False
+    assert not hasattr(service, "verify_bearer")
+    assert not hasattr(service, "api_key_configured")
 
 
 # -- status ------------------------------------------------------------------

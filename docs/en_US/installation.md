@@ -50,7 +50,7 @@ docker run -d --name tracker-web --restart unless-stopped \
   -e RHOSOCIAL_GHAT_DB_HOST=<db-host> -e RHOSOCIAL_GHAT_DB_PORT=5432 \
   -e RHOSOCIAL_GHAT_DB_USER=<user> -e RHOSOCIAL_GHAT_DB_PASSWORD=<password> \
   -e RHOSOCIAL_GHAT_DB_NAME=github_actions_tracker \
-  -e RHOSOCIAL_GHAT_API_KEY=<bearer> \
+  -e RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET=<session-secret> \
   -e GHAT_BOOTSTRAP_PAT=<fine-grained-pat> \
   -e RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem \
   -e RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem \
@@ -104,7 +104,7 @@ rhosocial-github-actions-tracker serve mcp                  # MCP :8001
 **Compose**, after initialization:
 
 ```bash
-cp docker/stack.env.example docker/stack.env   # database, API key, webhook secret, PAT
+cp docker/stack.env.example docker/stack.env   # database, session secret, webhook secret, PAT
 mkdir -p docker/certs && cp <fullchain.pem> <privkey.pem> docker/certs/
 docker compose --env-file docker/stack.env up -d
 curl -k https://127.0.0.1:18080/readyz        # {"status":"ready",...}
@@ -116,7 +116,7 @@ Docker is not required. The native install is the same service with the same beh
 are who triggers the first initialization, and who supervises the long-running processes.
 
 Everything in the compose `environment:` block comes from `RHOSOCIAL_GHAT_*` environment variables, read by
-both entry points: the database coordinates, the API key, the webhook callback address, the TLS paths
+both entry points: the database coordinates, the session secret, the webhook callback address, the TLS paths
 and the PAT name. There is no config file, no init directory and no data volume. `docker/stack.env.example`
 is still a ready-made checklist.
 
@@ -293,14 +293,18 @@ default prefix for the webhook callback URL.
 | `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
 | `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | pool scoped per database operation; long waits hold none; see [the pool](operations.md#connections-and-webhook-capture) |
-| `RHOSOCIAL_GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup), mandatory on the public internet. Not consulted under `RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane` |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET` | empty | **required in `local` mode**: the HMAC secret of the signed browser session. A local deployment without it is refused at startup |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_COOKIE` | `GHAT_SESSION` | the host-only session cookie this process writes and reads |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE` | `true` | the session cookie's `Secure` flag; `false` only for plain-HTTP loopback development |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_MAX_AGE` | `28800` | lifetime of one signed session, in seconds |
+| `RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE` | `GHAT_CSRF` | the double-submit cookie of the login form |
 | `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST listener |
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP listener |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
 | *(webhook secret)* | — | **Not an environment variable.** Each repository stores its own secret in `ghat_repo_webhook_secrets`; create or rotate it with `webhook rotate-secret --name owner/repo`, which also pushes it to the hook. A repository without one is refused with `secret_not_configured` |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL for creating a webhook |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's absolute URL: prefix for action URLs, default basis of the MCP resource, certificate hostname source |
-| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) / `local` (static key). Unset: an issuer means `agentplane`, anything else `local` |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) / `local` (the standalone identity: browser login, signed session, opaque local tokens). Unset: an issuer means `agentplane`, anything else `local` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens are verified locally; required for `agentplane` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
@@ -313,9 +317,8 @@ default prefix for the webhook callback URL.
 | `RHOSOCIAL_GHAT_LOG_LEVEL` | `INFO` | log level; logs go to stdout/stderr |
 
 Every application variable is `<BRAND>_GHAT_<FIELD>` (`<BRAND>` from `APP_BRAND`,
-default `RHOSOCIAL`); the pre-brand `GHAT_<FIELD>` names are accepted as aliases for one
-release. The container-orchestration variables (`GHAT_INITDB`, `GHAT_LEGACY`,
-`GHAT_BOOTSTRAP_*`) are not app settings and keep their spelling.
+default `RHOSOCIAL`). The container-orchestration variables (`GHAT_INITDB`,
+`GHAT_LEGACY`, `GHAT_BOOTSTRAP_*`) are not app settings and keep their spelling.
 
 > **Credentials never reach the logs**: redaction is the ORM's job. SQL parameter lines are
 > written only at `DEBUG` (invisible at `INFO`), and unnamed positional parameters render as
@@ -333,29 +336,32 @@ release. The container-orchestration variables (`GHAT_INITDB`, `GHAT_LEGACY`,
 | `GHAT_IMAGE` | published image | the image compose uses; set to `github-actions-tracker:local` for a local build |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | host-published webhook port (18080 in the container) |
 | `GHAT_MCP_PORT_HOST` | `8001` | host-published MCP port (8001 in the container) |
-| `GHAT_OAUTH_ISSUER`, `GHAT_OAUTH_AUDIENCE` | deprecated | aliases of `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` / `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE`; canonical names win when non-empty |
 | `RHOSOCIAL_GHAT_DIRECTORY_SYNC_TOKEN` | empty | shared secret for user-app to POST `/internal/users/status`; empty disables the endpoint |
 | `RHOSOCIAL_GHAT_LOGIN_URL` | empty | user-app entry point for an anonymous browser, e.g. `http://<host>:8081/auth/continue`. The tracker appends `next=<url>`; empty keeps anonymous pages anonymous |
-| `GHAT_RESOURCE_URL` | deprecated | alias of `RHOSOCIAL_GHAT_IDENTITY_RESOURCE`; canonical name wins when non-empty |
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` | empty | extra allowed `Host` values, comma-separated, `example.com:*` for a wildcard port. Defaults to the derived resource host plus loopback |
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` | empty | extra allowed `Origin` values. Defaults to the derived resource origin; checked only when a request carries `Origin` |
 
-`GHAT_PUBLIC_BASE_URL` is the deprecated alias of `RHOSOCIAL_GHAT_PUBLIC_URL`; it keeps
-working for one release, with the canonical name winning whenever it holds a
-non-empty value.
-
 ## Credential shape
 
-REST and MCP accept the **static operator key** (`RHOSOCIAL_GHAT_API_KEY`) when the
-identity block selects `local`, or a **Keycloak-issued JWT** when it selects
-`agentplane`; in that mode the static key is not consulted at all. The web
-listener reads the user-app's `RHOSOCIAL_ACCESS` cookie and verifies it locally
-against the realm's JWKS using the same issuer, audience and key URL, so the two
-surfaces never name a different deployment.
+REST and MCP accept an **opaque local token** when the identity block selects
+`local`, or a **Keycloak-issued JWT** when it selects `agentplane`. A local
+deployment installs the standalone identity (`pip install ".[local-identity]"`,
+or `rhosocial-user` from its source tree until it is published) and issues tokens
+with `rar-user token issue --user <id> --scope ...`. Only its SHA-256 digest is
+stored, and every check re-reads the row and the account, so revoking it or
+disabling the profile refuses it immediately. The issuing CLI must point at this
+deployment's database and schema (the same coordinates as `RHOSOCIAL_GHAT_DB_*`),
+because the row it writes is the one this service reads. The local web listener serves its
+own login form and writes a host-only signed session cookie; in `agentplane`
+mode the web listener reads the user-app's `RHOSOCIAL_ACCESS` cookie and verifies
+it locally against the realm's JWKS with the same issuer, audience and key URL.
+A signed-in local user holds this deployment's whole scope vocabulary: a
+single-user installation has one role.
 
 The capture console admits a principal with the `ghat.admin:admin` scope or the
 Keycloak realm role `service-admin`. Assign that role to operators in Keycloak;
 user-app's local RBAC is authoritative inside user-app, not in this service.
+A local deployment's signed-in user already carries `ghat.admin:admin`.
 
 ## TLS certificate directory
 

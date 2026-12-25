@@ -62,12 +62,27 @@ from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 #: The gate: unset in the default suite, ``1`` in the CI channels job.
 REQUIRES_POSTGRES = "GHAT_E2E_POSTGRES"
 
-API_KEY = "e2e-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
+#: The identity block's local mode is the only one this module can boot: the
+#: browser session's HMAC secret must exist for a local deployment to serve.
+LOCAL_SESSION_SECRET = "e2e-local-session-secret"
+
+
+def _auth(server: _Server) -> dict[str, str]:
+    """The bearer header carrying this seed's issued token."""
+    return {"Authorization": f"Bearer {server.seed.token}"}
+
 
 pytestmark = pytest.mark.skipif(
     not os.getenv(REQUIRES_POSTGRES),
     reason=f"set {REQUIRES_POSTGRES}=1 with GHAT_E2E_DB_* to run this module",
+)
+
+#: The local mode cannot serve without the standalone identity library, so a
+#: environment that cannot install it skips rather than booting a server that
+#: exits at preflight.
+pytest.importorskip(
+    "rhosocial.user.ddl.queries",
+    reason="the E2E server runs local mode, which needs the optional rhosocial-user",
 )
 
 
@@ -109,6 +124,9 @@ class _Seed:
         #: the receiver refuses a repository that has none, so a shared constant
         #: would only prove that some other repository's key was in play.
         self.webhook_secret = f"e2e-secret-{tag}"
+        #: The raw token this seed issued for the REST surface (filled by the
+        #: seed, because only the issuing call ever sees the value).
+        self.token = ""
 
 
 class _Server:
@@ -144,8 +162,13 @@ def _seed_database(db: dict[str, Any]) -> _Seed:
         previous = [(model, model.__backend__) for model in MODELS]
         for model in MODELS:
             model.__backend__ = backend
+        identity_models = _identity_models()
+        previous_identity = [(model, model.__backend__) for model in identity_models]
+        for model in identity_models:
+            model.__backend__ = backend
         try:
             await Provisioning(backend.dialect, "").create_all(backend)
+            seed.token = await _issue_token(seed)
 
             credential = AsyncPatCredential(
                 name=f"e2e-{seed.tag}",
@@ -196,9 +219,49 @@ def _seed_database(db: dict[str, Any]) -> _Seed:
         finally:
             for model, prior in previous:
                 model.__backend__ = prior
+            for model, prior in previous_identity:
+                model.__backend__ = prior
             await backend.disconnect()
 
     return run_coroutine(scenario())
+
+
+def _identity_models() -> tuple[type, ...]:
+    """The library's async models, imported lazily so the import is optional."""
+    import importlib
+
+    for name in (
+        "rhosocial.user.identity.models",
+        "rhosocial.user.identity.profile",
+        "rhosocial.user.identity.password",
+        "rhosocial.user.identity.token",
+    ):
+        importlib.import_module(name)
+    models = importlib.import_module("rhosocial.user.identity.models")
+    profile = importlib.import_module("rhosocial.user.identity.profile")
+    password = importlib.import_module("rhosocial.user.identity.password")
+    token = importlib.import_module("rhosocial.user.identity.token")
+    return (
+        models.AsyncUser,
+        profile.AsyncUserInfo,
+        password.AsyncPasswordAuth,
+        token.AsyncLocalToken,
+    )
+
+
+async def _issue_token(seed: _Seed) -> str:
+    """Create one local user and one token, and return the raw value."""
+    import importlib
+
+    profile = importlib.import_module("rhosocial.user.identity.profile")
+    token = importlib.import_module("rhosocial.user.identity.token")
+    from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
+
+    user = await profile.AsyncProfileRecord.create(
+        f"e2e-{seed.tag}", f"e2e-{seed.tag}@example.test"
+    )
+    issued = await token.AsyncLocalTokenIssuer.issue(user.id, SCOPES)
+    return issued.token
 
 
 def _cleanup_database(db: dict[str, Any], seed: _Seed) -> None:
@@ -307,7 +370,12 @@ def _boot_server(db: dict[str, Any], seed: _Seed) -> _Server:
             "GHAT_DB_NAME": db["database"],
             # The suite builds its schema in public; the server must look there too.
             "GHAT_DB_SCHEMA": os.environ.get("GHAT_DB_SCHEMA", "public"),
-            "GHAT_API_KEY": API_KEY,
+            # ``local`` mode runs the standalone identity; its session secret is
+            # a required deployment value, and the browser cookie is plain HTTP
+            # here because the module dials loopback without TLS.
+            "GHAT_IDENTITY_SYSTEM": "local",
+            "RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET": LOCAL_SESSION_SECRET,
+            "RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE": "false",
             "GHAT_REST_HOST": "127.0.0.1",
             "GHAT_REST_PORT": str(rest_port),
             "GHAT_WEBHOOK_HOST": "127.0.0.1",
@@ -446,7 +514,7 @@ def _stored_run(seed: _Seed) -> AsyncWorkflowRun | None:
 
 
 def test_readyz_needs_no_credentials(server: _Server) -> None:
-    """Readiness is what the deployment probes; it must not demand an API key."""
+    """Readiness is what the deployment probes; it must not demand a credential."""
     response = httpx.get(f"{server.base}/readyz", timeout=10.0)
 
     assert response.status_code == 200
@@ -463,15 +531,15 @@ def test_api_requires_a_bearer_token(server: _Server) -> None:
     assert response.json()["error"] == "unauthorized"
 
 
-def test_api_rejects_a_wrong_key(server: _Server) -> None:
+def test_api_rejects_an_unknown_token(server: _Server) -> None:
     response = httpx.get(
         f"{server.base}/api/v1/workflows",
         params={"repository": server.seed.repo_full_name},
-        headers={"Authorization": "Bearer not-the-key"},
+        headers={"Authorization": "Bearer not-issued"},
     )
 
-    assert response.status_code == 403
-    assert response.json()["error"] == "forbidden"
+    assert response.status_code == 401
+    assert response.json()["error"] == "unauthorized"
 
 
 def test_seeded_workflow_is_listable(server: _Server) -> None:
@@ -479,7 +547,7 @@ def test_seeded_workflow_is_listable(server: _Server) -> None:
     response = httpx.get(
         f"{server.base}/api/v1/workflows",
         params={"repository": server.seed.repo_full_name},
-        headers=AUTH,
+        headers=_auth(server),
     )
 
     assert response.status_code == 200
@@ -496,7 +564,7 @@ def test_trigger_with_unknown_workflow_is_not_found(server: _Server) -> None:
     response = httpx.post(
         f"{server.base}/api/v1/workflows/999999999/trigger",
         json={"repository": server.seed.repo_full_name, "ref": "main"},
-        headers=AUTH,
+        headers=_auth(server),
     )
 
     assert response.status_code == 404
@@ -507,7 +575,7 @@ def test_trigger_with_unsubscribed_repository_is_not_found(server: _Server) -> N
     response = httpx.post(
         f"{server.base}/api/v1/workflows/{server.seed.workflow_github_id}/trigger",
         json={"repository": "e2e/not-subscribed", "ref": "main"},
-        headers=AUTH,
+        headers=_auth(server),
     )
 
     assert response.status_code == 404

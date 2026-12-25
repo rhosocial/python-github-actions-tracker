@@ -5,7 +5,7 @@ Two entry points: `rhosocial-github-actions-tracker` and
 codes. See [MCP interface](mcp.md) and [REST interface](rest.md) for the other two surfaces.
 
 The CLI shares the same controllers as the other surfaces: queries read GitHub, writes land in order,
-and there is no cross-model transaction. It talks to the database directly, so it needs no API key.
+and there is no cross-model transaction. It talks to the database directly, so it needs no protocol credential.
 
 ## Global flags
 

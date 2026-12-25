@@ -141,11 +141,6 @@ def build_parser() -> argparse.ArgumentParser:
         description="GitHub Actions status tracking and automation service",
     )
     parser.add_argument(
-        "--api-key",
-        default=None,
-        help="API Key (or set GHAT_API_KEY environment variable)",
-    )
-    parser.add_argument(
         "--format",
         "-f",
         choices=["text", "json"],
@@ -541,7 +536,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "serve":
         from .commands import serve
 
-        serve.run(args, args.api_key or "")
+        serve.run(args)
         return
 
     # `orm` reaches this point only when the operator wrote something before
@@ -561,7 +556,7 @@ def main(argv: list[str] | None = None) -> None:
     # be printed before `--verbose` is known.
     previous_logging = CliLogging.configure(bool(getattr(args, "verbose", False)))
     try:
-        # The API key guards the protocol endpoints (REST/MCP); no CLI command
+        # Protocol credentials guard REST/MCP; no CLI command
         # authenticates with it. Local operation is authorised by database
         # access, and each served surface decides for itself whether to warn.
 

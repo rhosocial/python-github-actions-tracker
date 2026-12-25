@@ -11,8 +11,7 @@ Two layers, one claim:
 
 The directory is part of the agentplane ``ci_status`` read path, so the last
 two tests pin that wiring: a verified identity adds ``user_id``, and no
-identity (or one without an issuer, like the static operator key) leaves the
-payload exactly as it was.
+identity (or one without an issuer) leaves the payload exactly as it was.
 """
 
 from __future__ import annotations
@@ -83,8 +82,8 @@ def test_agentplane_principal_maps_from_its_own_fields() -> None:
     assert _key(principal) == IdentityKey(ISSUER, "user-1")
 
 
-def test_a_static_key_or_missing_identity_has_no_key() -> None:
-    """The operator key has no issuer, so it is not a person to key on."""
+def test_a_credential_without_an_issuer_has_no_key() -> None:
+    """A principal with no issuer is not a person to key on."""
     assert identity_key(Principal("operator", frozenset())) is None
     assert identity_key(None) is None
     assert identity_key({"sub": "user-1"}) is None
@@ -249,8 +248,8 @@ async def test_ci_status_leaves_the_payload_alone_without_an_identity(bound) -> 
     assert container.token.calls == [None]
     assert container.repository.scoped == []
 
-    # A principal without an issuer (the static operator key) is not keyed
-    # either: there is no identity to create a row for.
+    # A principal without an issuer is not keyed either: there is no identity
+    # to create a row for.
     operator = ActionContext(
         identity=Principal("operator", frozenset()),
         input=CiStatusInput(include_repositories=False),

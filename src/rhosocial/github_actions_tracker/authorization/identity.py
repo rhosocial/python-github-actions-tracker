@@ -26,12 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["STATIC_SUBJECT", "IdentityKey", "identity_key"]
-
-#: The identity a static operator key acts as. Not a user id: the key belongs to
-#: the operator, and every call authenticated by it is attributed to that one
-#: principal. It deliberately has no issuer, so :func:`identity_key` refuses it.
-STATIC_SUBJECT = "operator"
+__all__ = ["IdentityKey", "identity_key"]
 
 
 @dataclass(frozen=True)

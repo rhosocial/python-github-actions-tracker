@@ -13,8 +13,9 @@ itself never travels into a controller call: a controller answers "which rows
 may I serve", not "who is this", and a value passed as an argument is a value a
 later route can forget to pass.
 
-The static operator key has no issuer, so :func:`identity_key` refuses it and
-every route keeps the operator path it served before the console existed.
+A credential that names no issuer is not a person: :func:`identity_key`
+refuses it, and the route keeps the unscoped path for a caller with no local
+user.
 """
 
 from __future__ import annotations

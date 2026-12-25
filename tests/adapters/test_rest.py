@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 import pytest
+from agentplane_support import LOCAL_TOKEN, AcceptingLocalIdentity
 from conftest import FakeGithub, bound_schema
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -37,8 +38,7 @@ from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import AsyncRepository, AsyncWorkflow
 from rhosocial.github_actions_tracker.models.binding import AsyncRepositoryBinding
 
-API_KEY = "test-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
+AUTH = {"Authorization": f"Bearer {LOCAL_TOKEN}"}
 
 
 @asynccontextmanager
@@ -64,15 +64,15 @@ async def _test_lifespan(app: FastAPI) -> AsyncIterator[None]:
 def _build_app(
     monkeypatch: pytest.MonkeyPatch,
     fake_client: FakeGithub,
-    *,
-    api_key: str | None = API_KEY,
 ) -> FastAPI:
-    """Create the REST app wired to the fake client and the test lifespan."""
-    if api_key is None:
-        monkeypatch.delenv("GHAT_API_KEY", raising=False)
-    else:
-        monkeypatch.setenv("GHAT_API_KEY", api_key)
-    app = create_app(Container.build(client=fake_client))
+    """Create the REST app wired to the fake client and the test lifespan.
+
+    The identity is injected: these tests are about the routes, and a real
+    ``local_tokens`` lookup would need the database the fixture binds for the
+    controllers instead.
+    """
+    del monkeypatch
+    app = create_app(Container.build(client=fake_client, local_identity=AcceptingLocalIdentity()))
     app.router.lifespan_context = _test_lifespan
     return app
 
@@ -92,7 +92,7 @@ def test_tokens_are_listed_with_utc_timestamps(
     assert body[0]["created_at"].endswith("+00:00")
 
 
-def test_latest_run_without_api_key_is_unauthorized(
+def test_a_request_without_a_credential_is_unauthorized(
     monkeypatch: pytest.MonkeyPatch, fake_client: FakeGithub
 ) -> None:
     app = _build_app(monkeypatch, fake_client)
@@ -104,23 +104,7 @@ def test_latest_run_without_api_key_is_unauthorized(
     assert response.json()["error"] == "unauthorized"
 
 
-def test_empty_api_key_allows_anonymous_access(
-    monkeypatch: pytest.MonkeyPatch, fake_client: FakeGithub
-) -> None:
-    """Empty authorization is the supported local-development mode.
-
-    The request carries no Authorization header at all: comparing against an
-    empty key would accept "Bearer " and reject this, which is neither mode.
-    """
-    app = _build_app(monkeypatch, fake_client, api_key=None)
-
-    with TestClient(app) as client:
-        response = client.get("/api/v1/latest-run", params={"repository": "acme/demo"})
-
-    assert response.status_code == 200
-
-
-def test_latest_run_with_wrong_key_is_forbidden(
+def test_an_unknown_token_is_unauthorized(
     monkeypatch: pytest.MonkeyPatch, fake_client: FakeGithub
 ) -> None:
     app = _build_app(monkeypatch, fake_client)
@@ -129,14 +113,14 @@ def test_latest_run_with_wrong_key_is_forbidden(
         response = client.get(
             "/api/v1/latest-run",
             params={"repository": "acme/demo"},
-            headers={"Authorization": "Bearer wrong-key"},
+            headers={"Authorization": "Bearer wrong-token"},
         )
 
-    assert response.status_code == 403
-    assert response.json()["error"] == "forbidden"
+    assert response.status_code == 401
+    assert response.json()["error"] == "unauthorized"
 
 
-def test_healthz_is_exempt_from_api_key(
+def test_healthz_is_exempt_from_the_credential(
     monkeypatch: pytest.MonkeyPatch, fake_client: FakeGithub
 ) -> None:
     app = _build_app(monkeypatch, fake_client)
@@ -296,10 +280,10 @@ async def _trigger_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def _build_trigger_app(monkeypatch: pytest.MonkeyPatch, fake_client: FakeGithub) -> FastAPI:
     """Create the REST app wired to the fake client and the trigger lifespan."""
-    monkeypatch.setenv("GHAT_API_KEY", API_KEY)
+    del monkeypatch
     # The container, with the transport faked: the route then sees the same
     # controllers a server builds.
-    app = create_app(Container.build(client=fake_client))
+    app = create_app(Container.build(client=fake_client, local_identity=AcceptingLocalIdentity()))
     app.router.lifespan_context = _trigger_lifespan
     return app
 

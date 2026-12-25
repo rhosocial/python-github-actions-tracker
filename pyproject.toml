@@ -54,6 +54,10 @@ rhosocial-github-actions-tracker = "rhosocial.github_actions_tracker.adapters.cl
 rhosocial-github-actions-tracker-db = "rhosocial.github_actions_tracker.adapters.cli.db:main"
 
 [project.optional-dependencies]
+# The standalone identity ``local`` mode runs on. It is deliberately not a hard
+# dependency: an ``agentplane`` deployment never imports it, and a ``local``
+# deployment installs it (from its source tree until it is published).
+local-identity = ["rhosocial-user"]
 dev = [
     "pytest",
     "pytest-asyncio",

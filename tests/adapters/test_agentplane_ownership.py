@@ -9,7 +9,7 @@ Two claims, tested where each can actually be said:
   repository is still tracked; it is just not any user's to operate on;
 * the agentplane ``ci_status`` slice picks between them from the resolved
   identity: a person sees their own registered repositories and credentials,
-  the static operator key sees all of them.
+  a caller with no local user sees all of them.
 
 The fixtures are the existing PostgreSQL ones: a clean schema per test, every
 async model bound to it, so these tests write real rows and read them back with
@@ -166,8 +166,8 @@ async def test_a_repository_registered_by_one_user_is_invisible_to_another(bound
     assert payload["user_id"] == bob_id
 
 
-async def test_the_operator_path_sees_everything_including_unowned_rows(bound) -> None:
-    """No identity -- the static operator key -- keeps the unscoped listing."""
+async def test_the_unscoped_path_sees_everything_including_unowned_rows(bound) -> None:
+    """No local user keeps the unscoped listing."""
     await _seed()
     container = _container(UserDirectoryController())
 

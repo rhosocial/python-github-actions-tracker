@@ -13,9 +13,8 @@ instances would mean two key caches, so a signing key the issuer rotated would
 be picked up by one surface and refused by the other until its own cache aged
 out; it would also mean two places that can drift on issuer or audience.
 
-``local`` mode builds none: a deployment selects one identity system, and the
-static operator key is neither a fallback nor something to compare against
-later.
+``local`` mode builds none: a deployment selects one identity system, and a
+console verifier is not a fallback for the standalone identity.
 """
 
 from __future__ import annotations

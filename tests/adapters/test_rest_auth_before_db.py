@@ -1,5 +1,5 @@
 # tests/adapters/test_rest_auth_before_db.py
-"""The REST credential check: which identity mode, and why it costs nothing.
+"""The REST credential check: which identity mode, and what it costs.
 
 The middleware order used to be the wrong way round: the connection scope was
 the outermost layer, so a request with no key at all took a connection before
@@ -7,13 +7,16 @@ anyone looked at its ``Authorization`` header. An unauthenticated caller could
 therefore hold a pooled connection for as long as they cared to send a body.
 
 What these tests pin is the order, measured rather than described: the counting
-database seam records every acquisition, and a request that fails its credential
-check must leave it at zero.
+database seam records every acquisition, and a request that carries no
+credential must leave it at zero.
 
-They also pin *which* credential opens the listener, because that is now a
-deployment decision (``GHAT_IDENTITY_SYSTEM``) instead of a single static key:
+They also pin *which* credential opens the listener, because that is a
+deployment decision (``GHAT_IDENTITY_SYSTEM``) rather than a request:
 
-* ``local`` -- the static operator key, compared in memory;
+* ``local`` -- an opaque local token, resolved by the standalone identity's
+  shared verifier: a digest lookup, the row's two ends, and the account row.
+  A presented credential therefore costs exactly one read -- the price of a
+  revocable credential -- and a missing one costs none;
 * ``agentplane`` -- the console JWT the MCP surface accepts, verified by the
   same JWKS-backed verifier, with a scope check per route and a ``402``-free
   ``401`` that names the resource metadata document (plus a ``403`` for a token
@@ -35,6 +38,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Any
 
 import jwt
 import pytest
@@ -45,20 +49,20 @@ from jwt.algorithms import RSAAlgorithm
 from rhosocial.agentplane import PRM_PATH
 from rhosocial.agentplane.security import AsyncJwksCache, JwtTokenVerifier
 
+from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.rest.app import create_app
 from rhosocial.github_actions_tracker.authorization import AuthorizationService
 from rhosocial.github_actions_tracker.config import Brand, IdentitySettings, get_settings
 from rhosocial.github_actions_tracker.container import Container
 
-API_KEY = "test-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
+TOKEN = "local-token-for-this-test"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+LOCAL_SCOPES = frozenset(SCOPES)
 
 ISSUER = "https://id.canonical.example/realms/rhosocial"
 PUBLIC = "https://ci.canonical.example"
 JWKS_URI = ISSUER + IdentitySettings.JWKS_PATH
 KEY_ID = "rest-test-key"
-#: Exported in the console cases on purpose: this mode must never compare it.
-STATIC_KEY = "static-key-that-must-not-be-read"
 SUBJECT = "user-1"
 
 BRAND = Brand()
@@ -70,7 +74,6 @@ IDENTITY_FIELDS = (
     IdentitySettings.RESOURCE_FIELD,
     IdentitySettings.PUBLIC_URL_FIELD,
     IdentitySettings.ACCESS_COOKIE_FIELD,
-    IdentitySettings.OPERATOR_KEY_FIELD,
 )
 
 #: One key pair for the module: minting it is the slowest thing here, and every
@@ -95,6 +98,32 @@ class CountingDatabase:
         return None
 
 
+class _LocalIdentity:
+    """The standalone identity, with one issued token and a counting read.
+
+    The real facade asks ``local_tokens`` and the account row through a
+    connection; this double does the same borrow so the test can observe what a
+    credential costs. It returns a principal with the whole scope vocabulary,
+    which is what a per-user token may carry in a single-user deployment.
+    """
+
+    def __init__(self, database: CountingDatabase, token: str = TOKEN) -> None:
+        self._database = database
+        self._token = token
+        self.checks = 0
+
+    async def verify(self, presented: str | None) -> Any | None:
+        if not presented:
+            return None
+        self.checks += 1
+        async with self._database.connection():
+            if presented != self._token:
+                return None
+            from rhosocial.agentplane import Principal
+
+            return Principal(subject="7", scopes=LOCAL_SCOPES, issuer="local")
+
+
 class _Directory:
     """The directory controller: one local user, recording the key it resolved."""
 
@@ -112,8 +141,8 @@ class _Repositories:
 
     ``None`` is the operator listing; a number is the per-user listing. That
     difference is how "the principal reached the controller" is observable
-    without a database: the route answers the operator for the static key and
-    the user for a console token.
+    without a database: the route answers unscoped for a credential that names
+    no local user, and per user for a console token.
     """
 
     def __init__(self) -> None:
@@ -188,18 +217,23 @@ def _isolated_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch):
-    """The REST application over a counting database and a configured key.
+    """The REST application over a counting database and one issued token.
 
-    The key is read from the environment by ``get_settings``, which the container
-    builds its authorization service from -- the same object the middleware
-    consults, which is why this is a monkeypatch rather than a constructor
-    argument. The settings are cached per process, so the cache is dropped before
-    they are read.
+    The identity is injected rather than built: a test that had to reach a real
+    ``local_tokens`` table would need PostgreSQL for an assertion about the
+    middleware order. The double borrows the same seam the real facade does,
+    so the count is the middleware's own.
     """
-    monkeypatch.setenv("GHAT_API_KEY", API_KEY)
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "local")
     get_settings.cache_clear()
     settings = get_settings()
-    container = Container.build(database=CountingDatabase(), client=FakeGithub())  # type: ignore[arg-type]
+    database = CountingDatabase()
+    container = Container.build(
+        settings=settings,
+        database=database,  # type: ignore[arg-type]
+        client=FakeGithub(),
+        local_identity=_LocalIdentity(database),
+    )
     container.authorization = AuthorizationService.from_settings(settings)
     return create_app(container)
 
@@ -208,15 +242,13 @@ def app(monkeypatch: pytest.MonkeyPatch):
 def console(monkeypatch: pytest.MonkeyPatch):
     """The REST application a console deployment assembles.
 
-    The identity block selects ``agentplane`` and the static key is exported
-    anyway: in this mode it must resolve to the empty string and never be
-    compared. The database-free fakes make the controller path observable
-    without a database; the counting seam still watches the authenticator.
+    The identity block selects ``agentplane``. The database-free fakes make the
+    controller path observable without a database; the counting seam still
+    watches the authenticator.
     """
     monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
     monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
     monkeypatch.setenv(IdentitySettings.PUBLIC_URL_ENV, PUBLIC)
-    monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, STATIC_KEY)
     get_settings.cache_clear()
     settings = get_settings()
 
@@ -230,6 +262,7 @@ def console(monkeypatch: pytest.MonkeyPatch):
         identity_verifier=verifier,
         directory=directory,
         repository=repositories,
+        local_identity=None,
     )
     return SimpleNamespace(
         app=create_app(container),  # type: ignore[arg-type]
@@ -252,7 +285,7 @@ def _client(app) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-# -- local mode: what it always did --------------------------------------------
+# -- local mode: a token, and what it costs -----------------------------------
 
 
 def test_an_unauthenticated_request_takes_no_connection(app) -> None:
@@ -263,20 +296,22 @@ def test_an_unauthenticated_request_takes_no_connection(app) -> None:
     assert app.state.container.database.acquisitions == 0
 
 
-def test_a_wrong_key_takes_no_connection(app) -> None:
+def test_an_unknown_token_costs_one_read_and_is_401(app) -> None:
+    """A presented credential is a row read: revocation is the price of it."""
     with _client(app) as client:
         response = client.get(
             "/api/v1/latest-run",
             params={"repository": "acme/demo"},
-            headers={"Authorization": "Bearer not-the-key"},
+            headers={"Authorization": "Bearer not-the-token"},
         )
 
-    assert response.status_code == 403
-    assert app.state.container.database.acquisitions == 0
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+    assert app.state.container.database.acquisitions == 1
 
 
-def test_a_valid_key_is_what_opens_the_scope(app) -> None:
-    """The proof the order is right: past the check, the scope is opened once."""
+def test_a_valid_token_is_what_opens_the_scope(app) -> None:
+    """The proof the order is right: the credential is checked, then served."""
     with _client(app) as client:
         response = client.get(
             "/api/v1/latest-run",
@@ -284,16 +319,15 @@ def test_a_valid_key_is_what_opens_the_scope(app) -> None:
             headers=AUTH,
         )
 
-    assert response.status_code != 401, "a valid key passed the check"
-    assert app.state.container.database.acquisitions == 1
+    assert response.status_code != 401, "a valid token passed the check"
+    assert app.state.container.local_identity.checks == 1
+    # One read for the credential (local_tokens + the account row share it) and
+    # one for the route's own query. The credential read is the middleware's.
+    assert app.state.container.database.acquisitions == 2
 
 
 def test_a_scrape_takes_no_connection(app) -> None:
-    """/metrics is answered by the outermost middleware, before the scope.
-
-    It used to acquire a connection on its way through, because the scope wrapped
-    everything. A scrape is not a tool call and must not pay for one.
-    """
+    """/metrics is answered by the outermost middleware, before the scope."""
     with _client(app) as client:
         response = client.get("/metrics")
 
@@ -310,11 +344,7 @@ def test_a_probe_takes_no_connection(app) -> None:
 
 
 def test_a_probe_reports_the_snapshot_without_failing_on_it(app) -> None:
-    """Readiness carries the snapshot's state, and only the webhook surface fails.
-
-    A REST instance is not made unready by a snapshot it does not need: its own
-    credential is what answers here.
-    """
+    """Readiness carries the snapshot's state, and only the webhook surface fails."""
     with _client(app) as client:
         response = client.get("/readyz")
 
@@ -324,36 +354,38 @@ def test_a_probe_reports_the_snapshot_without_failing_on_it(app) -> None:
     assert body["checks"]["database"] == "ok"
 
 
-def test_an_empty_key_is_the_open_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The local-development mode: no key configured, so any caller is allowed."""
-    monkeypatch.setenv("GHAT_API_KEY", "")
+def test_a_local_listener_without_an_identity_is_not_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """There is no open fallback: no identity assembled means 503, not "anyone"."""
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "local")
     get_settings.cache_clear()
     container = SimpleNamespace(
         authorization=AuthorizationService.from_settings(get_settings()),
         database=CountingDatabase(),
         settings=get_settings(),
     )
-    open_app = create_app(container)  # type: ignore[arg-type]
+    refused = create_app(container)  # type: ignore[arg-type]
 
-    with _client(open_app) as client:
+    with _client(refused) as client:
         response = client.get("/api/v1/latest-run", params={"repository": "acme/demo"})
 
-    assert response.status_code != 401
-    # The adapter no longer owns a connection, so an open-mode request --
-    # like every other one -- leaves the counting seam untouched.
+    assert response.status_code == 503
     assert container.database.acquisitions == 0
 
 
 def test_local_mode_builds_no_console_verifier_and_rejects_a_jwt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One identity system: the static key mode has no token verification at all."""
-    monkeypatch.setenv("GHAT_API_KEY", API_KEY)
+    """One identity system: the standalone mode has no JWT verification at all."""
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "local")
     get_settings.cache_clear()
+    database = CountingDatabase()
     container = Container.build(
         settings=get_settings(),
-        database=CountingDatabase(),  # type: ignore[arg-type]
+        database=database,  # type: ignore[arg-type]
         client=FakeGithub(),
+        local_identity=_LocalIdentity(database),
     )
     assert container.identity_verifier is None, "local mode must not build a JWKS verifier"
 
@@ -365,11 +397,12 @@ def test_local_mode_builds_no_console_verifier_and_rejects_a_jwt(
             headers=_bearer(_token()),
         )
 
-    # A JWT is just a wrong key here: compared, refused, and no challenge that
-    # would point a client at a discovery document this deployment does not have.
-    assert response.status_code == 403
-    assert "WWW-Authenticate" not in response.headers
-    assert app.state.container.database.acquisitions == 0
+    # A JWT is just an unknown local token: one row read, refused, and no
+    # challenge that would point a client at a discovery document this
+    # deployment does not publish.
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+    assert app.state.container.database.acquisitions == 1
 
 
 # -- console mode: the JWT the MCP surface accepts -----------------------------
@@ -452,17 +485,13 @@ def test_an_under_scoped_console_token_is_403_naming_the_scope(console) -> None:
     assert console.repositories.calls == []
 
 
-def test_the_console_mode_never_compares_the_static_key(console, monkeypatch) -> None:
-    """``agentplane`` mode resolves the key away and never compares it."""
-
-    def refuse(self, token):  # noqa: ANN001 - the comparison must not be called
-        raise AssertionError("the static key was compared in agentplane mode")
-
-    monkeypatch.setattr(AuthorizationService, "verify_bearer", refuse)
-    assert console.settings.identity.operator_key == ""
+def test_the_console_mode_has_no_local_identity(console) -> None:
+    """``agentplane`` mode never constructs the standalone verifier."""
+    assert console.container.local_identity is None
+    assert console.settings.identity.uses_local_identity is False
 
     with TestClient(console.app) as client:
-        response = client.get("/api/v1/repositories", headers=_bearer(STATIC_KEY))
+        response = client.get("/api/v1/repositories", headers=_bearer(TOKEN))
 
     assert response.status_code == 401
     assert 'error="invalid_token"' in response.headers["WWW-Authenticate"]

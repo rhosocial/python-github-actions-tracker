@@ -1,14 +1,15 @@
 # tests/app/test_identity_modes.py
-"""Two identity modes, one code base: the static token is the floor.
+"""Two identity modes, one code base: neither imports the other's stack.
 
-The tracker always runs on python-agentplane, but python-user and Keycloak are
-*optional*: a single user deploys with ``GHAT_API_KEY`` and manages rows from
-the CLI, while a small organisation adds the Keycloak/OAuth line. This module
-pins the optionality so OAuth work cannot quietly make the static mode depend
-on it:
+The tracker runs on python-agentplane, but python-user is an **optional**
+dependency: a ``local`` deployment installs it to run the standalone identity,
+while an ``agentplane`` deployment never touches it. This module pins the
+optionality so neither mode can quietly become a hard requirement of the
+package:
 
-1. no runtime import of ``rhosocial.user`` anywhere in ``src`` (a type-only
-   import is allowed -- it costs no installation);
+1. no literal ``import`` of ``rhosocial.user`` anywhere in ``src`` -- the one
+   adapter that needs it imports it dynamically and reports a clear error when
+   absent;
 2. settings construct with no OAuth/issuer configuration at all;
 3. the package declares no hard dependency on ``rhosocial-user``: an optional
    integration belongs to an extra, never to ``dependencies``.
@@ -24,6 +25,16 @@ import pytest
 SRC = Path(__file__).resolve().parents[2] / "src" / "rhosocial" / "github_actions_tracker"
 PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
 OPTIONAL_MODULES = ("rhosocial.user",)
+
+#: The modules that may name the optional library, and only as a dynamic
+#: import: they are the ones that translate its absence into a clear error.
+DYNAMIC_IMPORT_SITES = frozenset(
+    {
+        Path("authorization/local.py"),
+        Path("adapters/web/local_login.py"),
+        Path("schema/identity.py"),
+    }
+)
 
 
 def _runtime_imports(tree: ast.AST) -> list[str]:
@@ -53,8 +64,8 @@ def _runtime_imports(tree: ast.AST) -> list[str]:
     return found
 
 
-def test_business_code_never_imports_the_optional_identity_library() -> None:
-    """Mode A must install without python-user; only an optional adapter may."""
+def test_no_module_imports_the_optional_library_statically() -> None:
+    """Mode ``agentplane`` must install and run without python-user."""
     offenders: list[str] = []
     for path in SRC.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -62,13 +73,38 @@ def test_business_code_never_imports_the_optional_identity_library() -> None:
             if any(module == name or module.startswith(name + ".") for name in OPTIONAL_MODULES):
                 offenders.append(f"{path.relative_to(SRC)}: {module}")
     assert not offenders, (
-        "python-user is an optional integration (mode B). Import it lazily from an "
-        "optional adapter, or keep it under TYPE_CHECKING:\n" + "\n".join(offenders)
+        "python-user is optional. Import it dynamically from the adapter that "
+        "declares the optionality, and name the missing package in the error:\n"
+        + "\n".join(offenders)
+    )
+
+
+def test_the_optional_library_is_named_only_by_dynamic_import() -> None:
+    """The literals that reach it live in the three declared adapters."""
+    offenders: list[str] = []
+    for path in SRC.rglob("*.py"):
+        relative = path.relative_to(SRC)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+                continue
+            if (
+                any(
+                    node.value == name or node.value.startswith(name + ".")
+                    for name in OPTIONAL_MODULES
+                )
+                and relative not in DYNAMIC_IMPORT_SITES
+            ):
+                offenders.append(f"{relative}:{node.lineno}: {node.value}")
+    assert (
+        not offenders
+    ), "name the optional library only in the adapters that declare it " "optional:\n" + "\n".join(
+        offenders
     )
 
 
 def test_settings_need_no_oauth_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mode A is configured by a database URL and an API key, nothing else."""
+    """A ``local`` deployment is configured by a database and a session secret."""
     import os
 
     for name in [key for key in os.environ if key.startswith(("GHAT_", "AP_", "KEYCLOAK"))]:
@@ -77,8 +113,8 @@ def test_settings_need_no_oauth_configuration(monkeypatch: pytest.MonkeyPatch) -
     from rhosocial.github_actions_tracker.config import Settings
 
     settings = Settings()
-    # No field of the settings is an issuer, realm or client secret: the static
-    # token mode has nothing OAuth-shaped to fill in.
+    # No field of the settings is an issuer, realm or client secret: the console
+    # coordinates belong to the identity block alone.
     names = set(settings.__dataclass_fields__)
     for prefix in ("database", "pool", "service", "logs", "capture", "auth"):
         assert prefix in names
@@ -93,4 +129,4 @@ def test_python_user_is_not_a_hard_dependency() -> None:
     dependencies = data["project"].get("dependencies", [])
     assert not any(
         dep.lower().startswith("rhosocial-user") for dep in dependencies
-    ), "python-user must stay optional (mode B); declare it in an extra instead."
+    ), "python-user must stay optional; declare it in an extra instead."

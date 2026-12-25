@@ -42,9 +42,9 @@ different questions.
 
 **Credential ownership is nullable, and NULL means the operator.**
 ``ghat_pat_credentials`` carries an optional ``user_id`` pointing at
-``ghat_users``. A row without an owner predates the user directory or was
-created by the static operator key, so it belongs to the legacy operator and
-stays visible to the operator path; a user-scoped read returns only that user's
+``ghat_users``. A row without an owner was registered by an operator command
+rather than by a person, so it belongs to the deployment and stays visible to
+the unscoped path; a user-scoped read returns only that user's
 rows. This is exactly the "new column on an existing table" case described
 above: an existing deployment keeps its old shape until it is recreated.
 """
@@ -1013,8 +1013,8 @@ PAT_SCHEMA = Table(
     columns=(
         _SERIAL,
         # The owner, when the credential was registered by a person. NULL is
-        # the legacy operator's credential: it predates the directory or came
-        # from the static key, and only the operator path lists it.
+        # the deployment's own credential: registered by an operator command,
+        # and only the unscoped path lists it.
         Column("user_id", ColumnType.INTEGER),
         # Operator-facing alias; the CLI's primary key.
         Column("name", ColumnType.VARCHAR, length=100, nullable=False, unique=True),

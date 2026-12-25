@@ -6,7 +6,7 @@ reachable by GitHub over https, while REST and MCP are reached by the operator
 and their agents. Serving them on separate names means each needs its own
 certificate path -- previously only the webhook could take one, so an
 agent-facing listener was necessarily plain HTTP, which is the wrong default for
-a surface that carries an API key and can trigger CI.
+a surface that carries a bearer credential and can trigger CI.
 """
 
 from __future__ import annotations
@@ -42,6 +42,6 @@ class TestTheThreeListenersReadTheirOwnCertificate:
 
     def test_they_default_to_plain_http(self, monkeypatch) -> None:
         """A deployment that only publishes the webhook needs no extra files."""
-        service = _service(monkeypatch, GHAT_API_KEY="test-key")
+        service = _service(monkeypatch)
         assert service.rest_ssl_certfile == ""
         assert service.mcp_ssl_certfile == ""

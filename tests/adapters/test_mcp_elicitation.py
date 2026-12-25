@@ -34,6 +34,7 @@ from typing import Any
 import httpx2
 import pytest
 import uvicorn
+from agentplane_support import LOCAL_TOKEN, AcceptingLocalIdentity
 from mcp import types
 from mcp.client.session import ClientRequestContext, ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -45,13 +46,13 @@ from rhosocial.github_actions_tracker.agentplane_app import (
     build_delegated_store,
 )
 
-#: The dev-mode identity every unauthenticated test call carries.
-DEV_SUBJECT = "dev-operator"
+#: The subject the injected local identity answers with, so the delegated
+#: link the tools issue and the test's decision name the same person.
+DEV_SUBJECT = "1"
 
 #: The authenticated branches pick their resource from the environment; these
 #: tests exercise the anonymous development branch, so nothing is set.
 AUTH_VARIABLES = (
-    "GHAT_API_KEY",
     "GHAT_OAUTH_ISSUER",
     "GHAT_OAUTH_AUDIENCE",
     "GHAT_RESOURCE_URL",
@@ -75,10 +76,11 @@ class _NoPool:
 
 
 @pytest.fixture(autouse=True)
-def _development_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No credential, no external resource, and no real database."""
+def _local_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Local mode, no external resource, and no real database."""
     for name in AUTH_VARIABLES:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GHAT_IDENTITY_SYSTEM", "local")
 
     async def create(cls: Any, settings: Any = None) -> _NoPool:
         return _NoPool()
@@ -93,7 +95,7 @@ def _app(*, backchannel: bool, store: Any) -> Any:
     controllers: the delegated tools only need the store they were mounted with.
     """
     return mcp_server.create_mcp_app(
-        container=SimpleNamespace(),
+        container=SimpleNamespace(local_identity=AcceptingLocalIdentity()),
         delegated_store=store,
         backchannel=backchannel,
         session_idle_timeout=3600.0,
@@ -180,7 +182,10 @@ async def test_the_default_transport_returns_the_link_without_asking() -> None:
     app = _app(backchannel=False, store=store)
 
     async with _live(app) as base:
-        async with httpx2.AsyncClient(trust_env=False) as http:
+        async with httpx2.AsyncClient(
+            trust_env=False,
+            headers={"Authorization": f"Bearer {LOCAL_TOKEN}"},
+        ) as http:
             async with streamable_http_client(f"{base}/mcp", http_client=http) as (read, write):
                 async with ClientSession(read, write, elicitation_callback=answer) as session:
                     await session.initialize()
@@ -212,7 +217,10 @@ async def test_a_session_presents_the_link_and_is_told_the_outcome() -> None:
     app = _app(backchannel=True, store=store)
 
     async with _live(app) as base:
-        async with httpx2.AsyncClient(trust_env=False) as http:
+        async with httpx2.AsyncClient(
+            trust_env=False,
+            headers={"Authorization": f"Bearer {LOCAL_TOKEN}"},
+        ) as http:
             async with streamable_http_client(f"{base}/mcp", http_client=http) as (read, write):
                 async with ClientSession(
                     read,
@@ -277,7 +285,10 @@ async def test_another_session_is_not_told_about_a_link_it_never_saw() -> None:
     app = _app(backchannel=True, store=store)
 
     async with _live(app) as base:
-        async with httpx2.AsyncClient(trust_env=False) as http:
+        async with httpx2.AsyncClient(
+            trust_env=False,
+            headers={"Authorization": f"Bearer {LOCAL_TOKEN}"},
+        ) as http:
             first_session = streamable_http_client(f"{base}/mcp", http_client=http)
 
             async with first_session as (read, write):

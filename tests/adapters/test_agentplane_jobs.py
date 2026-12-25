@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+from agentplane_support import AcceptingLocalIdentity
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -17,14 +18,9 @@ from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.rest.routes import jobs
 from rhosocial.github_actions_tracker.agentplane_app import build_rest_application
 
-API_KEY = "test-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
+LOCAL_TOKEN = "test-local-token"
+AUTH = {"Authorization": f"Bearer {LOCAL_TOKEN}"}
 NOW = datetime(2026, 12, 13, tzinfo=timezone.utc)
-
-
-class _Authorization:
-    def verify_bearer(self, token: str) -> bool:
-        return token == API_KEY
 
 
 def _job() -> SimpleNamespace:
@@ -108,7 +104,7 @@ def _migrated_client(service: _QueryService) -> TestClient:
         token=SimpleNamespace(),
         repository=SimpleNamespace(),
         trigger=SimpleNamespace(),
-        authorization=_Authorization(),
+        local_identity=AcceptingLocalIdentity(),
     )
     app = FastAPI()
     build_rest_application(container, scopes=SCOPES).mount_rest(app)

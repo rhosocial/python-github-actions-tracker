@@ -5,17 +5,20 @@ Two credentials can open this listener, and the deployment's identity block
 (:class:`~rhosocial.github_actions_tracker.config.IdentitySettings`) selects
 which one -- never a request:
 
-``local``
-    The static operator key from ``<BRAND>_GHAT_API_KEY``, compared in memory.
-    An empty key is the explicit development mode where the endpoint is open.
-
 ``agentplane`` (the console deployment)
     The same short-lived JWT the MCP surface accepts, verified by the **same
     verifier object** the composition root built: the issuer is compared exactly,
     ``aud`` is the configured api id (``ghat``), the signature is checked against
     the issuer's published JWKS through a cached fetch, and the request path never
-    calls the issuer. The static key is not consulted at all in this mode -- the
-    identity block resolves it to the empty string.
+    calls the issuer.
+
+``local`` (the standalone deployment)
+    An opaque local token from ``local_tokens``, resolved by the container's one
+    ``AsyncLocalTokenVerifier``: the digest is looked up, the row's expiry and
+    revocation are checked, and the account row is re-read, so a disabled profile
+    or a bumped ``session_epoch`` refuses the token. A token that is valid but
+    lacks the route's scope is a 403. There is no static key and no open
+    endpoint: a caller with no credential is a 401.
 
 What this layer adds to either answer is only the routing of the question:
 which paths need a credential, which are exempt, and which scope a route needs
@@ -56,7 +59,6 @@ from rhosocial.agentplane import (
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
-from ....authorization import STATIC_SUBJECT, AuthorizationService
 from ...mcp.scopes import SCOPES, TOOL_SCOPES
 from ..scopes import RESTScopes
 
@@ -70,28 +72,37 @@ class RestAuthMiddleware(BaseHTTPMiddleware):
 
     Args:
         identity: The canonical identity block the listener was assembled with.
-            It decides the mode and owns the static key, so this layer reads no
-            environment variable of its own.
-        verifier: The console-token verifier, when the app was assembled with a
-            container that carries one. A container built later (the lifespan
-            path) publishes its verifier instead, and that one is preferred.
+            It decides the mode, so this layer reads no environment variable of
+            its own.
+        verifier: The console-token verifier under ``agentplane``. A container
+            built later (the lifespan path) publishes its verifier instead, and
+            that one is preferred.
+        local: The standalone identity under ``local``: one account source and
+            the shared opaque-token verifier. It is required in that mode -- a
+            listener with neither is refused rather than served open.
     """
 
     #: Probes, unauthenticated by necessity: an orchestrator holds no credential,
     #: and a 401 on a probe path reads as "the service is down".
     HEALTH_PATHS = frozenset({"/health", "/healthz", "/livez", "/readyz"})
 
-    def __init__(self, app: object, *, identity: Any, verifier: Any = None) -> None:
+    def __init__(
+        self,
+        app: object,
+        *,
+        identity: Any,
+        verifier: Any = None,
+        local: Any = None,
+    ) -> None:
         super().__init__(app)  # type: ignore[arg-type]
         self._identity = identity
         self._verifier = verifier
+        #: The standalone identity of a ``local`` deployment. Its presence -- not
+        #: a second flag -- selects the local-token branch.
+        self._local = local
         #: Which credential this listener answers with. A deployment selects one
         #: identity system, so this is not a per-request decision either.
         self._console = bool(getattr(identity, "uses_oauth", False))
-        #: The static-key comparison, from the identity block's own value. In
-        #: ``agentplane`` mode that value is always empty, so the key is never
-        #: compared there even if the environment still exports one.
-        self._key = AuthorizationService(api_key=getattr(identity, "operator_key", ""))
         self._config = self._scope_config() if self._console else None
 
     def _scope_config(self) -> Any:
@@ -119,9 +130,45 @@ class RestAuthMiddleware(BaseHTTPMiddleware):
         if request.url.path in self.HEALTH_PATHS:
             return await call_next(request)
 
+        # The webhook listener serves one third-party route, verified by HMAC.
+        # Any other path is not a path it serves, and the router answers 404;
+        # checking a bearer there would only replace that 404 with an identity
+        # error about a request this listener was never meant to answer.
+        if getattr(request.app.state, "surface", "") == "webhook":
+            return await call_next(request)
+
         if self._console:
             return await self._dispatch_console(request, call_next)
-        return await self._dispatch_static(request, call_next)
+
+        # RFC 9728 discovery is anonymous by construction. A self-issuing
+        # deployment publishes no document, so the honest answer is 404 -- and
+        # it must not be a 401, which would only send a client to the document
+        # that answers 404. The console deployment publishes one, above.
+        if request.method == "GET" and request.url.path.startswith(PRM_PATH):
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+
+        local = self._local_of(request)
+        if local is None:
+            logger.error("local mode is selected but no standalone identity was assembled")
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "service_unavailable",
+                    "message": "identity verification is not configured",
+                },
+            )
+        return await self._dispatch_local(request, call_next, local)
+
+    def _local_of(self, request: Request) -> Any | None:
+        """The standalone identity, preferring the process's live one.
+
+        Same reasoning as :meth:`_verifier_of`: ``serve all`` builds the
+        container once and hands it to both listeners, while a container built
+        inside a lifespan publishes its identity later.
+        """
+        container = getattr(request.app.state, "container", None)
+        live = getattr(container, "local_identity", None)
+        return live if live is not None else self._local
 
     # -- agentplane: the console JWT -------------------------------------------
 
@@ -213,31 +260,38 @@ class RestAuthMiddleware(BaseHTTPMiddleware):
         """
         return f'Bearer resource_metadata="{protected_resource_metadata_url(self._config)}"'
 
-    # -- local: the static operator key ----------------------------------------
+    # -- local: the standalone identity ----------------------------------------
 
-    async def _dispatch_static(
+    async def _dispatch_local(
         self,
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
+        local: Any,
     ) -> Response:
-        """The local mode: a static key, or the open development fallback."""
-        # An empty key is the supported local-development mode. The protocol
-        # endpoint is then open, and the CLI logs a warning at start. Comparing
-        # against an empty key would instead accept "Bearer " and reject an
-        # absent header, which is neither authenticated nor open.
-        if not self._key.api_key_configured:
-            return await call_next(request)
+        """Accept a local token, then check the scope of the matched route.
 
+        The token is a row read -- ``local_tokens`` plus the account row --
+        resolved by the one shared ``AsyncLocalTokenVerifier``, so revocation
+        and account state are one fact for REST and MCP. An *absent* credential
+        takes no connection; a presented one costs one short borrow, which is
+        the price of a revocable credential.
+        """
         token = self._bearer_of(request)
         if token is None:
-            return self._unauthorized("Missing or invalid Authorization header")
-        if not self._key.verify_bearer(token):
-            return self._forbidden("Invalid API key")
+            return self._unauthorized("Missing or invalid Authorization header", "Bearer")
 
-        # The key acts as the operator. It has no issuer, so no route resolves a
-        # user from it; the principal is published for the one seam every mode
-        # uses.
-        request.state.principal = self._operator_principal()
+        principal = await local.verify(token)
+        if principal is None:
+            return self._unauthorized("Invalid access token", 'Bearer error="invalid_token"')
+
+        route_scope = RESTScopes.required(request.method, request.url.path)
+        if route_scope is not None and not principal.has_scope(route_scope):
+            return self._forbidden(
+                f"missing scope: {route_scope}",
+                f'Bearer error="insufficient_scope", scope="{route_scope}"',
+            )
+
+        request.state.principal = principal
         return await call_next(request)
 
     # -- answers ---------------------------------------------------------------
@@ -249,13 +303,6 @@ class RestAuthMiddleware(BaseHTTPMiddleware):
         if not header.startswith("Bearer "):
             return None
         return header[len("Bearer ") :].strip() or None
-
-    @staticmethod
-    def _operator_principal() -> Any:
-        """The principal a verified static key acts as, in the verifier's shape."""
-        from rhosocial.agentplane import Principal
-
-        return Principal(STATIC_SUBJECT, frozenset(SCOPES))
 
     @staticmethod
     def _unauthorized(message: str, challenge: str | None = None) -> JSONResponse:

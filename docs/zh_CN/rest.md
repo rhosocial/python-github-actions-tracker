@@ -5,8 +5,9 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 ## 端点、认证与文档
 
 - 基础路径：`/api/v1`；webhook 接收端是 `/webhooks/github`，供 GitHub 调用，不属于用户接口。
-- 认证随部署的身份模式：设置 `RHOSOCIAL_GHAT_API_KEY`（`local`）时每个请求携带
-  `Authorization: Bearer <key>`；`agentplane`（OAuth）模式下携带 `Authorization: Bearer <access token>`
+- 认证随部署的身份模式：`local` 模式下每个请求携带 `Authorization: Bearer <本地令牌>`
+  （由独立身份签发，`rar-user token issue`）；`agentplane`（OAuth）模式下携带
+  `Authorization: Bearer <access token>`
   ——Keycloak 签发的 JWT，由与 MCP 面同一个验证器本地验签。凭证被拒是 `401`，带
   `WWW-Authenticate: Bearer` 挑战并指向 RFC 9728 资源元数据文档
   （`/.well-known/oauth-protected-resource`）；令牌有效但缺少该路由的 scope 是 `403`。
@@ -19,16 +20,16 @@ REST 面向脚本与命令行以外的程序化调用。MCP 与 CLI 见 [MCP 接
 
 | 模式 | 适用 | 身份来源 |
 |---|---|---|
-| 静态 bearer（默认） | 单用户、自部署、小团队 | `RHOSOCIAL_GHAT_API_KEY`：REST、MCP 与 CLI 都以运营者身份行事 |
+| 独立身份（`local`，默认） | 单用户、自部署、小团队 | 浏览器用用户名登录；REST 与 MCP 接受不透明本地令牌，每次都重读 `local_tokens` 与账号行 |
 | OAuth | 小型组织 | Keycloak 签发的 JWT：REST 与 MCP 用 issuer 的 JWKS 本地验签（同一个验证器），浏览器读 user-app 的会话 cookie |
 
-- **REST 接受该部署的凭证。** 静态 key 就是运营者，携带全部 scope（`local` 模式没有按路由的 scope 检查）。
-  `agentplane` 模式下 REST 接受与 MCP 相同的控制台 JWT，并按每条路由需要的 scope 放行，
+- **REST 接受该部署的凭证。** `local` 模式下令牌自带 scope，`agentplane` 模式下 REST
+  接受与 MCP 相同的控制台 JWT；两种模式都按每条路由需要的 scope 放行，
   用的是同一套词汇（`ghat.<resource>:<action>`）；已验证的身份会把“属于该用户”的答案收窄，
   而控制器只收到解析出的 `user_id`——**身份绝不作为参数**。
 - **MCP 两者皆可。** 设置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 后，工具调用按授权携带的 scope 放行；见 [MCP 接口](mcp.md) 的权限一节。
 - **浏览器页面用会话 cookie。** web 监听器（`RHOSOCIAL_GHAT_WEB_PORT`，默认 8002）本地验证同一个 issuer，请求路径上不回源。未配置 issuer 时每个访客都是匿名，控制台对所有人拒绝。
-- 静态 bearer 部署不需要用户目录。登记关系、委托确认页与身份墓碑都属于 OAuth 模式，因为它们都以“已登录的人”为前提。
+- `local` 模式的登录来自独立身份库；仓库登记、委托确认页与身份墓碑都以“已登录的人”为前提。
 
 ## 响应约定
 
@@ -121,7 +122,7 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 | `GET /readyz`、`/healthz`、`/health` | 一次数据库往返；`503` 表示当前实例不能接请求 |
 | `GET /metrics` | Prometheus 文本格式的计数器 |
 
-探针不需要 API key，也不借用控制器的数据库连接（`/livez` 零 I/O，`/readyz` 自带一次短查询）。
+探针不需要身份凭证，也不借用控制器的数据库连接（`/livez` 零 I/O，`/readyz` 自带一次短查询）。
 
 ## 浏览器页面
 
@@ -143,7 +144,7 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 | 变量 | 默认 | 含义 |
 |---|---|---|
 | `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | 浏览器监听：委托页与 `/admin/capture` |
-| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持静态 bearer 模式 |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | MCP 与 web 监听器本地验签所用的 issuer，如 `https://auth.example.com/realms/rhosocial`；为空保持独立身份（`local`）模式 |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | 空 | 期望的受众，如 `ghat`；web 监听器为空时回落到 `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` |
 | `RHOSOCIAL_GHAT_LOGIN_URL` | 空 | 匿名浏览器被送往的地址，如 `https://<host>:8081/auth/continue`；本服务会追加 `next=<url>`。为空则匿名页面保持匿名 |
 | `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` | 空 | 委托链接指向的浏览器地址，如 `https://ci.example.com`。为空时 MCP 不提供委托工具——没人能打开的链接比没有链接更糟 |
@@ -156,14 +157,14 @@ REST 返回完整日志文本，不按模型上下文窗口截断；窗口由调
 ## 示例
 
 ```bash
-curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" \
+curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_LOCAL_TOKEN" \
   "https://tracker.example.com:8000/api/v1/runs?repository=owner/repo&branch=main&per_page=10"
 
-curl -X POST -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" -H "Content-Type: application/json" \
+curl -X POST -H "Authorization: Bearer $RHOSOCIAL_GHAT_LOCAL_TOKEN" -H "Content-Type: application/json" \
   -d '{"repository":"owner/repo","ref":"main"}' \
   "https://tracker.example.com:8000/api/v1/workflows/12345/trigger"
 
-curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" \
+curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_LOCAL_TOKEN" \
   "https://tracker.example.com:8000/api/v1/capture/queue?state=dropped&limit=20"
 ```
 

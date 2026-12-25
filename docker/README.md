@@ -93,14 +93,14 @@ docker compose --env-file docker\stack.env up -d init rest mcp
 - **webhook 可选**：不起 `webhook` 就没有公网回调；`find_runs` / `get_run` 等读路径
   会按需回源 GitHub 补齐，功能不受影响，只是首次查询多一次往返。
 - 不开 `webhook` 时也不要做队列消费者：`RHOSOCIAL_GHAT_CAPTURE_WORKER_ENABLED=0`（默认）。
-- `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` 留空，MCP 不提供委托工具；静态 bearer 足够单用户使用。
+- `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` 留空，MCP 不提供委托工具；单用户使用本地令牌即可。
 
 ## 形态一：外部 PostgreSQL（四个服务可任意组合）
 
 ```powershell
 # 1. 配置（两个文件都在 docker/ 下，均被 git 忽略）
 cp docker\stack.env.example docker\stack.env
-#     填 RHOSOCIAL_GHAT_API_KEY、数据库、PAT（webhook secret 见下文，不在这里）
+#     填 RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET、数据库、PAT（webhook secret 见下文，不在这里）
 cp <证书目录>\fullchain.pem docker\certs\
 cp <证书目录>\privkey.pem  docker\certs\
 
@@ -228,7 +228,7 @@ docker compose run --rm -e GHAT_INITDB=force init
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `RHOSOCIAL_GHAT_DB_*` | `postgres:5432` / `the tracker` | 数据库坐标；外置形态必须覆盖 |
-| `RHOSOCIAL_GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；公网必须设置 |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET` | 空 | `local` 模式必填：签名浏览器会话的密钥 |
 | `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听，容器内 |
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听，**固定 18080** |

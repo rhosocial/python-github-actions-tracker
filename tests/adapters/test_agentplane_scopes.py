@@ -4,10 +4,10 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
-from rhosocial.agentplane import validate_scope
+from rhosocial.agentplane import Principal, validate_scope
 
-from rhosocial.github_actions_tracker.adapters.mcp.auth import StaticBearerCredentialSource
 from rhosocial.github_actions_tracker.adapters.mcp.descriptions import TOOL_DESCRIPTIONS
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import (
     ADMIN_SCOPE,
@@ -34,9 +34,31 @@ def test_tool_scopes_belong_to_the_vocabulary() -> None:
     assert WEBHOOK_SCOPE in SCOPES
 
 
-def test_the_static_source_carries_the_same_vocabulary() -> None:
-    source = StaticBearerCredentialSource("key", SCOPES)
-    access = asyncio.run(source.verify_token("key"))
-    assert access is not None
-    assert set(access.scopes) == set(SCOPES)
-    assert asyncio.run(source.verify_token("wrong")) is None
+def test_a_local_token_is_projected_with_its_own_scopes() -> None:
+    """The REST slice reads the token's scopes, not a blanket operator grant."""
+    from rhosocial.github_actions_tracker.agentplane_app import LocalTokenResolver
+
+    class _Local:
+        async def verify(self, token: str) -> Principal | None:
+            if token != "issued":
+                return None
+            return Principal(
+                subject="7",
+                scopes=frozenset({"ghat.runs:read"}),
+                issuer="local",
+            )
+
+    resolver = LocalTokenResolver(_Local())
+    principal = asyncio.run(resolver.resolve("issued"))
+
+    assert principal is not None
+    assert principal.subject == "7"
+    assert principal.scopes == frozenset({"ghat.runs:read"})
+    assert asyncio.run(resolver.resolve("other")) is None
+    assert asyncio.run(resolver.resolve(None)) is None
+
+    # The resolver renames nothing but the fields: a scope the token carries is
+    # a scope the action check sees.
+    assert principal.has_scope("ghat.runs:read")
+    assert not principal.has_scope(ADMIN_SCOPE)
+    assert SimpleNamespace(subject=principal.subject).subject == "7"

@@ -1,9 +1,10 @@
 # tests/adapters/test_cli_gate.py
-"""The CLI is authorised by database access, not by GHAT_API_KEY.
+"""The CLI is authorised by database access, not by a protocol credential.
 
-Only the protocol surfaces (REST, MCP) use the key. These tests pin the two
-commands that were previously blocked by the global gate even though neither
-reads it: ``credential`` and ``serve webhook``.
+Only the protocol surfaces (REST, MCP) authenticate a request. These tests pin
+the two commands that would otherwise look like they needed one: ``credential``
+and ``serve webhook``. The webhook receiver authenticates GitHub by signature,
+so it starts regardless of which identity the REST listener runs.
 """
 
 from __future__ import annotations
@@ -13,27 +14,28 @@ import pytest
 from rhosocial.github_actions_tracker.adapters.cli import main as cli
 
 
-def test_serve_webhook_runs_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_serve_webhook_starts_without_a_bearer_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The webhook receiver authenticates GitHub, not the operator."""
     from rhosocial.github_actions_tracker.adapters.cli.commands import serve
 
-    monkeypatch.delenv("GHAT_API_KEY", raising=False)
-    seen: dict[str, str] = {}
+    seen: dict[str, list[str]] = {}
 
-    def fake_serve(args: object, api_key: str) -> None:
+    def fake_serve(args: object) -> None:
         seen["service"] = args.service  # type: ignore[attr-defined]
-        seen["key"] = api_key
 
     monkeypatch.setattr(serve, "run", fake_serve)
 
     cli.main(["serve", "webhook"])
 
-    assert seen == {"service": ["webhook"], "key": ""}
+    assert seen == {"service": ["webhook"]}
 
 
-def test_credential_runs_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The credential command manages the database; the key is not its input."""
-    monkeypatch.delenv("GHAT_API_KEY", raising=False)
+def test_credential_runs_without_a_bearer_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The credential command manages the database; no token is its input."""
     called: list[str] = []
 
     def fake_run_with_db(runner: object, args: object) -> None:
@@ -52,16 +54,15 @@ def test_serve_keeps_the_service_logging_policy(monkeypatch: pytest.MonkeyPatch)
 
     from rhosocial.github_actions_tracker.adapters.cli.commands import serve
 
-    seen: dict[str, str] = {}
+    seen: dict[str, list[str]] = {}
 
-    def fake_serve(args: object, api_key: str) -> None:
+    def fake_serve(args: object) -> None:
         seen["service"] = args.service  # type: ignore[attr-defined]
-        seen["key"] = api_key
 
     monkeypatch.setattr(serve, "run", fake_serve)
 
     before = logging.root.manager.disable
     cli.main(["serve", "webhook"])
 
-    assert seen == {"service": ["webhook"], "key": ""}
+    assert seen == {"service": ["webhook"]}
     assert logging.root.manager.disable == before

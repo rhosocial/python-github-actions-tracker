@@ -47,7 +47,7 @@ x-app: &app
     RHOSOCIAL_GHAT_DB_PASSWORD: ${RHOSOCIAL_GHAT_DB_PASSWORD:-github_actions_tracker}
     RHOSOCIAL_GHAT_DB_NAME: ${RHOSOCIAL_GHAT_DB_NAME:-github_actions_tracker}
     RHOSOCIAL_GHAT_DB_SSLMODE: ${RHOSOCIAL_GHAT_DB_SSLMODE:-prefer}
-    RHOSOCIAL_GHAT_API_KEY: ${RHOSOCIAL_GHAT_API_KEY:-}
+    RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET: ${RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET:-}
     # The canonical identity block (same names every application of the
     # organisation uses). An unset RHOSOCIAL_GHAT_IDENTITY_SYSTEM is inferred: an issuer
     # means agentplane, anything else local.
@@ -58,12 +58,10 @@ x-app: &app
     RHOSOCIAL_GHAT_IDENTITY_RESOURCE: ${RHOSOCIAL_GHAT_IDENTITY_RESOURCE:-}
     RHOSOCIAL_GHAT_PUBLIC_URL: ${RHOSOCIAL_GHAT_PUBLIC_URL:-}
     RHOSOCIAL_GHAT_WEBHOOK_URL: ${RHOSOCIAL_GHAT_WEBHOOK_URL:-}
-    # Deprecated for one release: mapped onto the canonical block above, with
-    # the canonical name winning when both are set.
-    GHAT_PUBLIC_BASE_URL: ${GHAT_PUBLIC_BASE_URL:-}
-    GHAT_OAUTH_ISSUER: ${GHAT_OAUTH_ISSUER:-}
-    GHAT_OAUTH_AUDIENCE: ${GHAT_OAUTH_AUDIENCE:-}
-    GHAT_RESOURCE_URL: ${GHAT_RESOURCE_URL:-}
+    RHOSOCIAL_GHAT_LOCAL_SESSION_COOKIE: ${RHOSOCIAL_GHAT_LOCAL_SESSION_COOKIE:-GHAT_SESSION}
+    RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE: ${RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE:-true}
+    RHOSOCIAL_GHAT_LOCAL_SESSION_MAX_AGE: ${RHOSOCIAL_GHAT_LOCAL_SESSION_MAX_AGE:-28800}
+    RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE: ${RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE:-GHAT_CSRF}
     # Where a delegated link points. Empty means the MCP listener does not
     # offer the delegated tools (a link nobody can open is worse than none).
     RHOSOCIAL_GHAT_DELEGATED_WEB_URL: ${RHOSOCIAL_GHAT_DELEGATED_WEB_URL:-}

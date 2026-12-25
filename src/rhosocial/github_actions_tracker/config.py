@@ -279,8 +279,9 @@ class IdentitySystem(str, Enum):
     """The identity system a deployment selected for its whole lifetime.
 
     ``agentplane`` verifies a short-lived JWT locally against the issuer's
-    cached JWKS; ``local`` compares the static operator key. A deployment
-    selects exactly one, and no request ever selects it again.
+    cached JWKS; ``local`` runs the standalone identity (a signed browser
+    session and opaque local tokens). A deployment selects exactly one, and
+    no request ever selects it again.
     """
 
     AGENTPLANE = "agentplane"
@@ -345,11 +346,12 @@ class IdentitySettings:
     canonical value counts as unset, so a deployment that exports the canonical
     name as a blank placeholder and the alias with a value still works.
 
-    Three runtime modes follow from this object, not from separate flags:
+    Two runtime modes follow from this object, not from separate flags:
 
-    1. ``agentplane`` -- OAuth; the operator key is not consulted at all;
-    2. ``local`` with the static API key set -- the static operator key;
-    3. ``local`` with no key -- the unauthenticated development fallback.
+    1. ``agentplane`` -- OAuth; the short-lived console JWT is the credential;
+    2. ``local`` -- the standalone identity: a browser login with a signed
+       session, and an opaque local token on REST and MCP
+       (:class:`LocalIdentitySettings` owns that block).
     """
 
     #: The field segments. The name read is ``<BRAND>_GHAT_<field>``.
@@ -361,8 +363,6 @@ class IdentitySettings:
     PUBLIC_URL_FIELD: ClassVar[str] = "PUBLIC_URL"
     #: The browser session cookie this service reads (set by the user app).
     ACCESS_COOKIE_FIELD: ClassVar[str] = "ACCESS_COOKIE"
-    #: The static operator key, read only in ``local`` mode.
-    OPERATOR_KEY_FIELD: ClassVar[str] = "API_KEY"
     #: Canonical names, composed from the brand when they are read.
     SYSTEM_ENV = ComposedName(SYSTEM_FIELD)
     ISSUER_ENV = ComposedName(ISSUER_FIELD)
@@ -371,7 +371,6 @@ class IdentitySettings:
     RESOURCE_ENV = ComposedName(RESOURCE_FIELD)
     PUBLIC_URL_ENV = ComposedName(PUBLIC_URL_FIELD)
     ACCESS_COOKIE_ENV = ComposedName(ACCESS_COOKIE_FIELD)
-    OPERATOR_KEY_ENV = ComposedName(OPERATOR_KEY_FIELD)
     #: Names earlier releases spelled instead, read after the composed name and
     #: its pre-brand spelling (which :class:`Environment` supplies).
     ISSUER_ALIASES: ClassVar[tuple[str, ...]] = (f"{Brand.APP}_OAUTH_ISSUER",)
@@ -396,8 +395,6 @@ class IdentitySettings:
     public_url: str = ""
     #: The session cookie this service's pages read; set by the user app.
     access_cookie: str = ""
-    #: Resolved only in ``local`` mode; always empty under ``agentplane``.
-    operator_key: str = ""
 
     def __post_init__(self) -> None:
         system = (
@@ -426,9 +423,6 @@ class IdentitySettings:
                     f"{self.SYSTEM_ENV}={system.value} needs {self.RESOURCE_ENV} "
                     f"(or {self.PUBLIC_URL_ENV})"
                 )
-            # One deployment selects exactly one identity system: the static key
-            # is neither a fallback nor something to compare against later.
-            object.__setattr__(self, "operator_key", "")
         else:
             # ``local`` trusts no issuer, so it keeps no OAuth coordinate around:
             # a value nobody verified is exactly what a later request would fall
@@ -442,6 +436,11 @@ class IdentitySettings:
     def uses_oauth(self) -> bool:
         """Whether tokens are verified locally against the issuer's JWKS."""
         return self.system is IdentitySystem.AGENTPLANE
+
+    @property
+    def uses_local_identity(self) -> bool:
+        """Whether this deployment signs people in through its own identity."""
+        return self.system is IdentitySystem.LOCAL
 
     @property
     def surface_resource(self) -> str:
@@ -467,20 +466,91 @@ class IdentitySettings:
             resource=env.first(cls.RESOURCE_FIELD, *cls.RESOURCE_ALIASES),
             public_url=env.first(cls.PUBLIC_URL_FIELD, *cls.PUBLIC_URL_ALIASES),
             access_cookie=env.first(cls.ACCESS_COOKIE_FIELD),
-            operator_key=(
-                env.first(cls.OPERATOR_KEY_FIELD) if system is IdentitySystem.LOCAL else ""
-            ),
         )
 
     @classmethod
     def infer_system(cls, issuer: str) -> IdentitySystem:
-        """The system an unset selector implies.
-
-        ``agentplane`` is what a deployment that already trusts an issuer means;
-        everything else is ``local``, and no key on top of it is the
-        unauthenticated development fallback.
-        """
+        """The system an unset selector implies: an issuer means ``agentplane``."""
         return IdentitySystem.AGENTPLANE if issuer else IdentitySystem.LOCAL
+
+
+@dataclass(frozen=True)
+class LocalIdentitySettings:
+    """The standalone (``local``) deployment's own sign-in surface.
+
+    A deployment with no authorization server still needs people: a login form
+    on this process's own origin, a signed session cookie the browser carries,
+    and a session secret only this process knows. That whole block is *this
+    block*, and ``LOCAL`` mode cannot serve a request without it -- assembly
+    refuses a local deployment that named no secret
+    (:meth:`authorization.local.LocalIdentity.from_settings`), rather than
+    falling back to an open endpoint.
+
+    The names every attribute overrides are composed from the brand like every
+    other setting (``<BRAND>_GHAT_LOCAL_SESSION_SECRET``), while the cookie
+    *names* are fixed values: a cookie name is what the browser and this
+    process agree on, not a private spelling, so a branded deployment still
+    gets the same names unless it deliberately overrides them.
+
+    ``session_secure`` defaults to true: a session cookie is a credential, and
+    the only deployment that should turn it off is a plain-HTTP host on a
+    loopback address. ``samesite`` is ``lax`` rather than ``strict`` because the
+    login form itself is the one cross-document navigation a session must
+    survive.
+    """
+
+    #: The field segments; each name read is ``<BRAND>_GHAT_<field>``.
+    SESSION_SECRET_FIELD: ClassVar[str] = "LOCAL_SESSION_SECRET"
+    SESSION_COOKIE_FIELD: ClassVar[str] = "LOCAL_SESSION_COOKIE"
+    SESSION_SECURE_FIELD: ClassVar[str] = "LOCAL_SESSION_SECURE"
+    SESSION_MAX_AGE_FIELD: ClassVar[str] = "LOCAL_SESSION_MAX_AGE"
+    CSRF_COOKIE_FIELD: ClassVar[str] = "LOCAL_CSRF_COOKIE"
+    #: Composed names, read through the same one resolver every field uses.
+    SESSION_SECRET_ENV = ComposedName(SESSION_SECRET_FIELD)
+    SESSION_COOKIE_ENV = ComposedName(SESSION_COOKIE_FIELD)
+    SESSION_SECURE_ENV = ComposedName(SESSION_SECURE_FIELD)
+    SESSION_MAX_AGE_ENV = ComposedName(SESSION_MAX_AGE_FIELD)
+    CSRF_COOKIE_ENV = ComposedName(CSRF_COOKIE_FIELD)
+    #: The defaults a host without an override gets. They are values, so they do
+    #: not compose into an environment name.
+    DEFAULT_SESSION_COOKIE: ClassVar[str] = "GHAT_SESSION"
+    DEFAULT_CSRF_COOKIE: ClassVar[str] = "GHAT_CSRF"
+    #: The form field the double-submit token is echoed in. Not a deployment
+    #: value: the library's login template and the CSRF cookie are written
+    #: together, so both halves stay here.
+    CSRF_FORM_FIELD: ClassVar[str] = "csrf_token"
+    #: Cookie path: this service serves its pages at the root of its own origin.
+    COOKIE_PATH: ClassVar[str] = "/"
+    #: ``SameSite`` for the session cookie (see the class docstring).
+    SESSION_SAME_SITE: ClassVar[str] = "lax"
+
+    #: The HMAC secret of the signed session cookie. Empty in ``local`` mode is
+    #: a configuration error at assembly; there is no fallback credential.
+    session_secret: str = ""
+    session_cookie: str = DEFAULT_SESSION_COOKIE
+    session_secure: bool = True
+    #: Lifetime of one signed session, in seconds. Eight hours is one working
+    #: day; the account row is re-read on every use, so a shorter value is not
+    #: what makes revocation work -- the epoch is.
+    session_max_age_seconds: int = 8 * 3600
+    csrf_cookie: str = DEFAULT_CSRF_COOKIE
+
+    @property
+    def configured(self) -> bool:
+        """Whether this deployment runs the standalone identity at all."""
+        return bool(self.session_secret)
+
+    @classmethod
+    def from_env(cls) -> LocalIdentitySettings:
+        """Read the ``LOCAL_*`` fields."""
+        env = Environment.from_env()
+        return cls(
+            session_secret=env.first(cls.SESSION_SECRET_FIELD),
+            session_cookie=env.text(cls.SESSION_COOKIE_FIELD, cls.DEFAULT_SESSION_COOKIE),
+            session_secure=env.flag(cls.SESSION_SECURE_FIELD, True),
+            session_max_age_seconds=env.integer(cls.SESSION_MAX_AGE_FIELD, 8 * 3600),
+            csrf_cookie=env.text(cls.CSRF_COOKIE_FIELD, cls.DEFAULT_CSRF_COOKIE),
+        )
 
 
 @dataclass(frozen=True)
@@ -740,7 +810,6 @@ class ServiceSettings:
     web_asset_base_url: str = ""
     #: Shared secret for user-app to push local enable/disable changes.
     directory_sync_token: str = ""
-    api_key: str = ""
     webhook_url: str = ""
     #: The ambient GitHub token the two ``python -m`` debug entry points fall
     #: back on when no ``--token`` is given. No request path reads it: it exists
@@ -834,7 +903,6 @@ class ServiceSettings:
             login_url=env.text("LOGIN_URL", ""),
             web_asset_base_url=env.text("WEB_ASSET_BASE_URL", ""),
             directory_sync_token=env.text("DIRECTORY_SYNC_TOKEN", ""),
-            api_key=env.text("API_KEY", ""),
             webhook_url=env.text("WEBHOOK_URL", ""),
             debug_github_token=env.first("DEBUG_GITHUB_TOKEN", *cls.DEBUG_TOKEN_ALIASES),
             webhook_ssl_certfile=env.text("WEBHOOK_SSL_CERTFILE", ""),
@@ -862,6 +930,8 @@ class Settings:
     """All service settings, assembled once per process."""
 
     identity: IdentitySettings = field(default_factory=IdentitySettings.from_env)
+    #: The standalone sign-in surface: empty secret means the operator-key shape.
+    local_identity: LocalIdentitySettings = field(default_factory=LocalIdentitySettings.from_env)
     database: DatabaseSettings = field(default_factory=DatabaseSettings.from_env)
     pool: PoolSettings = field(default_factory=PoolSettings.from_env)
     service: ServiceSettings = field(default_factory=ServiceSettings.from_env)

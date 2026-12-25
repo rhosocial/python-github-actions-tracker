@@ -6,9 +6,10 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 ## 端点与认证
 
 - 端点：`http://127.0.0.1:8001/mcp`，使用 Streamable HTTP；配置 TLS 后使用 `https://<主机>:8001/mcp`。
-- 认证：配置 `RHOSOCIAL_GHAT_API_KEY` 后，每个请求都必须携带 `Authorization: Bearer <key>`。比较在常量时间完成，错误令牌由 SDK 以 `401` 拒绝。
-- 配置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 时，端点改为验证该 issuer 签发的访问令牌（本地用 JWKS 验签，`RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` 为受众）。此时每个工具还需要下表列出的 scope。
-- key 为空且未配置 issuer 表示不鉴权，启动日志会告警。仅在受信网络中使用，不能直接暴露在公网。
+- `local` 模式下每个请求携带 `Authorization: Bearer <本地令牌>`。令牌由独立身份签发
+  （`rar-user token issue --user <id> --scope ...`）：摘要到 `local_tokens` 里查，校验过期与撤销，
+  并重读账号行，因此撤销的令牌或停用的资料一律 `401`。每个工具还需要下表列出的 scope。
+- 配置 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` 时，端点改为验证该 issuer 签发的访问令牌（本地用 JWKS 验签，`RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` 为受众）。
 - 委托类工具（`delegated_request`、`delegated_wait`、`delegated_purposes`、`delegated_status`、`request_repo_management`）只在 `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` 指明浏览器端点时才提供——链接总得有人能打开。
 
 ## 工具与输入输出
@@ -42,7 +43,7 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 
 ## 权限（scope）
 
-scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与静态运营者 key 使用同一套词汇；静态 key 携带全部 scope，持有它的人就是运营者。
+scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与本地令牌使用同一套词汇；令牌只携带签发时授予的 scope。
 
 | scope | 授予什么 |
 |---|---|
@@ -64,7 +65,7 @@ scope 的写法是 `<服务>.<资源>:<动作>`。OAuth 授权与静态运营者
 `list_repos` 回答的是“我能问什么”，答案取决于提问的是谁：
 
 - **有已验证身份时**，列表里是该用户自己登记的仓库。运营者用 CLI 订阅、但该用户没登记的仓库不会出现——登记是用户对全局仓库行的一条访问关系。
-- **用静态运营者 key 时**，列表是全部已订阅仓库，包括早于任何用户的旧行。
+- **凭证未对应到本地用户时**，列表是全部已订阅仓库，包括早于任何用户的旧行。
 - **空列表不等于“什么都没跟踪”**，只表示这个调用方没有登记任何仓库；登记入口是 `request_repo_management`，不是让运营者去订阅。
 - **传 `repository=owner/repo`** 时返回该仓库详情与 `workflows[]`（路径、名称、数字 id、状态），而不是列表。在别处把 workflow 的 `path`（而不是显示名）当作 `workflow` 参数：同一个 workflow 文件在不同分支上的显示名可能不同。
 - 仓库被跟踪但未对当前用户登记时，报 `repository_not_registered`，不是 `repository_not_subscribed`；两者的修法不同。
@@ -230,16 +231,16 @@ find_runs(repository="vistart/Dockerfiles", branch="php", status="failure")
 
 ## 接入编码 Agent
 
-四款主流 agent 都支持 Streamable HTTP 与静态 Bearer。下列配置指向同一个部署，本机运行且未设置 API key。
+四款主流 agent 都支持 Streamable HTTP 与 Bearer 头。下列配置指向一个 `local` 部署，携带在那里签发的令牌。
 OAuth 部署（设置了 `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER`）里，客户端走自己的 OAuth 流程，令牌需携带上文列出的 scope；
-下面的静态 header 示例此时不适用。
+下面的令牌示例此时不适用。
 
 ### Claude Code
 
 ```bash
 claude mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp
 claude mcp add --transport http github-actions-tracker https://tracker.example.com:8001/mcp \
-  --header "Authorization: Bearer <RHOSOCIAL_GHAT_API_KEY>"
+  --header "Authorization: Bearer <本地令牌>"
 ```
 
 `type` 必须显式写成 `http`（别名 `streamable-http`）；只写 `url` 会被当成 stdio 服务器而跳过。项目级 `.mcp.json` 需要批准后才会加载。
@@ -253,7 +254,7 @@ url = "http://127.0.0.1:8001/mcp"
 # 配置 TLS 与 key 时：
 [mcp_servers.github-actions-tracker]
 url = "https://tracker.example.com:8001/mcp"
-bearer_token_env_var = "RHOSOCIAL_GHAT_API_KEY"
+bearer_token_env_var = "RHOSOCIAL_GHAT_LOCAL_TOKEN"
 tool_timeout_sec = 120
 ```
 
@@ -270,13 +271,13 @@ tool_timeout_sec = 120
       "url": "http://127.0.0.1:8001/mcp",
       "enabled": true,
       "oauth": false,
-      "headers": { "Authorization": "Bearer {env:RHOSOCIAL_GHAT_API_KEY}" }
+      "headers": { "Authorization": "Bearer {env:RHOSOCIAL_GHAT_LOCAL_TOKEN}" }
     }
   }
 }
 ```
 
-`oauth: false` 必须显式设置，否则一次 401 会让 OpenCode 打开浏览器走发现流程。`{env:RHOSOCIAL_GHAT_API_KEY}` 从进程环境展开；桌面启动的进程可能读不到 shell 临时变量。
+`oauth: false` 必须显式设置，否则一次 401 会让 OpenCode 打开浏览器走发现流程。`{env:RHOSOCIAL_GHAT_LOCAL_TOKEN}` 从进程环境展开；桌面启动的进程可能读不到 shell 临时变量。
 
 ### Command Code
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+from agentplane_support import AcceptingLocalIdentity
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -13,14 +14,9 @@ from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.rest.routes import runs as runs_routes
 from rhosocial.github_actions_tracker.agentplane_app import build_rest_application
 
-API_KEY = "test-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
+LOCAL_TOKEN = "test-local-token"
+AUTH = {"Authorization": f"Bearer {LOCAL_TOKEN}"}
 NOW = datetime(2026, 12, 13, tzinfo=timezone.utc)
-
-
-class _Authorization:
-    def verify_bearer(self, token: str) -> bool:
-        return token == API_KEY
 
 
 def _run() -> SimpleNamespace:
@@ -149,7 +145,7 @@ def _migrated_client(query, trigger, repository) -> TestClient:
         repository=repository,
         token=SimpleNamespace(),
         workflow=SimpleNamespace(),
-        authorization=_Authorization(),
+        local_identity=AcceptingLocalIdentity(),
     )
     app = FastAPI()
     build_rest_application(container, scopes=SCOPES).mount_rest(app)
@@ -194,7 +190,7 @@ def test_pull_request_runs_matches() -> None:
     _compare("/api/v1/pull-request-runs?repository=acme/demo&number=1")
 
 
-def test_missing_api_key_is_refused() -> None:
+def test_no_credential_is_refused() -> None:
     query, trigger, repository = _services()
     response = _migrated_client(query, trigger, repository).get("/api/v1/runs?repository=a/b")
     assert response.status_code == 401

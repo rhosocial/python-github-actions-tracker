@@ -215,18 +215,17 @@ def create_app(
         # this request holds no connection.
         return await call_next(request)
 
-    # Authentication: the credential check is memory -- a constant-time key
-    # comparison, or a cached-key-set JWT verification -- so it runs before the
-    # connection scope and answers 401 without one. Which credential counts is
-    # the deployment's identity block: the static key in ``local`` mode, the
-    # console JWT (verified by the container's shared verifier) in
-    # ``agentplane`` mode. Nothing here reads ``GHAT_API_KEY`` directly; in
-    # ``agentplane`` mode the block resolves it to the empty string.
+    # Authentication: the credential check answers before controllers -- a
+    # cached-key-set JWT verification under ``agentplane``, one short
+    # ``local_tokens`` read under ``local`` -- and a request with no credential
+    # is refused without taking a connection. Which credential counts is the
+    # deployment's identity block, never the environment read here.
     identity = getattr(settings, "identity", None) or IdentitySettings.from_env()
     app.add_middleware(
         RestAuthMiddleware,
         identity=identity,
         verifier=getattr(container, "identity_verifier", None),
+        local=getattr(container, "local_identity", None),
     )
 
     # Metrics: counted per request, served from /metrics. Wrapped around the

@@ -6,7 +6,7 @@
 
 ```bash
 cp docker/stack.env.example docker/stack.env
-# 编辑 docker/stack.env：webhook secret、API key、数据库与 PAT
+# 编辑 docker/stack.env：本地会话密钥、webhook secret、数据库与 PAT
 mkdir -p docker/certs && cp <fullchain.pem> <privkey.pem> docker/certs/
 
 docker compose --env-file docker/stack.env up -d
@@ -161,17 +161,18 @@ GitHub 的 **fine-grained PAT 必须由操作者创建**，本项目的任何环
 
 ### 4. MCP 监听的开放范围
 
-- **本机或内网**：不需要证书，也不需要 API key，`RHOSOCIAL_GHAT_API_KEY` 可以留空。监听会在启动时发出告警，并正常提供服务。
-- **公网或组织内共享**：需要设置 `RHOSOCIAL_GHAT_API_KEY`。此后每次 MCP 与 REST 调用都必须携带
-  `Authorization: Bearer <key>`。同时应参照 webhook 监听的方式，为 8001 端口配置 TLS。开放的
-  MCP 端点等于开放的 `trigger_workflow`，每个调用方消耗的都是**运营者的** CI 分钟。
+- **任何部署都要认证。** `local` 模式必须设置 `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`：
+  浏览器在 web 监听器的 `/auth/login` 登录，MCP 与 REST 调用方携带不透明本地令牌。
+  `agentplane` 模式接受控制台 JWT。两种模式都没有开放端点。
+- **公网或组织内共享**：应参照 webhook 监听的方式，为 8001 端口配置 TLS。能访问 MCP 端点
+  就能调用 `trigger_workflow`，每个调用方消耗的都是**运营者的** CI 分钟，因此凭证不可省略。
 
 ## 证书检查
 
 证书材料位于镜像之外：把一个目录挂载到 `/certs`，并让 `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE` 与
 `_KEYFILE` 指向其中的两个文件。GitHub 要求 HTTPS 回调地址。
 
-三个监听各自终止 TLS，因此为 REST 与 MCP 配置域名证书后也能加密。REST 与 MCP 都携带 API key，其中 MCP 还能触发 CI，
+三个监听各自终止 TLS，因此为 REST 与 MCP 配置域名证书后也能加密。REST 与 MCP 都携带凭证，其中 MCP 还能触发 CI，
 明文传输无法接受。三对变量分别是 `RHOSOCIAL_GHAT_WEBHOOK_SSL_*`、`RHOSOCIAL_GHAT_REST_SSL_*` 与 `RHOSOCIAL_GHAT_MCP_SSL_*`。
 常见情况下三者指向同一份证书文件，因为一张多域名证书可以覆盖部署发布的全部主机名。
 

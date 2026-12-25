@@ -13,17 +13,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import pytest
+from agentplane_support import LOCAL_TOKEN, AcceptingLocalIdentity
 from conftest import FakeGithub, bound_schema
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from rhosocial.agentplane import Principal
 from rhosocial.agentplane.features.async_.access import AsyncAccessFeature
 from rhosocial.agentplane.surfaces.async_ import AsyncSurface
 
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.rest.app import create_app
 from rhosocial.github_actions_tracker.agentplane_app import (
-    TrackerApiKeyResolver,
+    LocalTokenResolver,
     build_rest_application,
 )
 from rhosocial.github_actions_tracker.container import Container
@@ -31,8 +31,7 @@ from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import AsyncRepository
 from rhosocial.github_actions_tracker.models.binding import AsyncRepositoryBinding
 
-API_KEY = "test-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
+AUTH = {"Authorization": f"Bearer {LOCAL_TOKEN}"}
 PATH = "/api/v1/latest-run"
 
 
@@ -62,16 +61,17 @@ async def _test_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def _legacy_app(monkeypatch, fake_client: FakeGithub) -> FastAPI:
-    monkeypatch.setenv("GHAT_API_KEY", API_KEY)
-    app = create_app(Container.build(client=fake_client))
+    app = create_app(Container.build(client=fake_client, local_identity=AcceptingLocalIdentity()))
     app.router.lifespan_context = _test_lifespan
     return app
 
 
 def _agentplane_app(monkeypatch, fake_client: FakeGithub) -> FastAPI:
-    monkeypatch.setenv("GHAT_API_KEY", API_KEY)
     app = FastAPI()
-    build_rest_application(Container.build(client=fake_client), scopes=SCOPES).mount_rest(app)
+    build_rest_application(
+        Container.build(client=fake_client, local_identity=AcceptingLocalIdentity()),
+        scopes=SCOPES,
+    ).mount_rest(app)
     app.router.lifespan_context = _test_lifespan
     return app
 
@@ -91,7 +91,7 @@ def test_latest_run_payload_is_identical(monkeypatch, fake_client: FakeGithub) -
     assert legacy_body == migrated_body
 
 
-def test_missing_api_key_is_401(monkeypatch, fake_client: FakeGithub) -> None:
+def test_no_credential_is_401(monkeypatch, fake_client: FakeGithub) -> None:
     app = _agentplane_app(monkeypatch, fake_client)
     with TestClient(app) as client:
         response = client.get(PATH, params={"repository": "acme/demo"})
@@ -107,31 +107,25 @@ def test_missing_repository_is_422(monkeypatch, fake_client: FakeGithub) -> None
     assert response.json()["error"]["code"] == "validation_error"
 
 
-def test_resolver_uses_the_tracker_key_check() -> None:
+def test_resolver_uses_the_standalone_identity() -> None:
     import asyncio
 
-    seen: list[str] = []
-
-    class _Authorization:
-        def verify_bearer(self, token: str) -> bool:
-            seen.append(token)
-            return token == API_KEY
+    local = AcceptingLocalIdentity()
 
     async def run() -> None:
-        resolver = TrackerApiKeyResolver(_Authorization(), SCOPES)
-        assert await resolver.resolve(API_KEY) == Principal("operator", frozenset(SCOPES))
+        resolver = LocalTokenResolver(local)
+        principal = await resolver.resolve(LOCAL_TOKEN)
+        assert principal is not None
+        assert principal.subject == "1"
+        assert principal.scopes == frozenset(SCOPES)
         assert await resolver.resolve("wrong") is None
+        assert await resolver.resolve(None) is None
 
     asyncio.run(run())
-    assert seen == [API_KEY, "wrong"]
 
 
 def test_surface_carries_the_access_feature() -> None:
     from types import SimpleNamespace
-
-    class _Authorization:
-        def verify_bearer(self, token: str) -> bool:
-            return True
 
     container = SimpleNamespace(
         query=object(),
@@ -139,7 +133,7 @@ def test_surface_carries_the_access_feature() -> None:
         token=SimpleNamespace(),
         repository=SimpleNamespace(),
         trigger=SimpleNamespace(),
-        authorization=_Authorization(),
+        local_identity=AcceptingLocalIdentity(),
     )
     application = build_rest_application(container, scopes=SCOPES)
     surface = application.surfaces["rest"]

@@ -29,7 +29,6 @@ class _Inner:
 @pytest.fixture(autouse=True)
 def _anonymous_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
-        "GHAT_API_KEY",
         "GHAT_OAUTH_ISSUER",
         "GHAT_RESOURCE_URL",
         "GHAT_IDENTITY_SYSTEM",
@@ -40,6 +39,11 @@ def _anonymous_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
         "GHAT_PUBLIC_URL",
     ):
         monkeypatch.delenv(name, raising=False)
+    # The switch tests do not present a token; they only need the deployment to
+    # be a local one, which is now the only unauthenticated-by-configuration
+    # mode the app cannot start without.
+    monkeypatch.setenv("GHAT_IDENTITY_SYSTEM", "local")
+    monkeypatch.setenv("RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET", "backchannel-test-secret")
 
 
 def _capture_build(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -54,20 +58,8 @@ def _capture_build(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return captured
 
 
-def _capture_transport(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Record what the anonymous branch asks the SDK for."""
-    calls: list[dict[str, Any]] = []
-
-    def fake_streamable(self: Any, **kwargs: Any) -> _Inner:
-        calls.append(kwargs)
-        return _Inner()
-
-    monkeypatch.setattr(MCPServer, "streamable_http_app", fake_streamable)
-    return calls
-
-
 def test_the_switch_reaches_the_library(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GHAT_API_KEY", "the-key")
+    monkeypatch.setenv("GHAT_IDENTITY_SYSTEM", "local")
     captured = _capture_build(monkeypatch)
 
     mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=900.0)
@@ -83,7 +75,7 @@ def test_the_switch_reaches_the_library(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_the_default_call_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GHAT_API_KEY", "the-key")
+    monkeypatch.setenv("GHAT_IDENTITY_SYSTEM", "local")
     captured = _capture_build(monkeypatch)
 
     mcp_server.create_mcp_app(backchannel=False)
@@ -93,33 +85,8 @@ def test_the_default_call_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "max_sessions" not in captured
 
 
-def test_the_development_transport_honours_the_switch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = _capture_transport(monkeypatch)
-
-    mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=900.0)
-
-    assert calls[-1] == {
-        "json_response": False,
-        "stateless_http": False,
-        "session_idle_timeout": 900.0,
-    }
-
-
-def test_the_default_development_transport_is_stateless(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The offline path keeps the exact call it had before the switch existed."""
-    calls = _capture_transport(monkeypatch)
-
-    mcp_server.create_mcp_app(backchannel=False)
-
-    assert calls == [{"stateless_http": True}]
-
-
 def test_an_explicit_session_cap_is_passed_through(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GHAT_API_KEY", "the-key")
+    monkeypatch.setenv("GHAT_IDENTITY_SYSTEM", "local")
     captured = _capture_build(monkeypatch)
 
     mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=900.0, max_sessions=25)
@@ -134,12 +101,12 @@ def test_the_switch_defaults_to_the_setting(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("GHAT_MCP_BACKCHANNEL", "1")
     get_settings.cache_clear()
     try:
-        calls = _capture_transport(monkeypatch)
+        captured = _capture_build(monkeypatch)
         mcp_server.create_mcp_app()
     finally:
         get_settings.cache_clear()
 
-    assert calls[-1]["stateless_http"] is False
+    assert captured["backchannel"] is True
 
 
 def test_an_ignored_switch_is_called_out(

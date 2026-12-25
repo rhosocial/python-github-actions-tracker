@@ -33,8 +33,6 @@ from rhosocial.github_actions_tracker.config import BuildSettings
 from rhosocial.github_actions_tracker.container import Container
 from rhosocial.github_actions_tracker.database import Database
 
-API_KEY = "probe-key"
-
 
 class _Database:
     """A database seam whose answer the test decides."""
@@ -91,7 +89,6 @@ def _app(container: Any) -> Any:
 
 class TestRestProbes:
     def test_liveness_never_touches_the_database(self, monkeypatch) -> None:
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         app = _app(_container(_Database(fail=TimeoutError("unreachable"))))
 
         with TestClient(app) as client:
@@ -101,7 +98,6 @@ class TestRestProbes:
         assert response.json()["status"] == "alive"
 
     def test_readiness_reports_an_unreachable_database(self, monkeypatch) -> None:
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         database = _Database(fail=TimeoutError("no answer within 2s"))
         app = _app(_container(database))
 
@@ -114,7 +110,6 @@ class TestRestProbes:
         assert database.pings == 1
 
     def test_readiness_is_ok_when_the_database_answers(self, monkeypatch) -> None:
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         app = _app(_container(_Database(), schema="ok"))
 
         with TestClient(app) as client:
@@ -124,7 +119,6 @@ class TestRestProbes:
         assert response.json()["checks"] == {"container": "ok", "database": "ok", "schema": "ok"}
 
     def test_readiness_without_a_database_is_not_ready(self, monkeypatch) -> None:
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         app = _app(_container(None))
 
         with TestClient(app) as client:
@@ -134,18 +128,16 @@ class TestRestProbes:
         assert response.json()["checks"]["database"] == "not configured"
 
     @pytest.mark.parametrize("path", ["/health", "/healthz", "/readyz"])
-    def test_the_probe_paths_need_no_api_key(self, monkeypatch, path: str) -> None:
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
+    def test_the_probe_paths_need_no_credential(self, monkeypatch, path: str) -> None:
         app = _app(_container(_Database()))
 
         with TestClient(app) as client:
             response = client.get(path)
 
-        assert response.status_code == 200, "an orchestrator holds no API key"
+        assert response.status_code == 200, "an orchestrator holds no credential"
 
     def test_a_missing_table_is_reported_without_failing_the_probe(self, monkeypatch) -> None:
         """``init`` creates the schema; draining the instance would not."""
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         app = _app(_container(_Database(), schema="missing: ghat_jobs"))
 
         with TestClient(app) as client:
@@ -156,7 +148,6 @@ class TestRestProbes:
 
     def test_both_probes_carry_the_build_stamp(self, monkeypatch) -> None:
         """``version`` cannot tell two images apart; the stamp can."""
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         monkeypatch.setenv(BuildSettings.REVISION_ENV, "e5815a5f5b31df495dc69638d11602df685a0e4b")
         monkeypatch.setenv(BuildSettings.NUMBER_ENV, "42")
         app = _app(_container(_Database()))
@@ -170,7 +161,6 @@ class TestRestProbes:
         assert ready["build"]["revision"] == "e5815a5f5b31df495dc69638d11602df685a0e4b"
 
     def test_an_unstamped_build_is_reported_as_null(self, monkeypatch) -> None:
-        monkeypatch.setenv("GHAT_API_KEY", API_KEY)
         monkeypatch.delenv(BuildSettings.REVISION_ENV, raising=False)
         monkeypatch.delenv(BuildSettings.NUMBER_ENV, raising=False)
         app = _app(_container(_Database()))

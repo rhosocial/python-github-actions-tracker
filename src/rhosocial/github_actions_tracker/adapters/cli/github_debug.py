@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser."""
     parser = argparse.ArgumentParser(
         prog="python -m rhosocial.github_actions_tracker.adapters.cli.github_debug",
-        description="Debug the GitHub API client directly (no database, no API key).",
+        description="Debug the GitHub API client directly (no database, no identity).",
     )
     parser.add_argument(
         "--token",

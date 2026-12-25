@@ -27,7 +27,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from .authorization import AuthorizationService, IdentityVerifier
+from .authorization import AuthorizationService, IdentityVerifier, LocalIdentity
 from .authorization.loader import WebhookSecretLoader
 from .certificates import CertificateInspector, hostname_of
 from .config import Settings, get_settings
@@ -120,6 +120,13 @@ class Container:
     #: The shared console-token verifier, built from :attr:`settings`'
     #: identity block. ``None`` when the deployment selected ``local`` mode.
     identity_verifier: Any | None = None
+    #: The standalone identity of a ``local`` deployment: the login surface's
+    #: account source, the signed session and the one opaque-token verifier
+    #: REST and MCP share. ``None`` in ``agentplane`` mode. In ``local`` mode it
+    #: is present whenever a session secret is configured; a local deployment
+    #: without one refuses to serve at the surfaces (and ``serve`` refuses to
+    #: start), because there is no other credential.
+    local_identity: Any | None = None
     #: The local user directory: the stable ``(issuer, subject)`` key behind a
     #: verified identity. Optional so a container built by a test or a script
     #: can omit it; the agentplane slice then resolves no user.
@@ -151,6 +158,7 @@ class Container:
         credential: Any | None = None,
         tracker: RunTracker | None = None,
         identity_verifier: Any | None = None,
+        local_identity: Any | None = None,
     ) -> Container:
         """Assemble the controllers, without reading any credential.
 
@@ -169,6 +177,10 @@ class Container:
                 one so no token ever reaches a JWKS endpoint; ``None`` builds
                 it from the settings' identity block (and ``local`` mode builds
                 none at all).
+            local_identity: Standalone-identity override. A test supplies one
+                so no database is needed; ``None`` builds it from the settings
+                in ``local`` mode, which refuses a deployment with no session
+                secret.
 
         Returns:
             The controllers, ready to be handed to an adapter.
@@ -241,6 +253,19 @@ class Container:
         # issuer rotates is fetched and cached once for the whole process.
         if identity_verifier is None:
             identity_verifier = IdentityVerifier.from_identity(resolved_settings.identity)
+        # The standalone identity, which is what ``local`` mode runs on. Built
+        # unconditionally in that mode -- a local deployment with no session
+        # secret is refused at assembly rather than served unauthenticated. One
+        # object for the same reason the console verifier is one: the web
+        # pages, REST and MCP share one account source and one opaque-token
+        # verifier, so a revocation is one fact everywhere.
+        if resolved_settings.identity.uses_local_identity:
+            if local_identity is None and resolved_settings.local_identity.configured:
+                local_identity = LocalIdentity.from_settings(resolved_settings, database=database)
+        else:
+            # One identity system: the console deployment has no local store,
+            # so an override is ignored rather than read.
+            local_identity = None
         if database is not None:
             authorization.attach_loader(WebhookSecretLoader(database))
         repositories = RepositoryController(
@@ -303,6 +328,7 @@ class Container:
             tracker=shared_tracker,
             authorization=authorization,
             identity_verifier=identity_verifier,
+            local_identity=local_identity,
             directory=UserDirectoryController(database=database),
         )
 
@@ -335,8 +361,9 @@ class Container:
             container.schema_state = await container._schema_state()
         # The webhook secret snapshot, loaded once so the first delivery can be
         # verified from memory. A failure is recorded, not raised: the REST and
-        # MCP surfaces answer with the static key regardless, and readiness is
-        # where "this instance cannot verify a delivery" is reported.
+        # MCP surfaces authenticate their own credentials regardless, and
+        # readiness is where "this instance cannot verify a delivery" is
+        # reported.
         if container.authorization is not None:
             await container.authorization.start()
         _report_certificates(resolved)
@@ -359,7 +386,7 @@ class Container:
         every delivery from the in-memory snapshot, so "never loaded" means it
         cannot answer at all -- a 503 there. A snapshot that is merely stale
         still verifies, so it is reported and not failed. REST and MCP answer
-        with the identity block's credential -- the static key in ``local``
+        with the identity block's credential -- a local token in ``local``
         mode, the console JWT in ``agentplane`` mode -- and only report the
         snapshot's state.
 

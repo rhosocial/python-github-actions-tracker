@@ -6,8 +6,7 @@ The time zone is fixed to UTC: every connection scope runs
 values follow the session time zone, which is the server's setting.
 
 Every application variable is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_BRAND` (default
-`RHOSOCIAL`), so `APP_BRAND=ACME` yields `ACME_GHAT_*`. The pre-brand `GHAT_<FIELD>` names are
-accepted as aliases for one release; the branded name wins when both are set.
+`RHOSOCIAL`), so `APP_BRAND=ACME` yields `ACME_GHAT_*`.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -16,7 +15,11 @@ accepted as aliases for one release; the branded name wins when both are set.
 | `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
 | `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | the PostgreSQL schema this service owns; selected once at connect time as the session's `search_path` (`<schema>,public`) |
 | `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | pool; scoped **per database operation** — a controller wraps each SQL statement in `async with self.connection()`. `wait_for_run` holds no connection while waiting on GitHub; only concurrent SQL needs a slot |
-| `RHOSOCIAL_GHAT_API_KEY` | empty | static operator Bearer for REST / MCP; empty means no auth (warns at startup). **Not consulted under `RHOSOCIAL_GHAT_IDENTITY_SYSTEM=agentplane`**. Under `agentplane`, REST accepts `Authorization: Bearer <access token>` instead, verified by the same JWKS-backed verifier the MCP listener uses |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET` | empty | **required in `local` mode**: the HMAC secret of the signed browser session |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_COOKIE` | `GHAT_SESSION` | host-only session cookie name |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE` | `true` | the session cookie's `Secure` flag |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_MAX_AGE` | `28800` | signed-session lifetime, seconds |
+| `RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE` | `GHAT_CSRF` | the login form's double-submit cookie |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_TTL_SECONDS` | `30` | lifetime of the auth snapshot. `0` disables the cache and falls back to the per-request lookup (a rollback switch); see the [probes section of operations](operations.md#probes) |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_MAX_ENTRIES` | `50000` | cap on repositories in the snapshot; exceeding it is reported, not silently dropped |
 | `RHOSOCIAL_GHAT_AUTH_CACHE_REFRESH_BACKOFF_SECONDS` | `5` | how long a failed refresh waits before another request may retry |
@@ -41,7 +44,7 @@ accepted as aliases for one release; the branded name wins when both are set.
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CRLFILE` | empty | revocation list to consult (local, no network) |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS` | `30` | how near expiry is worth a warning |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CHECK_OCSP` | `0` | `1` asks the responder about revocation, bounded and soft-fail |
-| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally: the MCP listener, the REST listener's `Authorization: Bearer` and the Web session cookie) or `local` (the static operator key). Unset follows what the deployment configured: an issuer means `agentplane`, anything else `local`; `local` with no key is the unauthenticated development fallback. One deployment selects one system |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally: the MCP listener, the REST listener's `Authorization: Bearer` and the Web session cookie) or `local` (the standalone identity: its own login form, a signed session cookie, and opaque local tokens). Unset follows what the deployment configured: an issuer means `agentplane`, anything else `local`. One deployment selects one system |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | the authorization server whose tokens this service verifies (cached JWKS, never a call back to the issuer on the request path). Required when the system is `agentplane` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | the `aud` a token must carry |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | where the issuer publishes its signing keys |
@@ -78,20 +81,4 @@ accepted as aliases for one release; the branded name wins when both are set.
 | `RHOSOCIAL_GHAT_BUILD_NUMBER` | empty | the publishing workflow's run number |
 | `RHOSOCIAL_GHAT_BUILD_BUILT_AT` | empty | build timestamp, ISO 8601 UTC |
 
-### Deprecated identity names
-
-One release keeps these spellings working, mapped onto the canonical block above
-in one place (`config.IdentitySettings`). A canonical name holding a non-empty
-value wins; a blank canonical value counts as unset, so a deployment that only
-exports the old spelling keeps running.
-
-| deprecated | replaced by |
-|---|---|
-| `GHAT_OAUTH_ISSUER` | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` |
-| `GHAT_OAUTH_AUDIENCE` | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` |
-| `GHAT_RESOURCE_URL` | `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` |
-| `GHAT_PUBLIC_BASE_URL` | `RHOSOCIAL_GHAT_PUBLIC_URL` |
-
-`RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` / `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` are **not** aliases: they
-stay as explicit overrides of the transport allowlist.
 

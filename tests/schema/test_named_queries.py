@@ -26,6 +26,7 @@ from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 from rhosocial.activerecord.backend.named_expression import resolve_named_expression
 
 from rhosocial.github_actions_tracker.schema import named_queries
+from rhosocial.github_actions_tracker.schema.identity import IdentityTables
 from rhosocial.github_actions_tracker.schema.model import (
     SCHEMA,
     ColumnType,
@@ -36,6 +37,12 @@ from rhosocial.github_actions_tracker.schema.provisioning import (
     MONTHS_AHEAD,
     Provisioning,
 )
+
+#: The optional identity tables, appended to the plan when the library exists.
+#: They are the library's declaration, not this schema's, so the tracker tests
+#: filter them out of the assertions that are about :data:`SCHEMA`.
+IDENTITY_TABLES = IdentityTables.table_names()
+LIBRARY_MODULE = IdentityTables.QUERIES
 
 #: The dialect the statements are rendered for. A standalone one, as the CLI's
 #: ``--list`` mode builds: rendering needs no connection.
@@ -95,7 +102,8 @@ def _created_indexes(statements: list[str]) -> list[tuple[str, str]]:
 
 
 def test_the_definition_creates_every_table() -> None:
-    assert _created_tables(_rendered()) == list(EXPECTED_TABLES)
+    """This schema's tables first, then the optional identity tables."""
+    assert _created_tables(_rendered()) == [*EXPECTED_TABLES, *IDENTITY_TABLES]
 
 
 def test_every_index_is_created_with_its_typed_options() -> None:
@@ -104,12 +112,14 @@ def test_every_index_is_created_with_its_typed_options() -> None:
     Every index is rendered now, the operator-class one included: the head's
     ``PostgresCreateIndexExpression`` takes ``opclasses`` and the access method
     as typed arguments, so ``gin_trgm_ops`` no longer needs a statement written
-    by hand beside the definition.
+    by hand beside the definition. Indexes the optional library declares are
+    checked by its own suite; this test is about :data:`SCHEMA`.
     """
     expected = {
         (index.name, table.name) for table in SCHEMA.all_tables() for index in table.indexes
     }
-    assert set(_created_indexes(_rendered())) == expected
+    created = {found for found in _created_indexes(_rendered()) if found[1] not in IDENTITY_TABLES}
+    assert created == expected
 
     trgm = [sql for sql in _rendered() if "idx_job_logs_trgm" in sql]
     assert len(trgm) == 1
@@ -303,7 +313,7 @@ def test_each_named_query_resolves_by_dotted_name() -> None:
     longer resolves would fail at deploy time rather than here.
     """
     plan = Provisioning(DIALECT, "ghat").create_plan()
-    assert all(statement.qualified_name.startswith(f"{MODULE}.") for statement in plan)
+    assert all(statement.module in (MODULE, LIBRARY_MODULE) for statement in plan)
     for statement in plan:
         expression = resolve_named_expression(
             statement.qualified_name, DIALECT, dict(statement.params)
@@ -324,12 +334,23 @@ def test_the_plan_applies_schema_extension_tables_indexes_then_partitions() -> N
     table_calls = [statement for statement in plan if statement.name == "create_table"]
     index_calls = [statement for statement in plan if statement.name == "create_index"]
     partition_calls = [statement for statement in plan if statement.name == "create_partition"]
-    assert [statement.params["table"] for statement in table_calls] == list(EXPECTED_TABLES)
+    assert [statement.params["table"] for statement in table_calls] == [
+        *EXPECTED_TABLES,
+        *IDENTITY_TABLES,
+    ]
+    # This schema's tables and indexes are one block: the identity tables (and
+    # their indexes) come after the tracker's tables and before its indexes.
+    tracker_indexes = [
+        plan.index(statement) for statement in index_calls if statement.module == MODULE
+    ]
+    identity_steps = [
+        plan.index(statement) for statement in plan if statement.module == LIBRARY_MODULE
+    ]
+    assert max(identity_steps) < min(tracker_indexes)
     last_table = max(plan.index(statement) for statement in table_calls)
-    first_index = min(plan.index(statement) for statement in index_calls)
     last_index = max(plan.index(statement) for statement in index_calls)
     first_partition = min(plan.index(statement) for statement in partition_calls)
-    assert last_table < first_index
+    assert last_table < last_index
     assert last_index < first_partition
     # This month and the next, for each of the two log tables.
     assert len(partition_calls) == 2 * (1 + MONTHS_AHEAD)
@@ -343,7 +364,7 @@ def test_a_command_is_the_backend_cli_invocation() -> None:
         f"{MODULE}.create_schema --force"
     )
     assert all("--force" in command for command in commands)
-    assert all(MODULE in command for command in commands)
+    assert all(MODULE in command or LIBRARY_MODULE in command for command in commands)
 
 
 def test_the_trgm_extension_is_enabled_before_its_index() -> None:
@@ -395,7 +416,7 @@ def test_drops_the_parent_not_each_partition() -> None:
     """One drop per table: a partitioned parent takes its partitions with it, so
     teardown never has to know the table became a partition set."""
     plan = Provisioning(DIALECT, "").drop_plan()
-    assert len(plan) == len(EXPECTED_TABLES) + len(SCHEMA.legacy_tables)
+    assert len(plan) == len(EXPECTED_TABLES) + len(SCHEMA.legacy_tables) + len(IDENTITY_TABLES)
     rendered = [
         resolve_named_expression(
             statement.qualified_name, DIALECT, dict(statement.params)

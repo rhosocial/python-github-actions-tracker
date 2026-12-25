@@ -45,6 +45,7 @@ def create_web_app(
     directory_sync_token: str = "",
     step_up: Any = None,
     asset_base_url: str = "",
+    login_surface: Any = None,
 ) -> FastAPI:
     """Assemble the browser-facing app.
 
@@ -59,17 +60,27 @@ def create_web_app(
             everyone.
         asset_base_url: Where the shared webui stylesheets are linked from
             (``GHAT_WEB_ASSET_BASE_URL``); empty serves them locally.
+        login_surface: A mountable sign-in router served on this origin, when
+            this deployment owns the login (``local`` mode). Its paths become
+            the redirect target for anonymous pages, so a visitor lands on the
+            form rather than on a refusal.
 
     Returns:
         A FastAPI app serving the delegated pages and ``/admin/capture``.
     """
+    # A deployment that serves its own form wants anonymous pages redirected
+    # into it; one that delegates the sign-in elsewhere names that URL.
+    target = login_url
+    if login_surface is not None and not target:
+        target = login_surface.login_path
     app = build_delegated_web_app(
         container,
         store=store,
         identity_resolver=identity_resolver,
-        login_url=login_url,
+        login_url=target,
         directory_sync_token=directory_sync_token,
         asset_base_url=asset_base_url,
+        login_surface=login_surface,
         **({} if step_up is None else {"step_up": step_up}),
     )
     app.mount(

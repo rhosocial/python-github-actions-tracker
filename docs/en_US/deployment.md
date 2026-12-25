@@ -175,12 +175,14 @@ than an honest gap.
 
 ### 4. Who can reach the MCP listener
 
-- **Local or on a private network**: no certificate, no API key. Leave
-  `RHOSOCIAL_GHAT_API_KEY` empty; the listener warns at startup and serves.
-- **Public, or shared inside an organisation**: set `RHOSOCIAL_GHAT_API_KEY` — every MCP and
-  REST call then needs `Authorization: Bearer <key>` — and put TLS in front of port 8001
-  the same way the webhook listener has it. An open MCP endpoint is an open
-  `trigger_workflow`: every caller spends **your** CI minutes.
+- **Every deployment authenticates.** `local` mode requires
+  `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET`; a browser signs in at `/auth/login` on the web
+  listener, and MCP/REST callers present an opaque local token. `agentplane` mode accepts
+  the console JWT instead. There is no open endpoint in either mode.
+- **Public, or shared inside an organisation**: put TLS in front of port 8001
+  the same way the webhook listener has it. A caller that can reach the MCP endpoint
+  can call `trigger_workflow` and spend **your** CI minutes, so the credential is not
+  optional.
 
 ## TLS
 
@@ -189,7 +191,7 @@ TLS material lives outside the image: mount a directory at `/certs` and point
 requires an HTTPS callback for webhooks.
 
 Each listener terminates TLS on its own name, so a deployment that gives REST
-and MCP hostnames of their own can encrypt them too — they carry the API key and
+and MCP hostnames of their own can encrypt them too — they carry a credential and
 one of them can trigger CI, which plain HTTP does not suit. The three pairs are
 `RHOSOCIAL_GHAT_WEBHOOK_SSL_*`, `RHOSOCIAL_GHAT_REST_SSL_*` and `RHOSOCIAL_GHAT_MCP_SSL_*`; the certificate
 file is the same one in all three slots in the common case, because a

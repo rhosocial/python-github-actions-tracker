@@ -1,20 +1,18 @@
 # tests/app/test_identity_settings.py
-"""The canonical identity block, and the one release the aliases get.
+"""The canonical identity block, and the two systems it can select.
 
-Every application of this organisation publishes the same seven names, prefix
-aside: ``_IDENTITY_SYSTEM``, ``_IDENTITY_OAUTH_ISSUER``,
-``_IDENTITY_OAUTH_AUDIENCE``, ``_IDENTITY_OAUTH_JWKS_URI``,
-``_IDENTITY_RESOURCE``, ``_PUBLIC_URL`` and ``_ACCESS_COOKIE``. This module
-pins four things:
+Every application of this organisation publishes the same names, prefix aside:
+``_IDENTITY_SYSTEM``, ``_IDENTITY_OAUTH_ISSUER``, ``_IDENTITY_OAUTH_AUDIENCE``,
+``_IDENTITY_OAUTH_JWKS_URI``, ``_IDENTITY_RESOURCE``, ``_PUBLIC_URL`` and
+``_ACCESS_COOKIE``. This module pins four things:
 
 1. the canonical name wins over the deprecated alias it replaces, and an empty
    canonical value leaves the alias working (a deployment that still exports
    only the old spelling keeps running for one release);
-2. the selector, the defaults and the three runtime modes fall out of that one
-   object -- ``agentplane`` (OAuth), ``local`` with ``GHAT_API_KEY``, and
-   ``local`` with no key (the unauthenticated development fallback);
-3. in ``agentplane`` mode the static operator key is never consulted: not in
-   the resolved block, and not on the MCP build path;
+2. the selector and the defaults fall out of that one object -- ``agentplane``
+   (the console JWT) and ``local`` (the standalone identity);
+3. ``agentplane`` mode never constructs the standalone identity, even when the
+   process still exports its session secret;
 4. the web surface's ``RHOSOCIAL_ACCESS`` session is verified with the same
    block (and by the framework's verifier), not a second construction site.
 """
@@ -22,7 +20,6 @@ pins four things:
 from __future__ import annotations
 
 import ast
-import logging
 from pathlib import Path
 
 import pytest
@@ -32,6 +29,7 @@ from rhosocial.github_actions_tracker.config import (
     ConfigurationError,
     IdentitySettings,
     IdentitySystem,
+    LocalIdentitySettings,
 )
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "rhosocial" / "github_actions_tracker"
@@ -55,7 +53,6 @@ IDENTITY_FIELDS = (
     IdentitySettings.RESOURCE_FIELD,
     IdentitySettings.PUBLIC_URL_FIELD,
     IdentitySettings.ACCESS_COOKIE_FIELD,
-    IdentitySettings.OPERATOR_KEY_FIELD,
 )
 IDENTITY_NAMES = tuple(name for field in IDENTITY_FIELDS for name in DEFAULT_BRAND.names(field)) + (
     *IdentitySettings.ISSUER_ALIASES,
@@ -122,7 +119,7 @@ def test_canonical_names_win_over_the_deprecated_aliases(
     monkeypatch.setenv(IdentitySettings.AUDIENCE_ALIASES[0], "old-audience")
     monkeypatch.setenv(IdentitySettings.RESOURCE_ALIASES[0], "https://old.example/mcp")
     monkeypatch.setenv(IdentitySettings.PUBLIC_URL_ALIASES[0], "https://old.example")
-    monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, "static-key")
+    monkeypatch.setenv(LocalIdentitySettings.SESSION_SECRET_ENV, "static-key")
 
     identity = IdentitySettings.from_env()
 
@@ -173,14 +170,13 @@ def test_an_explicit_selector_beats_the_inference(monkeypatch: pytest.MonkeyPatc
     """``local`` selected explicitly: an issuer in the environment is ignored."""
     monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "local")
     monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
-    monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, "static-key")
 
     identity = IdentitySettings.from_env()
 
     assert identity.system is IdentitySystem.LOCAL
     assert identity.issuer == ""
     assert identity.uses_oauth is False
-    assert identity.operator_key == "static-key"
+    assert identity.uses_local_identity is True
 
 
 # -- defaults and validation ---------------------------------------------------
@@ -233,50 +229,47 @@ def test_agentplane_without_a_resource_is_refused(monkeypatch: pytest.MonkeyPatc
         IdentitySettings.from_env()
 
 
-# -- agentplane mode never reads the static key --------------------------------
+# -- agentplane mode never constructs the standalone identity ------------------
 
 
-def test_agentplane_mode_resolves_no_operator_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_agentplane_mode_ignores_a_local_session_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One selector, one system: a leftover secret is not a local identity."""
     monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
     monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
     monkeypatch.setenv(IdentitySettings.PUBLIC_URL_ENV, PUBLIC)
-    monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, "static-key")
+    monkeypatch.setenv(LocalIdentitySettings.SESSION_SECRET_ENV, "left-over-secret")
 
     identity = IdentitySettings.from_env()
 
     assert identity.uses_oauth is True
-    assert identity.operator_key == ""
+    assert identity.uses_local_identity is False
 
 
-def test_agentplane_mode_builds_the_oauth_stack_and_never_the_static_source(
+def test_agentplane_mode_builds_the_oauth_stack_and_never_the_standalone_identity(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The MCP build path compares no static key and installs the OAuth stack."""
-    from rhosocial.github_actions_tracker.adapters.mcp import auth as static_auth
+    """The MCP build path installs the OAuth stack and constructs no local one."""
     from rhosocial.github_actions_tracker.adapters.mcp.server import create_mcp_app
+    from rhosocial.github_actions_tracker.authorization import LocalIdentity
 
     monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
     monkeypatch.setenv(IdentitySettings.ISSUER_ENV, ISSUER)
     monkeypatch.setenv(IdentitySettings.PUBLIC_URL_ENV, PUBLIC)
-    monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, "static-key")
+    monkeypatch.setenv(LocalIdentitySettings.SESSION_SECRET_ENV, "left-over-secret")
 
-    class _NeverConsulted:
-        """The static source must not even be constructed in OAuth mode."""
+    class _NeverConstructed:
+        @classmethod
+        def from_settings(cls, *args: object, **kwargs: object) -> object:
+            raise AssertionError("agentplane mode constructed the standalone identity")
 
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            raise AssertionError("the static key was consulted in agentplane mode")
+    monkeypatch.setattr(LocalIdentity, "from_settings", _NeverConstructed.from_settings)
 
-    monkeypatch.setattr(static_auth, "StaticBearerCredentialSource", _NeverConsulted)
+    app = create_mcp_app(backchannel=False)
 
-    with caplog.at_level(logging.WARNING):
-        app = create_mcp_app(backchannel=False)
-
-    # A static-bearer deployment installs this early check; OAuth mode does not,
-    # because the SDK verifies the token and this layer must not second-guess it.
-    assert getattr(app, "_verify_bearer", None) is None
     assert "ResourceEndpoints" in _layer_names(app)
-    assert "MCP bearer verification is disabled" not in caplog.text
+    assert getattr(app, "_local_identity", None) is None
 
 
 def test_the_mcp_server_reads_no_identity_name_itself() -> None:
@@ -317,10 +310,12 @@ def test_the_web_session_verifies_with_the_same_identity_block(
     assert config.resolved_jwks_uri == ISSUER + IdentitySettings.JWKS_PATH
 
 
-def test_the_web_session_is_anonymous_outside_agentplane(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_web_session_is_anonymous_outside_agentplane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_identity
 
-    monkeypatch.setenv(IdentitySettings.OPERATOR_KEY_ENV, "static-key")
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "local")
 
     assert _web_identity() is None
 
@@ -456,13 +451,43 @@ def test_the_container_owns_one_verifier_shared_by_rest_and_mcp(
     assert captured["verifier"] is verifier
 
 
-def test_local_mode_builds_no_verifier_at_all() -> None:
-    """One identity system: the static-key mode has no JWKS cache to share."""
+def test_local_mode_builds_no_console_verifier_at_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One identity system: ``local`` has no JWKS cache to share."""
     from rhosocial.github_actions_tracker.config import get_settings
     from rhosocial.github_actions_tracker.container import Container
 
+    monkeypatch.setenv(LocalIdentitySettings.SESSION_SECRET_ENV, "local-secret")
     get_settings.cache_clear()
     settings = get_settings()
 
     assert settings.identity.uses_oauth is False
-    assert Container.build(settings=settings).identity_verifier is None
+    assert settings.identity.uses_local_identity is True
+    container = Container.build(settings=settings)
+    assert container.identity_verifier is None
+    assert container.local_identity is not None
+
+
+def test_local_mode_without_a_session_secret_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A local deployment that cannot sign anyone in does not serve.
+
+    There is no static key and no open endpoint to fall back to, so assembly is
+    the moment to refuse rather than the first request.
+    """
+    from rhosocial.github_actions_tracker.authorization import LocalIdentity
+    from rhosocial.github_actions_tracker.config import ConfigurationError
+
+    monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "local")
+    monkeypatch.delenv(LocalIdentitySettings.SESSION_SECRET_ENV, raising=False)
+
+    from rhosocial.github_actions_tracker.config import Settings
+
+    configured_without_secret = Settings(
+        identity=IdentitySettings(system=IdentitySystem.LOCAL),
+        local_identity=LocalIdentitySettings(),
+    )
+    with pytest.raises(ConfigurationError, match=LocalIdentitySettings.SESSION_SECRET_ENV):
+        LocalIdentity.from_settings(configured_without_secret)

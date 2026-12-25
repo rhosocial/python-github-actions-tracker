@@ -104,7 +104,13 @@ async def missing_tables(backend) -> tuple[str, ...]:
         (next(iter(row.values())) if isinstance(row, Mapping) else row[0])
         for row in (result.data or [])
     }
-    return tuple(name for name in TABLES if name not in present)
+    # The standalone identity's tables are part of this deployment's schema
+    # whenever the optional library is installed, so a local login that cannot
+    # work yet is reported here instead of failing on its first attempt.
+    from .identity import IdentityTables
+
+    expected = (*TABLES, *IdentityTables.table_names())
+    return tuple(name for name in expected if name not in present)
 
 
 __all__ = [

@@ -17,7 +17,7 @@ image was not stamped (locally built), not that it is old.
 snapshot was never loaded, webhook readiness is 503 (it cannot verify any delivery).
 A stale but loaded snapshot is still ready — old secrets still verify — with
 `stale: true` in the body. REST / MCP only report the snapshot's status; they use
-the static API key and do not go not-ready over it. An empty delivery ledger or a
+a bearer credential and do not go not-ready over it. An empty delivery ledger or a
 missing ambient PAT are likewise not not-ready: the first just means no delivery
 has arrived, the second is the normal per-repository binding mode.
 

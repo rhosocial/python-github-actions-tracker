@@ -730,11 +730,11 @@ def fresh_settings():
 
     ``get_settings`` is ``lru_cache``d -- deliberately, because a process reads
     its configuration once -- which makes it invisible to ``monkeypatch.setenv``:
-    a test that sets ``GHAT_API_KEY`` and then builds a container gets whatever
-    the *first* test in the process happened to read. That is not a bug in the
-    product, it is the cache doing its job; but it makes any test that varies the
-    environment depend on test ordering, and two of them failed precisely when
-    another file ran first.
+    a test that sets the local identity's session secret and then builds a
+    container gets whatever the *first* test in the process happened to read --
+    the cache doing its job, not the product caching wrong; but it makes any
+    test that varies the environment depend on test ordering, and two of them
+    failed precisely when another file ran first.
 
     Clearing around each test restores what the env var promises, in one place,
     instead of every such test remembering to clear it itself.

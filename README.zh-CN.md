@@ -74,12 +74,15 @@ opencode:  "mcp": { "github-actions-tracker": { "type": "remote", "url": "…", 
 cmd mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp      # Command Code
 ```
 
-配置了 `RHOSOCIAL_GHAT_API_KEY` 时，Claude Code / Command Code 加
-`--header "Authorization: Bearer <key>"`，Codex 用 `bearer_token_env_var`，
-OpenCode 用 `Authorization` 头并写 `oauth: false`。
+`local` 模式下 MCP 端点需要一枚不透明本地令牌：用
+`rar-user token issue --user <id> --scope ghat.status:read,ghat.runs:read` 签发
+（原始值只打印一次，数据库只保存摘要），然后 Claude Code / Command Code 加
+`--header "Authorization: Bearer <token>"`，Codex 用 `bearer_token_env_var`，
+OpenCode 用 `Authorization` 头并写 `oauth: false`。`agentplane` 模式下客户端走
+自己的 OAuth 流程。
 
 应用读取的变量名统一为 `<BRAND>_GHAT_<FIELD>`（`<BRAND>` 取自 `APP_BRAND`，默认
-`RHOSOCIAL`）；无品牌前缀的 `GHAT_<FIELD>` 旧名在本次发布仍作为别名接受。
+`RHOSOCIAL`）。
 
 ## 细节在哪里
 

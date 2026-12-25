@@ -253,9 +253,9 @@ class CiStatus(AsyncAction):
 
     async def run(self, ctx: ActionContext) -> dict[str, Any]:
         data: CiStatusInput = ctx.input
-        # Only a verified identity that names both halves is a person. The
-        # static operator key has no issuer, so it adds nothing here -- the
-        # payload stays exactly what it was before the directory existed.
+        # Only a verified identity that names both halves is a person. A
+        # credential without an issuer adds nothing here -- the payload stays
+        # unscoped.
         identity = identity_key(ctx.identity)
         # Read at call time: the MCP shell installs the real container only once
         # a request is served, so asking for an optional service during the
@@ -281,7 +281,7 @@ def ci_status_spec(container: Any) -> ActionSpec:
     """Declare the action once; every shell reads this.
 
     The scope is the shared vocabulary (``ghat.status:read``): the same name an
-    OAuth grant, the static operator key and the webhook receiver use.
+    OAuth grant, a local token and the webhook receiver use.
     """
     return ActionSpec(
         id="ci_status",
@@ -2083,9 +2083,9 @@ def build_mcp_server(
     """Mount the slice on a real ``MCPServer``.
 
     ``credential_source`` is any object with the SDK's
-    ``verify_token(token) -> AccessToken | None`` shape -- the tracker's
-    ``StaticBearerCredentialSource`` already is one, so this adapter adds no
-    second comparison and no second vocabulary.
+    ``verify_token(token) -> AccessToken | None`` shape -- the standalone
+    identity facade (:class:`~...authorization.local.LocalIdentity`) is one, so
+    this adapter adds no second comparison and no second vocabulary.
     """
     from mcp.server.mcpserver import MCPServer
 
@@ -2185,33 +2185,47 @@ def latest_run_spec(container: Any) -> ActionSpec:
     )
 
 
-class TrackerApiKeyResolver:
-    """Adapt the tracker's static-key check to agentplane's PrincipalResolver.
+class LocalTokenResolver:
+    """Adapt the standalone identity to agentplane's PrincipalResolver.
 
-    The check itself is the tracker's (``AuthorizationService.verify_bearer``),
-    including its "empty key means development mode" rule. The scopes the key
-    grants are the tracker's whole vocabulary, translated to the agentplane
-    names.
+    The credential is the opaque local token. The identity facade answers the
+    principal (subject, scopes, expiry) after re-reading its row and the account;
+    this adapter only renames the two vocabularies, so the migration slice and
+    the real REST listener admit exactly the same tokens.
     """
 
-    def __init__(self, authorization: Any, scopes: Any) -> None:
-        self._authorization = authorization
-        self._scopes = frozenset(scopes)
+    def __init__(self, local: Any) -> None:
+        self._local = local
 
     async def resolve(self, credential: str | None) -> Principal | None:
-        if not self._authorization.verify_bearer(credential or ""):
+        if not credential or self._local is None:
             return None
-        return Principal("operator", self._scopes)
+        principal = await self._local.verify(credential)
+        if principal is None:
+            return None
+        return Principal(
+            subject=principal.central_user_id,
+            scopes=principal.scopes,
+            client_id=principal.client_id,
+            issuer=principal.issuer,
+            resource=principal.resource,
+            expires_at=principal.expires_at,
+            token_id=principal.token_id,
+        )
 
 
 def build_rest_application(
     container: Any,
     *,
     scopes: Any,
-    authorization: Any = None,
+    local_identity: Any = None,
 ) -> AsyncApplication:
-    """Assemble the REST slice with the tracker's own credential check."""
-    auth = authorization if authorization is not None else container.authorization
+    """Assemble the REST slice over the standalone identity.
+
+    ``local_identity`` overrides the container's facade for a test that does not
+    carry a database; the production listener has one and passes nothing.
+    """
+    local = local_identity if local_identity is not None else container.local_identity
     return AsyncApplication(
         title="GitHub Actions Tracker",
         settings=None,
@@ -2245,15 +2259,7 @@ def build_rest_application(
             "rest": arest_surface(
                 access=AccessConfig(
                     credential="bearer",
-                    resolver=TrackerApiKeyResolver(auth, scopes),
-                    # Development mode: no API key configured means every local
-                    # caller acts as the operator, as the legacy middleware did.
-                    # A configured key keeps the strict 401-before-resolver path.
-                    anonymous_principal=(
-                        None
-                        if getattr(auth, "api_key_configured", True)
-                        else Principal("dev-operator", frozenset(scopes))
-                    ),
+                    resolver=LocalTokenResolver(local),
                 ),
                 logging=LoggingConfig(),
                 tracing=TracingConfig(),
@@ -3737,6 +3743,7 @@ def build_delegated_web_app(
     login_url: str = "",
     directory_sync_token: str = "",
     asset_base_url: str = "",
+    login_surface: Any | None = None,
 ) -> FastAPI:
     """Assemble the FastAPI confirmation page and the application behind it.
 
@@ -3754,6 +3761,12 @@ def build_delegated_web_app(
     ``asset_base_url`` is where the shared webui stylesheets are linked from
     (``GHAT_WEB_ASSET_BASE_URL``). Empty links them from this application's own
     ``/static/webui`` mount, so a deployment with no network still renders.
+
+    ``login_surface`` is a mountable sign-in router this deployment serves on
+    the same origin -- the library's standalone login form in ``local`` mode.
+    Its two paths are public by construction (a login page behind a login
+    redirect is a loop); everything else stays behind the resolved principal.
+    ``None`` means another application owns the sign-in (``agentplane`` mode).
     """
     target_application = AsyncApplication(
         title="GitHub Actions Tracker delegated targets",
@@ -3809,6 +3822,10 @@ def build_delegated_web_app(
         StaticFiles(directory=str(AgentplaneAssets.DIRECTORY)),
     )
     web.mount("/static", StaticFiles(directory=str(WEB_STATIC_DIR)), name="static")
+    if login_surface is not None:
+        # The library skips a path this process already serves, so a host that
+        # mounted the design system itself is left alone.
+        login_surface.mount_assets(web)
 
     @web.middleware("http")
     async def attach_locale(request: Request, call_next):
@@ -3823,6 +3840,11 @@ def build_delegated_web_app(
     #: holds no session for this application -- and the ``login_url`` rule below
     #: must not turn it into a redirect.
     public_paths = frozenset({"/livez", "/readyz", "/health", "/healthz", TrackerManifest.PATH})
+    if login_surface is not None:
+        public_paths = public_paths | {
+            login_surface.login_path,
+            login_surface.logout_path,
+        }
     directory_sync_path = "/internal/users/status"
 
     @web.middleware("http")
@@ -3853,7 +3875,16 @@ def build_delegated_web_app(
             ):
                 from urllib.parse import quote
 
-                target = str(request.url)
+                # A relative login URL is this process's own form, whose
+                # ``next`` must stay a path on this origin (an absolute URL
+                # would be an open redirect the surface refuses). The user
+                # app's ``/auth/continue`` accepts the absolute one.
+                if login_url.startswith("/"):
+                    target = str(request.url.path)
+                    if request.url.query:
+                        target = f"{target}?{request.url.query}"
+                else:
+                    target = str(request.url)
                 separator = "&" if "?" in login_url else "?"
                 return RedirectResponse(
                     f"{login_url}{separator}next={quote(target, safe='')}",
@@ -4038,6 +4069,11 @@ def build_delegated_web_app(
             json_mode=wants_json(request.headers),
         )
         return _page_response(page)
+
+    # The sign-in routes, when this deployment serves its own login. Included
+    # before the outermost policy middleware so their redirects carry it too.
+    if login_surface is not None:
+        web.include_router(login_surface.router())
 
     # Outermost: a redirect another middleware short-circuits with must still
     # carry the policy. Registered last because add_middleware prepends.

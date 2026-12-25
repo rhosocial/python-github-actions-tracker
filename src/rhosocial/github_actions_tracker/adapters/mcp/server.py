@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
+from rhosocial.agentplane import PRM_PATH
 
 from ... import __version__
 from ...build import build_info
@@ -252,18 +253,16 @@ def create_mcp_app(
 
     OAuth 2.1 (``GHAT_IDENTITY_SYSTEM=agentplane``)
         A verifier and the canonical issuer are both resolved. The central
-        authorization server is the source of identity, verified locally. The
-        static operator key is **not consulted** in this mode. When a container
-        was handed in, its shared verifier is used, so the REST listener accepts
-        exactly the tokens this one does.
+        authorization server is the source of identity, verified locally. When
+        a container was handed in, its shared verifier is used, so the REST
+        listener accepts exactly the tokens this one does.
 
-    static bearer (``GHAT_IDENTITY_SYSTEM=local`` with ``GHAT_API_KEY``)
-        The MCP endpoint enforces the same ``Authorization: Bearer`` key REST
-        uses.
+    standalone identity (``local`` with ``LOCAL_SESSION_SECRET``)
+        Opaque local tokens from ``local_tokens``, verified against the row and
+        the account by the container's one ``AsyncLocalTokenVerifier``. The
+        scopes are the same vocabulary the tools declare; there is no
+        authorization server, so the PRM document is a 404.
 
-    unauthenticated (development only)
-        ``local`` mode with no key. The server serves every tool to every
-        caller, so a warning is logged and the deployment must not expose it.
 
     Args:
         verifier: CredentialSource for OAuth token verification. ``None``
@@ -298,7 +297,8 @@ def create_mcp_app(
 
     from ...config import IdentitySettings, get_settings
 
-    service = get_settings().service
+    settings = get_settings()
+    service = settings.service
     if backchannel is None:
         backchannel = service.mcp_backchannel
     if backchannel:
@@ -318,6 +318,21 @@ def create_mcp_app(
         # mcp`` builds its own lazily), still gets a verifier built from the
         # same identity block.
         verifier = getattr(container, "identity_verifier", None) or _oauth_verifier(identity)
+
+    # The standalone identity, which is what ``local`` mode runs on. Preferring
+    # the container's object is what makes REST and MCP verify with one
+    # ``AsyncLocalTokenVerifier`` instance; a listener with no container yet
+    # (``serve mcp``) builds one here and hands it to the lazy startup so the
+    # pool it opens later is the one this verifier reads through.
+    local_identity = None
+    late_local_identity = None
+    if not identity.uses_oauth:
+        from ...authorization.local import LocalIdentity
+
+        local_identity = getattr(container, "local_identity", None)
+        if local_identity is None:
+            local_identity = LocalIdentity.from_settings(settings)
+            late_local_identity = local_identity
 
     # What the authenticated branches add on top of the library's defaults. A
     # bare ``None`` for the session cap means "leave the library's", not
@@ -360,76 +375,41 @@ def create_mcp_app(
             delegated_store=delegated_store,
         )
 
-    # ``local`` mode: the operator key, and nothing else. In ``agentplane`` mode
-    # this value is already empty, so the key is never even compared.
-    api_key = identity.operator_key
-    if api_key:
-        from ...authorization import AuthorizationService
-        from .auth import StaticBearerCredentialSource
-
-        resource = configured_resource or _default_static_resource(service.mcp_port)
-        source = StaticBearerCredentialSource(api_key, SCOPES)
-        config = ServiceConfig(
-            resource=resource,
-            scopes=SCOPES,
-            tool_scopes=TOOL_SCOPES,
-        )
-        # `resolve_projection=False` because this service has no
-        # `<prefix>_principals` table: the key identifies the operator, not a
-        # row to look up.  Leaving it on would answer 503 for every tool call.
-        auth = auth_settings(_issuer_for(resource), resource)
-        server = create_mcp_server(
-            auth=auth,
-            token_verifier=source,
-            container=services,
-            delegated_store=delegated_store,
-        )
-        return _serving(
-            build_mcp_app(
-                server,
-                config=config,
-                verifier=source,
-                resolve_projection=False,
-                transport_security=_transport_security(
-                    resource,
-                    hosts=service.mcp_allowed_hosts,
-                    origins=service.mcp_allowed_origins,
-                ),
-                **transport,
-            ),
-            services,
-            # The same check the SDK performs on every request, done before the
-            # connection is taken: a bearer comparison is free, and a caller
-            # that fails it must not hold a pooled connection while the SDK
-            # works that out.
-            verify_bearer=AuthorizationService(api_key=api_key).verify_bearer,
-            delegated_store=delegated_store,
-        )
-
-    log.warning(
-        "MCP bearer verification is disabled: GHAT_IDENTITY_SYSTEM is not "
-        "agentplane and GHAT_API_KEY is empty, so every tool is reachable "
-        "without a credential. Set GHAT_API_KEY before exposing this port "
-        "publicly, or configure the canonical identity block."
+    # ``local``: opaque local tokens, verified against ``local_tokens`` and the
+    # account row by the *same* verifier object the REST listener uses. There
+    # is no other credential and no anonymous path: a caller the SDK cannot
+    # resolve is answered 401. No pre-auth layer either -- the answer needs a
+    # query, and a query belongs to the SDK's verification, not to a wrapper
+    # that cannot await.
+    resource = configured_resource or _default_resource(service.mcp_port)
+    config = ServiceConfig(
+        resource=resource,
+        scopes=SCOPES,
+        tool_scopes=TOOL_SCOPES,
     )
-    # The access feature speaks agentplane's principal (``subject`` / ``scopes``),
-    # not the library's token-shaped one: this is the identity a tool sees.
-    from rhosocial.agentplane import Principal
-
+    auth = auth_settings(_issuer_for(resource), resource)
     server = create_mcp_server(
+        auth=auth,
+        token_verifier=local_identity,
         container=services,
-        anonymous_principal=Principal("dev-operator", frozenset(SCOPES)),
         delegated_store=delegated_store,
     )
     return _serving(
-        _development_transport(
+        build_mcp_app(
             server,
-            backchannel=backchannel,
-            session_idle_timeout=session_idle_timeout,
-            max_sessions=max_sessions,
+            config=config,
+            verifier=local_identity,
+            resolve_projection=False,
+            transport_security=_transport_security(
+                resource,
+                hosts=service.mcp_allowed_hosts,
+                origins=service.mcp_allowed_origins,
+            ),
+            **transport,
         ),
         services,
         delegated_store=delegated_store,
+        local_identity=late_local_identity,
     )
 
 
@@ -467,70 +447,6 @@ def _backchannel_idle_timeout(
     return timeout
 
 
-def _development_transport(
-    server: Any,
-    *,
-    backchannel: bool,
-    session_idle_timeout: float | None = None,
-    max_sessions: int | None = None,
-) -> Any:
-    """The unauthenticated development transport, in either shape.
-
-    Off: the same bare stateless app this mode has always served. On: the shape
-    ``build_mcp_app(backchannel=True)`` selects for the authenticated branches —
-    a session table, request-scoped SSE, and a ``server/discover`` that
-    advertises only the legacy revision. The advertisement matters as much as
-    the transport: a client that reads 2026-07-28 picks the single exchange and
-    loses the back channel the switch was turned on for.
-
-    The library assembles that shape only for an app it builds, and it requires
-    auth settings this mode deliberately does not have, so the same choices are
-    made here through the SDK's documented override point.
-    """
-    if not backchannel:
-        return server.streamable_http_app(stateless_http=True)
-    _advertise_legacy_only(server)
-    transport: dict[str, Any] = {}
-    if session_idle_timeout is not None:
-        transport["session_idle_timeout"] = session_idle_timeout
-    if max_sessions is not None:
-        transport["max_sessions"] = max_sessions
-    return server.streamable_http_app(
-        json_response=False,
-        stateless_http=False,
-        **transport,
-    )
-
-
-def _advertise_legacy_only(server: Any) -> None:
-    """Replace ``server/discover`` with one that advertises no modern revision.
-
-    The SDK's ``MCPServer`` exposes the handler table one attribute down; that
-    is the documented override (``Server.add_request_handler``), not a patch,
-    and it is the same point the library's own back-channel builder uses.
-    """
-    from mcp import types
-    from rhosocial.agentplane.errors import ConfigurationError
-    from rhosocial.agentplane.shell.mcp import BACKCHANNEL_PROTOCOL_VERSION
-
-    lowlevel = getattr(server, "_lowlevel_server", None)
-    if lowlevel is None:
-        raise ConfigurationError(
-            "the stateful development transport needs an MCPServer so "
-            "server/discover can be answered; got "
-            f"{type(server).__name__}."
-        )
-
-    async def discover(ctx: Any, params: Any) -> Any:
-        return types.DiscoverResult(
-            supported_versions=[BACKCHANNEL_PROTOCOL_VERSION],
-            capabilities=lowlevel.get_capabilities(protocol_version=BACKCHANNEL_PROTOCOL_VERSION),
-            instructions=lowlevel.instructions,
-        )
-
-    lowlevel.add_request_handler("server/discover", types.RequestParams, discover)
-
-
 class _DatabaseBoundApp:
     """Bind a pooled connection to the service models for each MCP request.
 
@@ -545,10 +461,10 @@ class _DatabaseBoundApp:
     keeps the acquire/release accounting honest instead of leaving the
     connections to the process exit.
 
-    ``verify_bearer`` is the one credential check that runs *before* the pool is
-    touched. It is supplied in static-bearer mode, where the answer is an
-    in-memory comparison, and omitted under OAuth -- there the SDK is the
-    authority and this layer must not second-guess a token it cannot read.
+    Credential checks are the SDK's, because both modes resolve a credential by
+    a real answer: a JWKS verification, or a row read in ``local_tokens``. This
+    layer therefore forwards every authenticated request to the SDK and never
+    guesses about a token it cannot check synchronously.
     """
 
     def __init__(
@@ -556,8 +472,8 @@ class _DatabaseBoundApp:
         app: Any,
         services: Any,
         *,
-        verify_bearer: Any | None = None,
         delegated_store: Any | None = None,
+        local_identity: Any | None = None,
     ) -> None:
         from ...config import get_settings
         from ...database import Database
@@ -568,8 +484,11 @@ class _DatabaseBoundApp:
         self._get_settings = get_settings
         self._database_class = Database
         self._publish_origin = set_request_origin
-        self._verify_bearer = verify_bearer
         self._delegated_store = delegated_store
+        #: The standalone identity a ``serve mcp`` process built before its
+        #: pool existed. Bound in :meth:`_ensure_services`, once the database
+        #: the tools read is the database this verifier reads through.
+        self._local_identity = local_identity
         self._database: Any = None
         self._lock = asyncio.Lock()
 
@@ -596,39 +515,20 @@ class _DatabaseBoundApp:
             # request path, so a scrape pays nothing for asking.
             await _send_text(send, 200, _process_metrics(), "text/plain; version=0.0.4")
             return
+        if scope.get("method") in ("GET", "HEAD") and path.startswith(PRM_PATH):
+            # Discovery is anonymous and needs no database: the document is
+            # assembled from settings and the credential source, which is why
+            # a self-issuing deployment can answer 404 on the first request.
+            await self._app(scope, receive, send)
+            return
 
         # Publish this caller's own scheme and host so an ``action_url`` can
         # name the address it used: a modeled instructions say "open the URL
         # from the error", and that URL has to be the one the client dialed.
         self._publish_origin(scope.get("scheme", ""), _host_header(scope))
-        if not self._bearer_allowed(scope):
-            # No connection, no container: the caller has not proved anything
-            # yet, and taking a pooled connection for that would let an
-            # unauthenticated client hold one for the length of the request.
-            await _send_json(send, 401, {"error": "unauthorized", "message": "Invalid API key"})
-            return
         database = await self._connection_pool()
         await self._ensure_services(database)
         await self._app(scope, receive, send)
-
-    def _bearer_allowed(self, scope: Any) -> bool:
-        """Whether the request's bearer key is the one this process answers with.
-
-        ``True`` when no key is configured (the open development mode), when the
-        request is not one this check applies to, and when the comparison passes.
-        The SDK repeats the same check afterwards, which is defense in depth, not
-        redundancy: this one exists so the check happens before the connection.
-        """
-        if self._verify_bearer is None:
-            return True
-        presented = ""
-        for key, value in scope.get("headers") or []:
-            if key == b"authorization":
-                presented = value.decode("latin-1")
-                break
-        if not presented.startswith("Bearer "):
-            return False
-        return bool(self._verify_bearer(presented[len("Bearer ") :]))
 
     async def _send_readiness(self, send: Any) -> None:
         """Answer ``/readyz`` -- and build the container first, if needed.
@@ -688,6 +588,11 @@ class _DatabaseBoundApp:
                 # redeeming it in the Web process see the same rows.
                 if self._delegated_store is not None:
                     self._delegated_store.bind(database)
+                # The standalone identity was built before the pool existed;
+                # it reads ``local_tokens`` and the account row through this
+                # database from now on.
+                if self._local_identity is not None:
+                    self._local_identity.bind(database)
                 # The capture queue's consumer, when this deployment runs one
                 # on the MCP listener too. Idempotent: the container is built
                 # once, and a disabled worker is simply absent.
@@ -819,20 +724,20 @@ def _serving(
     app: Any,
     services: Any,
     *,
-    verify_bearer: Any | None = None,
     delegated_store: Any | None = None,
+    local_identity: Any | None = None,
 ) -> Any:
     """Serve ``app`` with the process database and controllers available to every tool."""
     return _DatabaseBoundApp(
         app,
         services,
-        verify_bearer=verify_bearer,
         delegated_store=delegated_store,
+        local_identity=local_identity,
     )
 
 
-def _default_static_resource(port: int | None = None) -> str:
-    """The URL a local static-bearer client dials, used only for the 401."""
+def _default_resource(port: int | None = None) -> str:
+    """The URL a local-token client dials, used only for the 401 challenge."""
     if port is None:
         port = ServiceSettings.from_env().mcp_port
     return f"http://127.0.0.1:{port}/mcp"

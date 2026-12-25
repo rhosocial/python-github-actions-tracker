@@ -44,8 +44,7 @@ CALLS: list[dict] = []
 
 
 class _Authorization:
-    #: Webhook verification only; this fake configures no REST bearer.
-    api_key_configured = False
+    """Webhook verification only: this fake holds no REST credential."""
 
     def __init__(self, verdict: WebhookVerdict) -> None:
         self._verdict = verdict

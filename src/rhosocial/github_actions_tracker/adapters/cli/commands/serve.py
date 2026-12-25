@@ -57,12 +57,11 @@ def _selected(services: list[str]) -> tuple[str, ...]:
     return tuple(name for name in SERVICES if name in chosen)
 
 
-def run(args: argparse.Namespace, api_key: str) -> None:
+def run(args: argparse.Namespace) -> None:
     """Execute the serve command.
 
     Args:
         args: Parsed command-line arguments
-        api_key: API key for authentication
     """
     from ....config import get_settings
     from ....observability.bootstrap import apply_logging_policy
@@ -84,6 +83,7 @@ def run(args: argparse.Namespace, api_key: str) -> None:
     # A listener cannot start without its database. Prove the connection before
     # uvicorn owns startup: a failure in a lifespan is printed by uvicorn as a
     # stack trace, while here it becomes one actionable line and a clean exit.
+    _preflight_identity(resolved, services)
     _preflight_database(resolved)
 
     if len(services) > 1:
@@ -96,6 +96,44 @@ def run(args: argparse.Namespace, api_key: str) -> None:
         _serve_mcp(args, settings)
     elif services[0] == "webhook":
         _serve_webhook(args, settings)
+
+
+def _preflight_identity(settings: Any, services: tuple[str, ...]) -> None:
+    """Refuse a ``local`` deployment that could not authenticate anyone.
+
+    ``local`` mode has exactly one credential: the standalone identity. A
+    deployment that named no session secret, or that installed no
+    ``rhosocial-user``, cannot sign a browser in or verify a token, so it is
+    told here rather than at the first request. The webhook listener is the one
+    surface that needs neither -- it authenticates GitHub by signature -- so a
+    webhook-only process is not held to that requirement.
+    """
+    from ....config import LocalIdentitySettings
+    from ....schema.identity import IdentityTables
+
+    identity = settings.identity
+    if identity.uses_oauth or services == ("webhook",):
+        return
+    problems: list[str] = []
+    if not settings.local_identity.configured:
+        problems.append(
+            f"set {LocalIdentitySettings.SESSION_SECRET_ENV}: local mode signs "
+            "browser sessions with it"
+        )
+    if not IdentityTables.available():
+        problems.append("install the optional rhosocial-user library")
+    if not problems:
+        return
+
+    import sys
+
+    print(
+        f"{identity.SYSTEM_ENV}={identity.system.value} cannot serve requests: "
+        + "; ".join(problems)
+        + ".",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
 
 def _preflight_database(settings: Any) -> None:
@@ -198,7 +236,6 @@ def _serve_rest(args: argparse.Namespace, settings: Any) -> None:
     """Start REST API server."""
     from ...rest.app import create_app
 
-    _warn_if_unauthenticated()
     _serve(
         create_app,
         args.host,
@@ -206,29 +243,6 @@ def _serve_rest(args: argparse.Namespace, settings: Any) -> None:
         ssl_certfile=settings.rest_ssl_certfile,
         ssl_keyfile=settings.rest_ssl_keyfile,
     )
-
-
-def _warn_if_unauthenticated() -> None:
-    """Announce that the REST surface is open.
-
-    Empty authorization is a supported local-development mode; the warning is
-    what keeps it from being discovered in production by a stranger. A console
-    deployment has no static key to set: REST answers the short-lived JWT the
-    identity block verifies (through the same verifier the MCP listener uses),
-    so there is nothing open to warn about.
-    """
-    from ....config import IdentitySettings
-
-    identity = IdentitySettings.from_env()
-    if identity.uses_oauth:
-        return
-    if not identity.operator_key:
-        log.warning(
-            "REST API authentication is disabled: %s is empty, "
-            "so any caller can use /api/v1. Set a key before exposing this "
-            "port publicly.",
-            IdentitySettings.OPERATOR_KEY_ENV,
-        )
 
 
 def _serve_mcp(args: argparse.Namespace, settings: Any) -> None:
@@ -319,9 +333,6 @@ def _serve_many(
     from ...mcp.server import create_mcp_app
     from ...rest.app import create_app
 
-    if "rest" in services or "webhook" in services:
-        _warn_if_unauthenticated()
-
     def _address(name: str, host: str, port: int) -> tuple[str, int]:
         if override is not None and len(services) == 1:
             return override[0] or host, override[1] or port
@@ -368,6 +379,12 @@ def _serve_many(
                     )
                 elif name == "web":
                     host, port = _address(name, settings.web_host, settings.web_port)
+                    # The standalone sign-in, when this deployment serves one.
+                    # ``None`` leaves the Keycloak cookie resolver (or nobody)
+                    # in place, so the console deployment is unchanged.
+                    from ...web.local_login import LocalWebLogin
+
+                    login = LocalWebLogin.from_container(container)
                     listeners.append(
                         (
                             uvicorn.Config(
@@ -377,9 +394,15 @@ def _serve_many(
                                         database=database,
                                         base_url=_delegated_base(settings, port),
                                     ),
-                                    identity_resolver=_web_identity(),
+                                    identity_resolver=(
+                                        login.resolve if login is not None else _web_identity()
+                                    ),
                                     authorize=_web_admin_check(),
-                                    login_url=settings.login_url,
+                                    login_url=(
+                                        settings.login_url
+                                        or (login.login_path if login is not None else "")
+                                    ),
+                                    login_surface=(login if login is not None else None),
                                     directory_sync_token=settings.directory_sync_token,
                                     asset_base_url=settings.web_asset_base_url,
                                     step_up=require_step_up(

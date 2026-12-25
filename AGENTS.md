@@ -13,18 +13,20 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 4. **被动式双通道**：webhook 推送只降低延迟、补历史，不是权威来源。无后台轮询、无定时任务、无队列
 5. **探针分开**：`/livez` 只证明进程活着（**零 I/O**，失败才该重启）；`/readyz` 证明这个实例现在能接请求（**一次数据库往返**，失败只摘流）。`/health`、`/healthz` 是 `/readyz` 的别名。数据库只进 readiness；GitHub 两个都不进（第三方抖动不该摘掉全部实例，探针还会烧配额，GitHub 可达性归 `ci_status`）
 
-### 部署身份模式：canonical `agentplane` 或 `local`
+### 部署身份模式：`agentplane` 或 `local`
 
-本项目**始终基于 python-agentplane**，但对 **python-user 与 Keycloak 是可选依赖**：
-同一份代码支持三种运行时形态，由部署装配时选择，业务核心不变。选择与坐标来自**统一
+本项目**始终基于 python-agentplane**，并为 **python-user（独立身份库）** 提供一个可选的
+运行时：同一份代码支持两种身份体系，由部署装配时选择，业务核心不变。选择与坐标来自**统一
 身份块**（组织约定：每个应用同名、只换前缀），解析只有一处
-——`config.IdentitySettings`，适配层与 CLI 不得自行读这些变量。
+——`config.IdentitySettings` 与 `config.LocalIdentitySettings`，适配层与 CLI 不得自行读这些变量。
 
 | 运行时形态 | `GHAT_IDENTITY_SYSTEM` | 身份来源 | 用户管理 |
 |---|---|---|---|
 | **agentplane**（console） | `agentplane` | Keycloak 签发 JWT；本地 JWKS 验签（`AsyncJwksCache` + `JwtTokenVerifier`，仅非对称算法），请求路径不回源发行者 | user_app + 登记关系（console 管理） |
-| **local**（静态操作员密钥，默认） | `local` | `GHAT_API_KEY` / 固定 bearer | CLI 手动管理（operator） |
-| **无认证开发回退** | `local` 且未设 `GHAT_API_KEY` | 无 | 无（仅本机，启动时告警） |
+| **local**（独立身份，默认） | `local` | 用户名 + 密码登录（浏览器），签名会话 cookie，以及 REST / MCP 的不透明本地令牌；账号状态与 `session_epoch` 每次重读 | 独立身份库：`users` / `user_infos` / `password_auths` / `local_tokens` |
+
+`local` 模式**没有静态密钥，也没有未认证回退**：没有凭证的请求一律 `401`；未设置
+`LOCAL_SESSION_SECRET` 的本地部署在装配阶段即被拒绝（`serve` 在启动预检里给出明确错误并退出）。
 
 身份块（canonical 名称）：
 
@@ -36,40 +38,46 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 | `GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
 | `GHAT_IDENTITY_RESOURCE` | `<GHAT_PUBLIC_URL>/mcp`（MCP 面）或 public URL 本身 | 本面的 RFC 8707 resource 标识；`agentplane` 模式必填其一 |
 | `GHAT_PUBLIC_URL` | 空 | 部署对自己的称呼（绝对 action URL、manifest、证书主机名共用同一来源） |
-| `GHAT_ACCESS_COOKIE` | `RHOSOCIAL_ACCESS` | Web 面读取的浏览器会话 cookie 名，与 user_app 签发的名称一致 |
+| `GHAT_ACCESS_COOKIE` | `RHOSOCIAL_ACCESS` | `agentplane` 模式 Web 面读取的浏览器会话 cookie 名，与 user_app 签发的名称一致 |
 
-已弃用别名（**仅保留一个发布周期**，映射写在 `IdentitySettings` 一处，不得在别处复制）：
+独立身份块（`local` 模式；变量名为 `<BRAND>_GHAT_LOCAL_*`）：
 
-| 已弃用 | 取代者 |
-|---|---|
-| `GHAT_OAUTH_ISSUER` | `GHAT_IDENTITY_OAUTH_ISSUER` |
-| `GHAT_OAUTH_AUDIENCE` | `GHAT_IDENTITY_OAUTH_AUDIENCE` |
-| `GHAT_RESOURCE_URL` | `GHAT_IDENTITY_RESOURCE` |
-| `GHAT_PUBLIC_BASE_URL` | `GHAT_PUBLIC_URL` |
+| 变量 | 默认 | 含义 |
+|---|---|---|
+| `LOCAL_SESSION_SECRET` | 空 | **必填**：签名浏览器会话的 HMAC 密钥；空值在装配/启动预检时被拒绝 |
+| `LOCAL_SESSION_COOKIE` | `GHAT_SESSION` | 本进程写入并读取的 host-only 会话 cookie 名 |
+| `LOCAL_SESSION_SECURE` | `true` | 会话 cookie 的 `Secure`；仅明文 loopback 调试设为 `false` |
+| `LOCAL_SESSION_MAX_AGE` | `28800` | 一次签名会话的有效期（秒） |
+| `LOCAL_CSRF_COOKIE` | `GHAT_CSRF` | 登录表单的双提交 cookie |
 
-**优先级规则**：canonical 名称为**非空**时压过别名；空值视为未设置，因此只导出旧
-拼写的部署仍可继续运行。`GHAT_MCP_ALLOWED_HOSTS` / `GHAT_MCP_ALLOWED_ORIGINS` **不是
-别名**，它们是传输层白名单的显式覆盖项，继续有效。
-
-- `agentplane` 模式**不读取静态密钥**：`IdentitySettings` 在该模式下解析出的
-  `operator_key` 恒为空，MCP 装配也只走 OAuth 分支（静态 bearer 的 key 比较不会被装上）。
-  鉴权快照（`AuthorizationService`）同样从身份块取键，因此该模式下它也不持有一个可以
-  被误用的静态 key。
-- `local` 模式**不保留 issuer / jwks 坐标**：一个部署只选一套身份体系，不存在"另一套
-  还能当回退"的状态。
-- Web 面的会话凭据是 `RHOSOCIAL_ACCESS`；它由同一身份块（同 issuer / audience / JWKS）
-  经 agentplane 的 `AsyncKeycloakResolver`（背后是 `AsyncJwksCache`）验签，不是第二套实现。
-- REST 面在 `agentplane` 模式下接受同一套 JWT（`Authorization: Bearer`），并**复用 MCP
-  面的同一个验证器对象**（`Container.identity_verifier`，一个 `JwksCache`、一套 issuer /
-  audience）。401 带 `WWW-Authenticate: Bearer` 挑战并指向 RFC 9728 资源元数据文档
-  （该文档由 REST 面自己发布），缺少 scope 则是 403；路由到 scope 的映射与工具用同一套词表。
-  解析出的 principal 发布在 `request.state.principal`（与 Web 面同一个接缝），控制器只收
-  `user_id`，**身份永不作为参数**。
-- 业务代码不得 import `rhosocial.user`；确有需要时通过注入的服务或可选适配层，并且延迟 import，缺包时给出明确错误而不是 import 崩溃。
+- 两种身份体系**互斥**：`agentplane` 模式不构造独立身份，也不读取 `local_tokens` 或
+  `users`；`local` 模式不保留 issuer / JWKS 坐标，也不构造控制台验证器。
+- **local 的登录面由 web 监听器自己提供**：`rhosocial.user.identity.web.LocalLoginSurface`
+  挂在调用方的 web 应用上（同 origin、host-only cookie、共享 `/static/webui` 资源），
+  每次页面请求都重读账号行验证会话；停用账号、改密码（bump `session_epoch`）立即让旧
+  cookie 失效。登录用户持有该部署的整套 scope 词表（单用户部署只有一个角色）。
+- **local 的 REST 与 MCP 共用一个 `AsyncLocalTokenVerifier` 实例**（`Container.local_identity`）：
+  摘要查 `local_tokens`，校验 `expires_at` / `revoked_at`，再读账号行；撤销或停用对两个面
+  同时生效。令牌由 `rar-user token issue` 签发，原值只出现一次。
+- **agentplane 的 Web 会话凭据是 `RHOSOCIAL_ACCESS`**，由同一身份块（同 issuer / audience /
+  JWKS）经 agentplane 的 `AsyncKeycloakResolver`（背后是 `AsyncJwksCache`）验签，不是第二套实现。
+- **agentplane 的 REST 与 MCP 复用同一个验证器对象**（`Container.identity_verifier`，一个
+  `JwksCache`、一套 issuer / audience）。401 带 `WWW-Authenticate: Bearer` 挑战并指向
+  RFC 9728 资源元数据文档（该文档由 REST 面自己发布），缺少 scope 则是 403；路由到 scope
+  的映射与工具用同一套词表。解析出的 principal 发布在 `request.state.principal`（与 Web 面
+  同一个接缝），控制器只收 `user_id`，**身份永不作为参数**。
+- `local` 模式**不发布** RFC 9728 文档：没有外部发行者可发现，`/.well-known/...` 回答
+  `404`，401 挑战不带 `resource_metadata`。
+- 业务代码不得静态 import `rhosocial.user`；需要处只允许**动态 import**（`authorization/local.py`、
+  `adapters/web/local_login.py`、`schema/identity.py`），缺包时给出明确错误而不是 import 崩溃。
+- 身份表随本项目的 provision 计划一起建（库的命名查询 + `schema=GHAT_DB_SCHEMA`），
+  外键也随之限定；`db init` 可重复执行。
 - Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
-- 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 运行时 import、无必需的 OAuth 配置、无硬依赖声明）与
-  `tests/app/test_identity_settings.py`（canonical 名称压过别名、`agentplane` 模式不读 `GHAT_API_KEY`、Web 面同一验证器、
-  REST 与 MCP 共用 `Container.identity_verifier` 的同一个对象）。
+- 守护：`tests/app/test_identity_modes.py`（无 `rhosocial.user` 静态 import、动态 import 只出现在上述三处、
+  无必需的 OAuth 配置、无硬依赖声明）与 `tests/app/test_identity_settings.py`（canonical 身份坐标、
+  `agentplane` 模式不构造独立身份、Web 面同一验证器、REST 与 MCP 共用 `Container.identity_verifier`
+  的同一个对象）、`tests/adapters/test_local_identity.py`（登录 → 会话 → 页面、停用拒绝、本地令牌
+  授权 REST/MCP、撤销即 401、PRM 404、限定 schema 的 DDL）。
 
 ### 委托链接：事由必填，且只能从服务词表里选
 
@@ -95,10 +103,10 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 | `/livez` | 进程活着、事件循环能响应 | 无 | 重启容器 |
 | `/readyz`、`/healthz`、`/health` | 这个实例能接请求吗 | `Database.ping()`（`SELECT 1`，2 秒上限） | 摘流，不重启 |
 
-- 探针路径豁免 API key，也豁免任何数据库连接（探针要么零 I/O，要么自带一次短查询，不借用控制器的连接）。
+- 探针路径豁免身份凭证，也豁免任何数据库连接（探针要么零 I/O，要么自带一次短查询，不借用控制器的连接）。
 - schema 一次性在启动时检查（`missing_tables`），结果写进 `/readyz` 的 body，但**不参与就绪判定**：建表是部署的事（命名查询由 backend CLI 应用），摘流不会把表建出来。
 - ambient PAT 缺失、台账为空都**不算** not-ready：前者是按仓库绑定的正常模式，后者只是还没收到投递。
-- `/readyz` 的 `auth_cache` 只对 **webhook 面**生效：webhook 的每次投签都从内存快照验，快照从未加载说明它无法回答任何投递，因此 webhook 面 503；快照过期但已加载仍 ready（旧的照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们的凭证来自身份块（`local` 的静态 key 或控制台的 JWT），与快照无关。
+- `/readyz` 的 `auth_cache` 只对 **webhook 面**生效：webhook 的每次投签都从内存快照验，快照从未加载说明它无法回答任何投递，因此 webhook 面 503；快照过期但已加载仍 ready（旧的照样能验签），只在 body 里报 `stale: true`。REST / MCP 面只报告快照状态，不因它 not-ready——它们的凭证来自身份块（`local` 的本地令牌或控制台的 JWT），与快照无关。
 - 各面通过 `Container.readiness(surface=...)` 传入自己是哪一个（`rest` / `webhook` / `mcp`）；REST 与 webhook 共用同一个 `create_app` 外壳（中间件、探针、metrics），但**路由不相交**：REST 只挂 `/api/v1/*`，webhook 只挂 `/webhooks/github`。
 - `/livez`、`/readyz` 与 `ci_status.service` 都带 `build` 块（`revision` / `short_revision` /
   `number` / `built_at`）。`version` 是源码常量，区分不了两次构建；判断“线上是不是我刚推的
@@ -274,11 +282,16 @@ get_run_failed_logs(run_id)→ run 内失败 job 的失败 step，按逐字节�
 （`scripts/probe_connection_scope.py`）。适配层现在**一次都不借**，这也由会计数的假数据库
 守着（`test_mcp_database`、`test_rest_auth_before_db`、`test_webhook_route_wiring`）。
 
-**认证在这一层之前**。`authorization/` 的快照让"请求有没有效"成为一个内存问题：REST 在
-`local` 模式下与静态 key 比较、在 `agentplane` 模式下用缓存的 JWKS 本地验 JWT，MCP 在整条
-请求路径之前比，webhook 从快照验签。所以
-认证失败的请求**不占连接、不写库**——那几个适配层测试用会计数的假数据库守住这条。
-新增的请求路径若先取连接再问"这是谁"，就是退回了这个修复之前的形状。
+**认证在这一层之前**。REST 与 MCP 先决定"这是谁"，控制器后借连接：
+
+- 没有凭证 —— 直接 401，**零连接、零写入**；
+- `agentplane` 的 JWT —— 用缓存的 JWKS 本地验签，不查库；
+- `local` 的本地令牌 —— 摘要查 `local_tokens` 再读账号行，**一次短借用**（撤销与停用即时生效的代价）；
+- webhook —— 从内存快照验签，不借连接。
+
+所以一个未认证的请求不会先占住一条连接，也不会写库；那几个适配层测试用会计数的假数据库守住这条
+（本地令牌那一次借用是显式的，测试按它计数）。新增的请求路径若先取连接再问"这是谁"，
+就是退回了这个修复之前的形状。
 
 快照本身每 TTL 最多刷新一次（`GHAT_AUTH_CACHE_TTL_SECONDS`，默认 30；`0` 关掉缓存回退到
 按请求短查询），三个容器各一份，**没有后台轮询**：只有 webhook 流量会触发一次刷新。

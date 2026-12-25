@@ -2,8 +2,8 @@
 """Scope definitions for GitHub Actions Tracker.
 
 One vocabulary for every surface, in the agentplane shape
-``<service>.<resource>:<action>``: an OAuth grant, the static operator key and
-the webhook receiver all speak these names. Scopes map onto the read/write split
+``<service>.<resource>:<action>``: an OAuth grant, a local token and the
+webhook receiver all speak these names. Scopes map onto the read/write split
 the tools already honour, so an OAuth grant can express the same limit the tools
 enforce. Keeping the write scope small matters more here than elsewhere:
 ``ghat.runs:write`` is the permission to spend CI minutes and possibly deploy.

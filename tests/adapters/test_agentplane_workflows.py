@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from agentplane_support import AcceptingLocalIdentity
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -16,13 +17,8 @@ from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 from rhosocial.github_actions_tracker.adapters.rest.routes import workflows
 from rhosocial.github_actions_tracker.agentplane_app import build_rest_application
 
-API_KEY = "test-api-key"
-AUTH = {"Authorization": f"Bearer {API_KEY}"}
-
-
-class _Authorization:
-    def verify_bearer(self, token: str) -> bool:
-        return token == API_KEY
+LOCAL_TOKEN = "test-local-token"
+AUTH = {"Authorization": f"Bearer {LOCAL_TOKEN}"}
 
 
 class _WorkflowService:
@@ -80,7 +76,7 @@ def _migrated_client(service: _WorkflowService) -> TestClient:
         token=SimpleNamespace(),
         repository=SimpleNamespace(),
         trigger=SimpleNamespace(),
-        authorization=_Authorization(),
+        local_identity=AcceptingLocalIdentity(),
     )
     app = FastAPI()
     build_rest_application(container, scopes=SCOPES).mount_rest(app)
@@ -126,7 +122,7 @@ def test_trigger_workflow_matches() -> None:
     assert service.calls[-1] == ("trigger", "acme/demo", "2", "main", True, "abc")
 
 
-def test_missing_api_key_is_refused() -> None:
+def test_no_credential_is_refused() -> None:
     service = _WorkflowService()
     response = _migrated_client(service).get("/api/v1/workflows?repository=acme/demo")
     assert response.status_code == 401

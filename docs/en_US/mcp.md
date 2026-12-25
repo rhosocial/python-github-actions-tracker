@@ -7,12 +7,12 @@ next. REST and CLI are described in [REST interface](rest.md) and [The CLI](cli.
 ## Endpoint and authentication
 
 - Endpoint: `http://127.0.0.1:8001/mcp`, Streamable HTTP; with TLS, `https://<host>:8001/mcp`.
-- Authentication: with `RHOSOCIAL_GHAT_API_KEY` set, every request carries `Authorization: Bearer <key>`. Comparison
-  is constant-time; the SDK rejects a wrong token with `401`.
+- In `local` mode every request carries `Authorization: Bearer <local token>`. A token is issued by
+  the standalone identity (`rar-user token issue --user <id> --scope ...`); its digest is looked up
+  in `local_tokens`, its expiry and revocation are checked, and the account row is re-read, so a
+  revoked token or a disabled profile is answered `401`. Each tool needs the scope listed below.
 - With `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set, the endpoint verifies an access token from that issuer instead (JWKS,
-  locally, with `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` as the audience). Each tool then needs the scope listed below.
-- An empty key and no issuer disables authentication and warns at startup. Use it only on a trusted
-  network, never on the public internet.
+  locally, with `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` as the audience).
 - The delegated tools (`delegated_request`, `delegated_wait`, `delegated_purposes`, `delegated_status`,
   `request_repo_management`) are offered only when `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` names the browser endpoint
   that can open the links they issue.
@@ -51,7 +51,7 @@ and a non-empty one, so callers never branch on the shape.
 ## Permissions (scopes)
 
 A scope is named `<service>.<resource>:<action>`. The same vocabulary is used by an OAuth grant and
-by the static operator key; the key carries every scope, so its holder is the operator.
+by a local token; a token carries exactly the scopes it was issued with.
 
 | Scope | Grants |
 |---|---|
@@ -76,8 +76,8 @@ only reads logs needs `ghat.runs:read`, `ghat.jobs:read` and `ghat.logs:read`, n
 - **With a verified identity** the list holds the repositories that user registered. A repository the
   operator subscribed from the CLI but the user never registered is absent, because registration is
   per-user access over a global repository row.
-- **With the static operator key** the list holds every tracked repository, including rows that predate
-  any user.
+- **With a credential that names no local user** the list holds every tracked repository, including
+  rows that predate any user.
 - **An empty list is not "nothing is tracked".** It means this caller registered nothing; the register
   step is `request_repo_management`, not an operator subscription.
 - **`repository=owner/repo`** returns that repository's details and its `workflows[]` (path, name,
@@ -326,17 +326,17 @@ from `next_offset` rather than assuming one call returned everything.
 
 ## Connecting coding agents
 
-All four clients support Streamable HTTP and a static Bearer header. The examples point at one
-deployment running locally without an API key. In an OAuth deployment (`RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set) the
-client uses its own OAuth flow and needs a grant that carries the scopes listed above; the static
-header examples below then do not apply.
+All four clients support Streamable HTTP and a Bearer header. The examples point at a `local`
+deployment and carry a token issued there. In an OAuth deployment (`RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set) the
+client uses its own OAuth flow and needs a grant that carries the scopes listed above; the token
+examples below then do not apply.
 
 ### Claude Code
 
 ```bash
 claude mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp
 claude mcp add --transport http github-actions-tracker https://tracker.example.com:8001/mcp \
-  --header "Authorization: Bearer <RHOSOCIAL_GHAT_API_KEY>"
+  --header "Authorization: Bearer <local-token>"
 ```
 
 `type` must be written explicitly as `http` (alias `streamable-http`); a `url` without it is treated
@@ -351,7 +351,7 @@ url = "http://127.0.0.1:8001/mcp"
 # with TLS and a key:
 [mcp_servers.github-actions-tracker]
 url = "https://tracker.example.com:8001/mcp"
-bearer_token_env_var = "RHOSOCIAL_GHAT_API_KEY"
+bearer_token_env_var = "RHOSOCIAL_GHAT_LOCAL_TOKEN"
 tool_timeout_sec = 120
 ```
 
@@ -368,14 +368,14 @@ tool_timeout_sec = 120
       "url": "http://127.0.0.1:8001/mcp",
       "enabled": true,
       "oauth": false,
-      "headers": { "Authorization": "Bearer {env:RHOSOCIAL_GHAT_API_KEY}" }
+      "headers": { "Authorization": "Bearer {env:RHOSOCIAL_GHAT_LOCAL_TOKEN}" }
     }
   }
 }
 ```
 
 `oauth: false` is required; otherwise a `401` sends OpenCode into a browser discovery flow.
-`{env:RHOSOCIAL_GHAT_API_KEY}` expands from the process environment; a desktop launch may not see a shell's
+`{env:RHOSOCIAL_GHAT_LOCAL_TOKEN}` expands from the process environment; a desktop launch may not see a shell's
 temporary variables.
 
 ### Command Code

@@ -199,7 +199,6 @@ async def run(args: argparse.Namespace, container: Any) -> None:
 
     Args:
         args: Parsed command-line arguments.
-        api_key: API key for authentication.
     """
 
     handler = _HANDLERS.get(getattr(args, "repo_command", None) or "")

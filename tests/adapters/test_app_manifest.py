@@ -47,7 +47,6 @@ def _document() -> AppManifest:
     settings = SimpleNamespace(
         service=ServiceSettings(
             delegated_web_url=WEB,
-            api_key="ghp_do_not_publish_this",
             directory_sync_token="sync-token-do-not-publish",
         )
     )
@@ -150,7 +149,7 @@ async def test_the_document_names_no_credential() -> None:
     # ``token_claims`` is the *name* of the binding; no field or value in the
     # document may look like a credential the caller could use.
     assert '"token"' not in body
-    assert '"api_key"' not in body
+    assert '"api_key"' not in body and '"token"' not in body
     assert "secret" not in body.lower()
     assert "password" not in body.lower()
     assert "ghp_" not in body

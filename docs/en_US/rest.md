@@ -6,8 +6,9 @@ REST is the programmatic surface for scripts and clients other than MCP and the 
 ## Endpoint, authentication and docs
 
 - Base path: `/api/v1`; the webhook receiver is `/webhooks/github`, called by GitHub, not a user API.
-- Authentication follows the deployment's identity mode: with `RHOSOCIAL_GHAT_API_KEY` set (`local`),
-  every request carries `Authorization: Bearer <key>`; in `agentplane` (`OAuth`) mode it carries
+- Authentication follows the deployment's identity mode: in `local` mode every request carries
+  `Authorization: Bearer <local token>` (issued by the standalone identity, `rar-user token issue`);
+  in `agentplane` (`OAuth`) mode it carries
   `Authorization: Bearer <access token>` -- a Keycloak JWT verified locally by the same verifier the
   MCP listener uses. A refused credential is `401` with a `WWW-Authenticate: Bearer` challenge naming
   the RFC 9728 resource metadata document (`/.well-known/oauth-protected-resource`); a valid token that
@@ -22,21 +23,22 @@ is the same in both.
 
 | Mode | Who it is for | Where identity comes from |
 |---|---|---|
-| Static bearer (default) | one user, self-hosted, a small team | `RHOSOCIAL_GHAT_API_KEY`: REST, MCP and the CLI all act as the operator |
+| Standalone identity (`local`, default) | one user, self-hosted, a small team | a username signs the browser in; REST and MCP take an opaque local token, re-checked against `local_tokens` and the account row |
 | OAuth | a small organisation | a Keycloak-issued JWT: REST and MCP verify it locally from the issuer's JWKS (one shared verifier), the browser reads the user-app session cookie |
 
-- **REST takes the deployment's credential.** The static key is the operator, and it carries every
-  scope (there is no per-route check in `local` mode). In `agentplane` mode REST accepts the same
+- **REST takes the deployment's credential.** In `local` mode a token carries its own scopes, and
+  each route checks the scope it needs in the one vocabulary. In `agentplane` mode REST accepts the same
   console JWT as MCP and checks the scope each route needs, in the one vocabulary
   (`ghat.<resource>:<action>`); a verified identity scopes user-owned answers, and the controller only
   ever receives the resolved user id -- never the identity as an argument.
 - **MCP takes either.** With `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` set, a tool call is admitted by the scope its grant
   carries; see [Permissions](mcp.md#permissions-scopes).
-- **The browser pages take the session cookie.** The web listener (`RHOSOCIAL_GHAT_WEB_PORT`, default 8002)
-  verifies the same issuer locally, with no call to it on the request path. Without an issuer every
-  visitor is anonymous and the console refuses everyone.
-- A static-bearer deployment needs no user directory. Registrations, the delegated confirmation pages
-  and the identity tombstone belong to the OAuth mode, because they all rest on a signed-in person.
+- **The browser pages take the session cookie.** In `local` mode the web listener serves its own
+  `/auth/login` form and verifies the signed cookie against the account on every request. In
+  `agentplane` mode it verifies the user app's `RHOSOCIAL_ACCESS` cookie against the same issuer,
+  locally, with no call to it on the request path.
+- Registrations, the delegated confirmation pages and the identity tombstone all rest on a
+  signed-in person, which both modes now have.
 
 ## Response conventions
 
@@ -141,7 +143,7 @@ is operator-only.
 | `GET /readyz`, `/healthz`, `/health` | one database round trip; `503` means this instance cannot serve |
 | `GET /metrics` | Prometheus text counters |
 
-Probes need no API key and borrow no controller connection (`/livez` is zero-I/O; `/readyz` brings its own short query).
+Probes need no credential and borrow no controller connection (`/livez` is zero-I/O; `/readyz` brings its own short query).
 
 ## Browser pages
 
@@ -176,7 +178,7 @@ language falls back to `en`. Arabic pages are rendered `dir="rtl"`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `RHOSOCIAL_GHAT_WEB_HOST/PORT` | `0.0.0.0:8002` | the browser listener: delegated pages and `/admin/capture` |
-| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | issuer whose tokens MCP and the web listener verify locally, e.g. `https://auth.example.com/realms/rhosocial`. Empty keeps the static-bearer mode |
+| `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | empty | issuer whose tokens MCP and the web listener verify locally, e.g. `https://auth.example.com/realms/rhosocial`. Empty keeps the standalone (`local`) mode |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | empty | expected audience, e.g. `ghat`. The web listener falls back to `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` |
 | `RHOSOCIAL_GHAT_LOGIN_URL` | empty | where an anonymous browser is sent, e.g. `https://<host>:8081/auth/continue`; the tracker appends `next=<url>`. Empty keeps anonymous pages anonymous |
 | `RHOSOCIAL_GHAT_DELEGATED_WEB_URL` | empty | the browser address delegated links point at, e.g. `https://ci.example.com`. Empty means MCP offers no delegated tools: a link nobody can open is worse than no link |
@@ -189,14 +191,14 @@ language falls back to `en`. Arabic pages are rendered `dir="rtl"`.
 ## Examples
 
 ```bash
-curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" \
+curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_LOCAL_TOKEN" \
   "https://tracker.example.com:8000/api/v1/runs?repository=owner/repo&branch=main&per_page=10"
 
-curl -X POST -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" -H "Content-Type: application/json" \
+curl -X POST -H "Authorization: Bearer $RHOSOCIAL_GHAT_LOCAL_TOKEN" -H "Content-Type: application/json" \
   -d '{"repository":"owner/repo","ref":"main"}' \
   "https://tracker.example.com:8000/api/v1/workflows/12345/trigger"
 
-curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_API_KEY" \
+curl -H "Authorization: Bearer $RHOSOCIAL_GHAT_LOCAL_TOKEN" \
   "https://tracker.example.com:8000/api/v1/capture/queue?state=dropped&limit=20"
 ```
 

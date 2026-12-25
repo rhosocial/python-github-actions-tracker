@@ -84,12 +84,15 @@ opencode:  "mcp": { "github-actions-tracker": { "type": "remote", "url": "…", 
 cmd mcp add --transport http github-actions-tracker http://127.0.0.1:8001/mcp      # Command Code
 ```
 
-With `RHOSOCIAL_GHAT_API_KEY` set, add `--header "Authorization: Bearer <key>"`
-(Claude Code, Command Code), `bearer_token_env_var` (Codex) or an
-`Authorization` header with `oauth: false` (OpenCode).
+In `local` mode the MCP endpoint wants an opaque local token: issue one with
+`rar-user token issue --user <id> --scope ghat.status:read,ghat.runs:read` (the raw value
+is printed once, the database only keeps its hash) and add
+`--header "Authorization: Bearer <token>"` (Claude Code, Command Code),
+`bearer_token_env_var` (Codex) or an `Authorization` header with `oauth: false`
+(OpenCode). In `agentplane` mode the client runs its own OAuth flow instead.
 
-Every application setting is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_BRAND` (default
-`RHOSOCIAL`), and the pre-brand `GHAT_<FIELD>` names are accepted as aliases for one release.
+Every application setting is `<BRAND>_GHAT_<FIELD>`, with `<BRAND>` from `APP_BRAND`
+(default `RHOSOCIAL`).
 
 Two tools issue a link instead of acting: `delegated_request` (bind a first PAT with purpose
 `add_pat`, or replace a stored one with `update_pat`) and `request_repo_management` (register or

@@ -70,10 +70,10 @@ async def list_repositories(
 ) -> list[RepositoryResponse]:
     """List subscribed repositories.
 
-    A caller the deployment identified through a console token sees the
-    repositories that user registered; the operator path -- a static key, or a
-    deployment with no credential configured -- sees every row, including the
-    unowned legacy ones. The MCP ``list_repos`` tool answers the same question
+    A caller the deployment identified as a local user sees the repositories
+    that user registered; a caller whose credential names no local user sees
+    every row, including the unowned legacy ones. The MCP ``list_repos``
+    tool answers the same question
     the same way, and the decision is the adapter's: the controller only asks
     which rows it may serve.
     """

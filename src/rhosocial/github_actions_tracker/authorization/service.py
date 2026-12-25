@@ -3,11 +3,11 @@
 
 Two credentials are handled here:
 
-* the static bearer key the deployment configured (``GHAT_API_KEY``, resolved
-  through the identity block, so ``agentplane`` mode leaves it empty), which
-  never needs the database;
-* a repository's webhook secret, which is read once per TTL into an immutable
-  snapshot and then checked in memory.
+* the webhook secret a repository's deliveries are signed with, read once per
+  TTL into an immutable snapshot and then checked in memory;
+* nothing else. Bearer credentials belong to the identity block (JWT under
+  ``agentplane``, an opaque local token under ``local``), and this object holds
+  no copy of either.
 
 The service has no model imports and no database handle of its own. A loader is
 attached by the composition root; this module only decides when to call it and
@@ -59,8 +59,6 @@ class AuthorizationService:
     """Verify request credentials from memory, refreshing on a TTL.
 
     Args:
-        api_key: The static operator key. Empty keeps the development mode where
-            the protocol endpoint is open.
         ttl_seconds: How long a snapshot serves before a request refreshes it.
             Zero disables the snapshot.
         max_entries: Upper bound reported when a snapshot is unexpectedly large.
@@ -71,13 +69,11 @@ class AuthorizationService:
     def __init__(
         self,
         *,
-        api_key: str = "",
         ttl_seconds: float = 30.0,
         max_entries: int = 50_000,
         backoff_seconds: float = 5.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._api_key = api_key
         self._ttl = max(0.0, float(ttl_seconds))
         self._max_entries = max(1, int(max_entries))
         self._backoff = max(0.0, float(backoff_seconds))
@@ -100,15 +96,12 @@ class AuthorizationService:
     ) -> AuthorizationService:
         """Build the service from one settings object.
 
-        The static key comes from the identity block, not from
-        ``settings.service``: one deployment selects one identity system, and in
-        ``agentplane`` mode the block resolves the key to the empty string. A
-        service that held the key anyway would be a comparison a later caller
-        could reach for by accident.
+        A deployment selects one identity system; this object only owns the
+        webhook-secret snapshot, so it holds no credential of its own and has
+        nothing to compare.
         """
         auth = settings.auth
         return cls(
-            api_key=settings.identity.operator_key,
             ttl_seconds=auth.cache_ttl_seconds,
             max_entries=auth.cache_max_entries,
             backoff_seconds=auth.cache_refresh_backoff_seconds,
@@ -123,11 +116,6 @@ class AuthorizationService:
         return self._ttl > 0
 
     @property
-    def api_key_configured(self) -> bool:
-        """Whether a static bearer key is configured."""
-        return bool(self._api_key)
-
-    @property
     def snapshot(self) -> AuthSnapshot | None:
         """The current snapshot, for diagnostics and tests."""
         return self._snapshot
@@ -139,9 +127,9 @@ class AuthorizationService:
     async def start(self) -> None:
         """Load the first snapshot, if caching is enabled and a loader is set.
 
-        A failure is recorded rather than raised: a process that cannot load its
-        snapshot may still serve the static-bearer surfaces, and readiness is
-        where the reduced capability is reported.
+        A failure is recorded rather than raised: readiness is where the reduced
+        capability is reported, and the bearer surfaces do not depend on this
+        snapshot at all.
         """
         if not self.cache_enabled or self._loader is None:
             return
@@ -156,22 +144,6 @@ class AuthorizationService:
         self._dirty = True
 
     # -- verification ----------------------------------------------------------
-
-    def verify_bearer(self, token: str) -> bool:
-        """Return whether *token* is the configured operator key.
-
-        An empty key is the explicit development mode: every caller is allowed.
-        The comparison is constant-time and done on bytes, so a non-ASCII token
-        is refused rather than turning into an exception.
-        """
-        if not self._api_key:
-            return True
-        if not token:
-            return False
-        return hmac.compare_digest(
-            token.encode("utf-8"),
-            self._api_key.encode("utf-8"),
-        )
 
     async def verify_webhook(
         self, repository: str, payload: bytes, signature: str

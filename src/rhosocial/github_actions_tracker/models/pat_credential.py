@@ -20,8 +20,9 @@ model this shape of deployment does not have. It is not a default to inherit if
 the project ever gains hosted multi-tenant mode.
 
 ``user_id`` is the optional owner. Nullable on purpose: an unowned credential
-is the legacy operator's -- registered before the user directory existed, or by
-the static operator key -- and only the operator path lists it. A user-scoped
+belongs to the deployment rather than to a person -- registered by an
+operator command, before any user claimed it -- and only the unscoped path
+lists it. A user-scoped
 listing (:meth:`PatCredential.for_user`) returns that user's rows and nothing
 else.
 

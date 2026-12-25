@@ -47,7 +47,7 @@ docker run -d --name tracker-web --restart unless-stopped \
   -e RHOSOCIAL_GHAT_DB_HOST=<db-host> -e RHOSOCIAL_GHAT_DB_PORT=5432 \
   -e RHOSOCIAL_GHAT_DB_USER=<user> -e RHOSOCIAL_GHAT_DB_PASSWORD=<password> \
   -e RHOSOCIAL_GHAT_DB_NAME=github_actions_tracker \
-  -e RHOSOCIAL_GHAT_API_KEY=<bearer> \
+  -e RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET=<session-secret> \
   -e GHAT_BOOTSTRAP_PAT=<fine-grained-pat> \
   -e RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE=/certs/fullchain.pem \
   -e RHOSOCIAL_GHAT_WEBHOOK_SSL_KEYFILE=/certs/privkey.pem \
@@ -102,7 +102,7 @@ rhosocial-github-actions-tracker serve mcp                  # MCP :8001
 compose 方式在初始化完成后直接启动两个常驻容器：
 
 ```bash
-cp docker/stack.env.example docker/stack.env   # 填数据库、API key、webhook secret、PAT
+cp docker/stack.env.example docker/stack.env   # 填数据库、本地会话密钥、webhook secret、PAT
 mkdir -p docker/certs && cp <fullchain.pem> <privkey.pem> docker/certs/
 docker compose --env-file docker/stack.env up -d
 curl -k https://127.0.0.1:18080/readyz        # {"status":"ready",...}
@@ -114,7 +114,7 @@ Docker 不是必需项。原生安装得到的是同一套服务，行为相同�
 常驻进程由谁守护。
 
 所有 compose `environment:` 配置项在原生部署里都来自 `RHOSOCIAL_GHAT_*` 环境变量，两个命令都会读取：
-数据库坐标、API key、webhook 回调地址、TLS 路径与 PAT 名。不需要配置文件、init 目录或数据卷。
+数据库坐标、本地会话密钥、webhook 回调地址、TLS 路径与 PAT 名。不需要配置文件、init 目录或数据卷。
 `docker/stack.env.example` 仍然可以直接作为逐项检查清单。
 
 | 容器中 | 原生部署 |
@@ -275,14 +275,18 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `RHOSOCIAL_GHAT_DB_SSLMODE` | `prefer` | libpq sslmode |
 | `RHOSOCIAL_GHAT_DB_SCHEMA` | `ghat` | 本服务拥有的 PostgreSQL schema；连接时作为会话 `search_path`（`<schema>,public`）一次性选定 |
 | `RHOSOCIAL_GHAT_POOL_MIN/MAX` | `1` / `10` | 连接池。作用域是每次数据库操作，长等待不占连接，见[连接池](operations.md#连接池一次数据库操作占用一条连接) |
-| `RHOSOCIAL_GHAT_API_KEY` | 空 | REST / MCP 的 Bearer；空表示不鉴权（启动告警），公网必须设置 |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECRET` | 空 | **`local` 模式必填**：签名浏览器会话的 HMAC 密钥。未设置时，本地部署在启动阶段即被拒绝 |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_COOKIE` | `GHAT_SESSION` | 本进程读写的 host-only 会话 cookie 名 |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_SECURE` | `true` | 会话 cookie 的 `Secure` 属性；仅在明文 HTTP 的 loopback 调试时设为 `false` |
+| `RHOSOCIAL_GHAT_LOCAL_SESSION_MAX_AGE` | `28800` | 一次签名会话的有效期（秒） |
+| `RHOSOCIAL_GHAT_LOCAL_CSRF_COOKIE` | `GHAT_CSRF` | 登录表单的双提交 cookie |
 | `RHOSOCIAL_GHAT_REST_HOST/PORT` | `0.0.0.0:8000` | REST 监听 |
 | `RHOSOCIAL_GHAT_MCP_HOST/PORT` | `0.0.0.0:8001` | MCP 监听 |
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听 |
 | *(webhook secret)* | — | **不是环境变量。** 每个仓库在 `ghat_repo_webhook_secrets` 里有自己的 secret；用 `webhook rotate-secret --name owner/repo` 生成/轮换，该命令会同时推送到该仓库的 hook。没有 secret 的仓库会被以 `secret_not_configured` 拒绝 |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时的默认回调 URL |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | 部署对自己的绝对 URL：action URL 前缀、MCP resource 的默认来源、证书主机名的来源 |
-| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 推断 | `agentplane`（中心发行者 JWT，本地验签）/ `local`（静态密钥）。未设置时有 issuer 即 `agentplane`，否则 `local` |
+| `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 推断 | `agentplane`（中心发行者 JWT，本地验签）/ `local`（独立身份：浏览器登录、签名会话、不透明本地令牌）。未设置时有 issuer 即 `agentplane`，否则 `local` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` | 空 | 本地验签的发行者；`agentplane` 模式必填 |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` | `ghat` | 令牌必须携带的 `aud` |
 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_JWKS_URI` | issuer + `/protocol/openid-connect/certs` | 发行者公布签名密钥的位置 |
@@ -295,8 +299,8 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `RHOSOCIAL_GHAT_LOG_LEVEL` | `INFO` | 日志级别；日志一律走 stdout/stderr |
 
 应用读取的变量名统一为 `<BRAND>_GHAT_<FIELD>`（`<BRAND>` 取自 `APP_BRAND`，默认
-`RHOSOCIAL`）；无品牌前缀的 `GHAT_<FIELD>` 旧名在本次发布仍作为别名接受。容器编排专用的
-`GHAT_INITDB` / `GHAT_LEGACY` / `GHAT_BOOTSTRAP_*` 不是应用设置，保留原拼写。
+`RHOSOCIAL`）。容器编排专用的 `GHAT_INITDB` / `GHAT_LEGACY` / `GHAT_BOOTSTRAP_*`
+不是应用设置，保留原拼写。
 
 > **凭据不会进日志**：掩码由 ORM 库负责。SQL 参数行只在 `DEBUG` 记录（`INFO` 看不到），且未命名位置参数
 > 渲染为 `<N params: types>` 而不打印值。因此在生产默认的 `INFO` 下，PAT 与 webhook secret 不会出现在日志里。
@@ -312,24 +316,27 @@ DSM 7.2 上的 Container Manager（DS223、DS423 等 `aarch64` 机型；低端 `
 | `GHAT_IMAGE` | 发布镜像 | compose 使用的镜像；本地构建后设为 `github-actions-tracker:local` |
 | `GHAT_WEBHOOK_PORT_HOST` | `18080` | 宿主发布的 webhook 端口（容器内固定 18080） |
 | `GHAT_MCP_PORT_HOST` | `8001` | 宿主发布的 MCP 端口（容器内固定 8001） |
-| `GHAT_OAUTH_ISSUER`、`GHAT_OAUTH_AUDIENCE` | 已弃用 | `RHOSOCIAL_GHAT_IDENTITY_OAUTH_ISSUER` / `RHOSOCIAL_GHAT_IDENTITY_OAUTH_AUDIENCE` 的别名；canonical 非空时压过别名 |
 | `RHOSOCIAL_GHAT_LOGIN_URL` | 空 | 匿名浏览器跳转的 user-app 入口，如 `http://<host>:8081/auth/continue`；tracker 会附加 `next=<url>`，留空则匿名页面保持匿名 |
-| `GHAT_RESOURCE_URL` | 已弃用 | `RHOSOCIAL_GHAT_IDENTITY_RESOURCE` 的别名；canonical 非空时压过别名 |
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_HOSTS` | 空 | 额外允许的 `Host`（逗号分隔，支持 `example.com:*` 通配端口）。默认由 resource 推导并附带 loopback |
 | `RHOSOCIAL_GHAT_MCP_ALLOWED_ORIGINS` | 空 | 额外允许的 `Origin`（逗号分隔）。默认由 resource 推导；只在请求带 `Origin` 头时校验 |
 
-`GHAT_PUBLIC_BASE_URL` 是 `RHOSOCIAL_GHAT_PUBLIC_URL` 的已弃用别名：再保留一个发布周期，
-canonical 名称非空时压过它。
-
 ## 凭据方式
 
-身份块选 `local` 时，REST 与 MCP 接受**静态操作员密钥**（`RHOSOCIAL_GHAT_API_KEY`）；选
-`agentplane` 时接受 **Keycloak 签发的 JWT**，此时静态密钥完全不参与。web 监听器读取
-user-app 的 `RHOSOCIAL_ACCESS` cookie，并用同一身份块（同 issuer / audience / JWKS
-地址）在本地验签，因此两个面不会指向不同的部署。
+身份块选 `local` 时，REST 与 MCP 接受**不透明本地令牌**；选 `agentplane` 时接受
+**Keycloak 签发的 JWT**。本地部署需要安装独立身份库
+（`pip install ".[local-identity]"`，或在发布前从源码安装 `rhosocial-user`），
+再用 `rar-user token issue --user <id> --scope ...` 签发令牌：
+库里只保存 SHA-256 摘要；每次校验都重读令牌行与账号行，因此撤销令牌或停用资料会立即生效。
+签发令牌的 CLI 必须指向本部署的数据库与 schema（与 `RHOSOCIAL_GHAT_DB_*` 同一组坐标），
+它写入的行就是本服务读取的那一行。
+本地 web 监听器提供自己的登录表单并写入 host-only 签名会话 cookie；`agentplane` 模式下
+web 监听器读取 user-app 的 `RHOSOCIAL_ACCESS` cookie，并用同一身份块（同 issuer /
+audience / JWKS 地址）在本地验签，因此两个面不会指向不同的部署。
+已登录的本地用户持有该部署的整套 scope 词表：单用户部署只有一个角色。
 
 capture 控制台接受带 `ghat.admin:admin` scope 或 Keycloak realm 角色 `service-admin` 的主体。
 运维人员应在 Keycloak 中分配该角色；user-app 的本地 RBAC 只在 user-app 内生效。
+本地部署中已登录用户本身即携带 `ghat.admin:admin`。
 
 ## TLS 证书目录
 

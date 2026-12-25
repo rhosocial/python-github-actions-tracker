@@ -38,8 +38,9 @@ translation from that data to statement nodes lives in :class:`PostgresSchema`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 from .model import SCHEMA, Column, ColumnType, DefaultNow, ForeignKey, Table, partition_name
 

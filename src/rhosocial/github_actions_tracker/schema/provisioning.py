@@ -34,6 +34,7 @@ from typing import Any
 from rhosocial.activerecord.backend.named_expression import resolve_named_expression
 
 from . import named_queries
+from .identity import IdentityTables
 from .model import SCHEMA
 
 #: The module every definition is resolved from; ``<MODULE>.<function>`` is the
@@ -56,12 +57,24 @@ class NamedStatement:
     """One named expression, with the parameters it is called with."""
 
     name: str
-    params: Mapping[str, str] = field(default_factory=dict)
+    params: Mapping[str, Any] = field(default_factory=dict)
+    #: The module the definition lives in. This service's own queries are the
+    #: default; the optional identity tables come from the library's module,
+    #: which is the same resolver path a deploy already executes.
+    module: str = MODULE
+
+    @classmethod
+    def from_dotted(cls, dotted: str, params: Mapping[str, Any]) -> NamedStatement:
+        """Build a statement from the ``<module>.<function>`` name a resolver takes."""
+        module, _, name = dotted.rpartition(".")
+        if not module or not name:
+            raise ValueError(f"not a dotted named expression: {dotted!r}")
+        return cls(name=name, params=params, module=module)
 
     @property
     def qualified_name(self) -> str:
         """The dotted name a resolver and the backend CLI both take."""
-        return f"{MODULE}.{self.name}"
+        return f"{self.module}.{self.name}"
 
     def command(self) -> str:
         """The backend-CLI invocation that applies this statement.
@@ -134,6 +147,14 @@ class Provisioning:
             NamedStatement("create_table", {"table": name, **self._schema_param()})
             for name in SCHEMA.table_names()
         )
+        # The standalone identity's tables come from the library's named
+        # queries, qualified with the same schema -- foreign keys included. On
+        # an installation without the library there are none, which is the
+        # honest answer: that deployment runs no local login.
+        plan.extend(
+            NamedStatement.from_dotted(dotted, params)
+            for dotted, params in IdentityTables.create_steps(self._dialect, self._schema_name)
+        )
         plan.extend(
             NamedStatement("create_index", {"index": name, **self._schema_param()})
             for name in SCHEMA.index_names()
@@ -156,6 +177,9 @@ class Provisioning:
     def drop_plan(self) -> tuple[NamedStatement, ...]:
         """``DROP TABLE`` for every table, dependants first, retired names included."""
         return tuple(
+            NamedStatement.from_dotted(dotted, params)
+            for dotted, params in IdentityTables.drop_steps(self._schema_name)
+        ) + tuple(
             NamedStatement("drop_table", {"table": name, **self._schema_param()})
             for name in (*SCHEMA.drop_order(), *SCHEMA.legacy_tables)
         )
