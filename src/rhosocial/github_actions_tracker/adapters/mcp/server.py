@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -26,7 +26,7 @@ from mcp.server import MCPServer
 
 from ... import __version__
 from ...build import build_info
-from ...config import BuildSettings
+from ...config import BuildSettings, ServiceSettings
 from .scopes import SCOPES, TOOL_SCOPES
 
 log = logging.getLogger(__name__)
@@ -164,12 +164,12 @@ class _UnboundContainer:
         return getattr(self._container, name)
 
 
-def _csv_env(name: str) -> list[str]:
-    """A comma-separated environment variable, as a list without empties."""
-    return [item.strip() for item in os.getenv(name, "").split(",") if item.strip()]
-
-
-def _transport_security(resource: str) -> Any | None:
+def _transport_security(
+    resource: str,
+    *,
+    hosts: Sequence[str] | None = None,
+    origins: Sequence[str] | None = None,
+) -> Any | None:
     """Let a public MCP deployment be reached by its own name.
 
     The SDK refuses any ``Host`` outside its allowlist as a DNS-rebinding
@@ -179,18 +179,27 @@ def _transport_security(resource: str) -> Any | None:
     server-side log line naming the cause.
 
     The allowlist is derived from the resource this app is published as
-    (``GHAT_IDENTITY_RESOURCE``, else ``<GHAT_PUBLIC_URL>/mcp``), which is the
-    one value a public deployment already has to get right;
-    ``GHAT_MCP_ALLOWED_HOSTS`` / ``GHAT_MCP_ALLOWED_ORIGINS`` override it for
-    unusual shapes. Loopback entries are always kept, because a local probe is
-    the first thing anyone runs after a deploy.
+    (``IDENTITY_RESOURCE``, else ``<PUBLIC_URL>/mcp``), which is the one value
+    a public deployment already has to get right; the ``MCP_ALLOWED_HOSTS`` /
+    ``MCP_ALLOWED_ORIGINS`` settings fields override it for unusual shapes.
+    Loopback entries are always kept, because a local probe is the first thing
+    anyone runs after a deploy.
+
+    Both overrides are parameters: ``None`` means "the caller passed nothing",
+    and the deployment's own settings are read here so that a path which has no
+    settings object in hand (a debug call) still honours them.
 
     Returns ``None`` when nothing names a public host, which leaves the
     library's own loopback default in place instead of narrowing it.
     """
-    hosts = _csv_env("GHAT_MCP_ALLOWED_HOSTS")
-    origins = _csv_env("GHAT_MCP_ALLOWED_ORIGINS")
+    if hosts is None or origins is None:
+        service = ServiceSettings.from_env()
+        hosts = service.mcp_allowed_hosts if hosts is None else hosts
+        origins = service.mcp_allowed_origins if origins is None else origins
+    hosts = list(hosts)
+    origins = list(origins)
     if resource and not hosts:
+
         parts = urlsplit(resource)
         if parts.hostname:
             # A wildcard port, because the resource's port is where the TLS
@@ -304,8 +313,9 @@ def create_mcp_app(
 
     from ...config import IdentitySettings, get_settings
 
+    service = get_settings().service
     if backchannel is None:
-        backchannel = get_settings().service.mcp_backchannel
+        backchannel = service.mcp_backchannel
     if backchannel:
         session_idle_timeout = _backchannel_idle_timeout(session_idle_timeout, delegated_store)
 
@@ -349,7 +359,11 @@ def create_mcp_app(
                 config=config,
                 verifier=verifier,
                 resolve_projection=False,
-                transport_security=_transport_security(resource),
+                transport_security=_transport_security(
+                    resource,
+                    hosts=service.mcp_allowed_hosts,
+                    origins=service.mcp_allowed_origins,
+                ),
                 **transport,
             ),
             services,
@@ -363,7 +377,7 @@ def create_mcp_app(
         from ...authorization import AuthorizationService
         from .auth import StaticBearerCredentialSource
 
-        resource = configured_resource or _default_static_resource()
+        resource = configured_resource or _default_static_resource(service.mcp_port)
         source = StaticBearerCredentialSource(api_key, SCOPES)
         config = ServiceConfig(
             resource=resource,
@@ -386,7 +400,11 @@ def create_mcp_app(
                 config=config,
                 verifier=source,
                 resolve_projection=False,
-                transport_security=_transport_security(resource),
+                transport_security=_transport_security(
+                    resource,
+                    hosts=service.mcp_allowed_hosts,
+                    origins=service.mcp_allowed_origins,
+                ),
                 **transport,
             ),
             services,
@@ -823,9 +841,10 @@ def _serving(
     )
 
 
-def _default_static_resource() -> str:
+def _default_static_resource(port: int | None = None) -> str:
     """The URL a local static-bearer client dials, used only for the 401."""
-    port = os.getenv("GHAT_MCP_PORT", "8001")
+    if port is None:
+        port = ServiceSettings.from_env().mcp_port
     return f"http://127.0.0.1:{port}/mcp"
 
 

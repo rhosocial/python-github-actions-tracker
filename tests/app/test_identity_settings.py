@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from rhosocial.github_actions_tracker.config import (
+    Brand,
     ConfigurationError,
     IdentitySettings,
     IdentitySystem,
@@ -41,17 +42,22 @@ OLD_ISSUER = "https://id.deprecated.example/realms/rhosocial"
 PUBLIC = "https://ci.canonical.example"
 JWKS = ISSUER + IdentitySettings.JWKS_PATH
 
-#: Every name the block reads. A test that varies the environment clears them
-#: all first, so an ambient export cannot decide what the test sees.
-IDENTITY_NAMES = (
-    IdentitySettings.SYSTEM_ENV,
-    IdentitySettings.ISSUER_ENV,
-    IdentitySettings.AUDIENCE_ENV,
-    IdentitySettings.JWKS_URI_ENV,
-    IdentitySettings.RESOURCE_ENV,
-    IdentitySettings.PUBLIC_URL_ENV,
-    IdentitySettings.ACCESS_COOKIE_ENV,
-    IdentitySettings.OPERATOR_KEY_ENV,
+#: The names the block owns, as the brand *default* spells them. The block
+#: itself composes them from ``APP_BRAND`` at read time; a test that varies the
+#: environment clears these first, so an ambient export cannot decide what the
+#: test sees.
+DEFAULT_BRAND = Brand()
+IDENTITY_FIELDS = (
+    IdentitySettings.SYSTEM_FIELD,
+    IdentitySettings.ISSUER_FIELD,
+    IdentitySettings.AUDIENCE_FIELD,
+    IdentitySettings.JWKS_URI_FIELD,
+    IdentitySettings.RESOURCE_FIELD,
+    IdentitySettings.PUBLIC_URL_FIELD,
+    IdentitySettings.ACCESS_COOKIE_FIELD,
+    IdentitySettings.OPERATOR_KEY_FIELD,
+)
+IDENTITY_NAMES = tuple(name for field in IDENTITY_FIELDS for name in DEFAULT_BRAND.names(field)) + (
     *IdentitySettings.ISSUER_ALIASES,
     *IdentitySettings.AUDIENCE_ALIASES,
     *IdentitySettings.RESOURCE_ALIASES,
@@ -64,6 +70,9 @@ def _no_ambient_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every test from "the deployment configured nothing"."""
     for name in IDENTITY_NAMES:
         monkeypatch.delenv(name, raising=False)
+    # The brand is deployment-wide: with it unset, every name above is the
+    # canonical one the block reads.
+    monkeypatch.delenv(Brand.ENV, raising=False)
 
 
 def _env_names_in(path: Path) -> list[str]:
@@ -271,21 +280,18 @@ def test_agentplane_mode_builds_the_oauth_stack_and_never_the_static_source(
 
 
 def test_the_mcp_server_reads_no_identity_name_itself() -> None:
-    """Identity names are resolved in :mod:`config`, not in a second place."""
-    read_here = _env_names_in(MCP_SERVER)
-    identity_names = set(IDENTITY_NAMES)
+    """Identity names are resolved in :mod:`config`, not in a second place.
 
-    assert not identity_names & set(
-        read_here
-    ), "adapters/mcp/server.py must not resolve the identity block itself:\n" + "\n".join(
-        sorted(identity_names & set(read_here))
+    The transport overrides it used to read (``MCP_ALLOWED_HOSTS`` /
+    ``MCP_ALLOWED_ORIGINS`` / ``MCP_PORT``) are settings fields too now, so the
+    adapter composes no name and reads no environment variable of its own.
+    """
+    read_here = _env_names_in(MCP_SERVER)
+
+    assert read_here == [], (
+        "adapters/mcp/server.py must not resolve the identity block or a "
+        "transport override itself:\n" + "\n".join(sorted(read_here))
     )
-    # What it may still read are the documented transport overrides.
-    assert set(read_here) <= {
-        "GHAT_MCP_ALLOWED_HOSTS",
-        "GHAT_MCP_ALLOWED_ORIGINS",
-        "GHAT_MCP_PORT",
-    }
 
 
 # -- the web surface -----------------------------------------------------------
@@ -332,7 +338,7 @@ def test_the_default_access_cookie_is_the_one_the_user_app_sets() -> None:
 def test_the_access_cookie_name_is_read_from_the_identity_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``GHAT_ACCESS_COOKIE`` reaches ``WebSessionIdentity``, not a literal."""
+    """``<BRAND>_GHAT_ACCESS_COOKIE`` reaches ``WebSessionIdentity``, not a literal."""
     from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_identity
 
     monkeypatch.setenv(IdentitySettings.SYSTEM_ENV, "agentplane")
@@ -344,3 +350,52 @@ def test_the_access_cookie_name_is_read_from_the_identity_block(
 
     assert session is not None
     assert session.cookie_name == "ghat_access"
+
+
+# -- the brand segment ---------------------------------------------------------
+
+
+def test_a_brand_composes_the_access_cookie_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``APP_BRAND=ACME`` reads ``ACME_GHAT_ACCESS_COOKIE``, nothing else."""
+    monkeypatch.setenv(Brand.ENV, "ACME")
+    monkeypatch.setenv("ACME_GHAT_ACCESS_COOKIE", "acme_access")
+
+    identity = IdentitySettings.from_env()
+
+    assert identity.access_cookie == "acme_access"
+
+
+def test_the_pre_brand_access_cookie_is_still_an_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One release: the composed name wins, the old spelling still answers."""
+    monkeypatch.setenv(Brand.ENV, "ACME")
+    monkeypatch.delenv("ACME_GHAT_ACCESS_COOKIE", raising=False)
+    monkeypatch.setenv("GHAT_ACCESS_COOKIE", "legacy_access")
+
+    assert IdentitySettings.from_env().access_cookie == "legacy_access"
+
+    monkeypatch.setenv("ACME_GHAT_ACCESS_COOKIE", "acme_access")
+
+    assert IdentitySettings.from_env().access_cookie == "acme_access"
+
+
+def test_the_default_cookie_name_does_not_follow_the_brand(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cookie name is a value every service shares, brand or no brand.
+
+    The user app and the console set ``RHOSOCIAL_ACCESS``; a branded tracker
+    that defaulted to ``ACME_ACCESS`` would read a cookie nobody writes.
+    """
+    monkeypatch.setenv(Brand.ENV, "ACME")
+    monkeypatch.delenv("ACME_GHAT_ACCESS_COOKIE", raising=False)
+    monkeypatch.delenv("GHAT_ACCESS_COOKIE", raising=False)
+
+    assert IdentitySettings().access_cookie == "RHOSOCIAL_ACCESS"
+    assert IdentitySettings().access_cookie == IdentitySettings.DEFAULT_ACCESS_COOKIE
+
+    # The brand changes the variable that overrides the name, not the name.
+    monkeypatch.setenv("ACME_GHAT_ACCESS_COOKIE", "acme_access")
+
+    assert IdentitySettings.from_env().access_cookie == "acme_access"

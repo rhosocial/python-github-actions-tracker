@@ -6,12 +6,20 @@ that needs a value goes through :func:`get_settings` instead of reading
 ``os.environ`` itself, so the vocabulary of variables lives in exactly one
 place.
 
-The identity block is the exception that proves the rule:
-:class:`IdentitySettings` is one object because every application of this
-organisation reads the same canonical names (``<APP>_IDENTITY_SYSTEM``,
-``<APP>_IDENTITY_OAUTH_*``, ``<APP>_IDENTITY_RESOURCE``, ``<APP>_PUBLIC_URL``),
-and a deployment that still exports one of the previous spellings must be
-understood without a second resolution path.
+Names are owned by the platform: every variable is ``<BRAND>_GHAT_<FIELD>``,
+and the brand is the one segment a deployment supplies -- ``APP_BRAND``,
+``RHOSOCIAL`` when it says nothing. :class:`Brand` is the only reader of that
+bootstrap name and the only composer of the names built from it, so a
+deployment running as ``ACME`` reads ``ACME_GHAT_ACCESS_COOKIE`` without
+patching code, while one that says nothing keeps the names and the defaults it
+always had.
+
+A rename ships the pre-brand spelling (``GHAT_<FIELD>``) as an alias for one
+release. The composed name wins whenever it holds a non-empty value, an empty
+value counts as unset, and the alias is read in :class:`Environment` and
+nowhere else. The identity block keeps the older spellings it had already
+deprecated in that same chain, so there is one resolution path, not a second
+one.
 
 The database defaults match the ``postgres_18`` scenario of
 ``python-activerecord-postgres/tests/config/postgres_scenarios.yaml``.
@@ -51,45 +59,168 @@ def _load_dotenv() -> None:
                 os.environ[key] = value
 
 
-def _int_env(name: str, default: int) -> int:
-    """Read an integer environment variable, falling back on a default."""
-    raw = os.getenv(name)
-    if not raw:
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        return default
+@dataclass(frozen=True)
+class Brand:
+    """The ``<BRAND>`` segment of every variable this service reads.
 
-
-def _float_env(name: str, default: float) -> float:
-    """Read a float environment variable, falling back on a default."""
-    raw = os.getenv(name)
-    if not raw:
-        return default
-    try:
-        return float(raw)
-    except ValueError:
-        return default
-
-
-def _bool_env(name: str, default: bool) -> bool:
-    """Read a boolean environment variable, falling back on a default.
-
-    Only the spellings a shell actually sees are accepted: ``1``, ``true``,
-    ``yes`` and ``on`` mean true, ``0`` / ``false`` / ``no`` / ``off`` mean
-    false, and anything else keeps the default. A variable nobody set and a
-    variable set to a typo must not silently become opposite answers, so a
-    value that means nothing falls back rather than guessing.
+    One bootstrap variable names it (``APP_BRAND``, default ``RHOSOCIAL``) and
+    everything else is composed from it, which is what lets a deployer run under
+    their own brand without patching code. A brand is deployment-wide: every
+    service must see the same ``APP_BRAND``, otherwise the identity block and
+    the cookie overrides stop matching between them. Cookie *names* themselves
+    are values shared by every service and do not follow the brand (see
+    :meth:`cookie`).
     """
-    raw = (os.getenv(name) or "").strip().lower()
-    if not raw:
+
+    #: The bootstrap variable. It is the only environment name spelled here.
+    ENV: ClassVar[str] = "APP_BRAND"
+    #: What an unset ``APP_BRAND`` means -- the namespace of every default.
+    DEFAULT: ClassVar[str] = "RHOSOCIAL"
+    #: The application segment the platform assigns to this service.
+    APP: ClassVar[str] = "GHAT"
+
+    name: str = DEFAULT
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", self.name.strip().upper() or self.DEFAULT)
+
+    @classmethod
+    def current(cls, environ: Mapping[str, str] | None = None) -> Brand:
+        """The brand this deployment runs under."""
+        values = os.environ if environ is None else environ
+        return cls(values.get(cls.ENV) or cls.DEFAULT)
+
+    def variable(self, field: str) -> str:
+        """``<BRAND>_GHAT_<FIELD>``: the name a deployment reads today."""
+        return f"{self.name}_{self.APP}_{field}"
+
+    def legacy(self, field: str) -> str:
+        """``GHAT_<FIELD>``: the spelling the previous release read."""
+        return f"{self.APP}_{field}"
+
+    def names(self, field: str) -> tuple[str, ...]:
+        """The composed name first, then the pre-brand spelling."""
+        return (self.variable(field), self.legacy(field))
+
+    def cookie(self, suffix: str) -> str:
+        """``RHOSOCIAL_<SUFFIX>``: a browser cookie every service must agree on.
+
+        A cookie *name* is a value, not this service's private spelling: the
+        user app, the console and this one set and read the same ``RHOSOCIAL_
+        ACCESS``, so it stays fixed under a custom brand. Only the environment
+        variable names are composed (``<BRAND>_GHAT_ACCESS_COOKIE``).
+        """
+        return f"{self.DEFAULT}_{suffix}"
+
+
+class ComposedName:
+    """A settings name, composed from the brand when it is read.
+
+    Declaring ``SYSTEM_ENV = ComposedName(SYSTEM_FIELD)`` keeps the list of
+    fields in the class body -- where it documents the block -- while the class
+    attribute answers with the name this deployment reads today. A class body
+    therefore never holds a name only the default brand could use, and a
+    message naming the variable an operator must set names the right one.
+    """
+
+    def __init__(self, field_or_suffix: str, *, cookie: bool = False) -> None:
+        self.name = field_or_suffix
+        self.cookie = cookie
+
+    def names(self) -> tuple[str, ...]:
+        """The composed name first, then the pre-brand spelling."""
+        brand = Brand.current()
+        if self.cookie:
+            return (brand.cookie(self.name),)
+        return brand.names(self.name)
+
+    def __get__(self, instance: object, owner: type | None = None) -> str:
+        return self.names()[0]
+
+
+class Environment:
+    """The typed reader behind one brand.
+
+    Every read resolves the composed name and its one-release alias the same
+    way: a non-empty composed value wins, an empty one counts as unset, and the
+    alias answers when the composed name is empty or absent. Integer, float,
+    flag and list fields parse from that same resolution, so a deployment's
+    whole vocabulary is read through this one object.
+
+    The ``field`` here is the part after the application segment (``DB_HOST``
+    for ``<BRAND>_GHAT_DB_HOST``); passing a whole name would compose it twice.
+    """
+
+    def __init__(self, brand: Brand, values: Mapping[str, str]) -> None:
+        self.brand = brand
+        self.values = values
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> Environment:
+        """Read from *environ*, or from this process's environment."""
+        values = os.environ if environ is None else environ
+        return cls(Brand.current(values), values)
+
+    def names(self, field: str) -> tuple[str, ...]:
+        """The names this field resolves through, composed name first."""
+        return self.brand.names(field)
+
+    def first(self, field: str, *others: str) -> str:
+        """The first non-empty value: composed name, alias, then *others*.
+
+        A value made only of whitespace counts as unset, exactly as an empty
+        one does; the value itself is returned as the deployment wrote it,
+        because a secret may legitimately end in a space.
+        """
+        for name in (*self.names(field), *others):
+            raw = self.values.get(name)
+            if raw is not None and raw.strip():
+                return raw
+        return ""
+
+    def text(self, field: str, default: str = "") -> str:
+        """A string value, or *default* when every spelling is empty."""
+        return self.first(field) or default
+
+    def integer(self, field: str, default: int) -> int:
+        """An integer value, or *default* when empty or unparsable."""
+        raw = self.first(field)
+        if not raw:
+            return default
+        try:
+            return int(raw)
+        except ValueError:
+            return default
+
+    def number(self, field: str, default: float) -> float:
+        """A float value, or *default* when empty or unparsable."""
+        raw = self.first(field)
+        if not raw:
+            return default
+        try:
+            return float(raw)
+        except ValueError:
+            return default
+
+    def flag(self, field: str, default: bool) -> bool:
+        """A boolean value, only from the spellings a shell actually sees.
+
+        ``1`` / ``true`` / ``yes`` / ``on`` mean true, ``0`` / ``false`` /
+        ``no`` / ``off`` mean false, and anything else keeps the default. A
+        variable nobody set and a variable set to a typo must not silently become
+        opposite answers, so a value that means nothing falls back rather than
+        guessing.
+        """
+        raw = self.first(field).strip().lower()
+        if raw in ("1", "true", "yes", "on"):
+            return True
+        if raw in ("0", "false", "no", "off"):
+            return False
         return default
-    if raw in ("1", "true", "yes", "on"):
-        return True
-    if raw in ("0", "false", "no", "off"):
-        return False
-    return default
+
+    def items(self, field: str) -> tuple[str, ...]:
+        """A comma-separated value, as a tuple without empty entries."""
+        return tuple(item.strip() for item in self.first(field).split(",") if item.strip())
 
 
 class ConfigurationError(ValueError):
@@ -110,12 +241,16 @@ class BuildSettings:
     are what answer "is the deployment the commit I pushed ten minutes ago?".
     """
 
+    #: The field segments; each name read is ``<BRAND>_GHAT_<field>``.
+    REVISION_FIELD: ClassVar[str] = "BUILD_REVISION"
     #: The commit the image was built from, as passed by the publishing workflow.
-    REVISION_ENV: ClassVar[str] = "GHAT_BUILD_REVISION"
+    REVISION_ENV = ComposedName(REVISION_FIELD)
+    NUMBER_FIELD: ClassVar[str] = "BUILD_NUMBER"
     #: The CI build number (the publishing workflow's run number).
-    NUMBER_ENV: ClassVar[str] = "GHAT_BUILD_NUMBER"
+    NUMBER_ENV = ComposedName(NUMBER_FIELD)
+    BUILT_AT_FIELD: ClassVar[str] = "BUILD_BUILT_AT"
     #: When the image was built, ISO 8601 UTC.
-    BUILT_AT_ENV: ClassVar[str] = "GHAT_BUILD_BUILT_AT"
+    BUILT_AT_ENV = ComposedName(BUILT_AT_FIELD)
 
     revision: str | None = None
     number: str | None = None
@@ -123,12 +258,12 @@ class BuildSettings:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> BuildSettings:
-        """Read the stamp from the ``GHAT_BUILD_*`` variables."""
-        values = os.environ if environ is None else environ
+        """Read the stamp from the ``BUILD_*`` fields."""
+        env = Environment.from_env(environ)
         return cls(
-            revision=cls.clean(values.get(cls.REVISION_ENV)),
-            number=cls.clean(values.get(cls.NUMBER_ENV)),
-            built_at=cls.clean(values.get(cls.BUILT_AT_ENV)),
+            revision=cls.clean(env.first(cls.REVISION_FIELD)),
+            number=cls.clean(env.first(cls.NUMBER_FIELD)),
+            built_at=cls.clean(env.first(cls.BUILT_AT_FIELD)),
         )
 
     @staticmethod
@@ -159,8 +294,9 @@ class IdentitySystem(str, Enum):
             return cls(selected)
         except ValueError as exc:
             allowed = ", ".join(member.value for member in cls)
+            name = Brand.current().variable(IdentitySettings.SYSTEM_FIELD)
             raise ConfigurationError(
-                f"GHAT_IDENTITY_SYSTEM={value!r} is not a registered identity "
+                f"{name}={value!r} is not a registered identity "
                 f"system; choose one of: {allowed}"
             ) from exc
 
@@ -172,68 +308,85 @@ class IdentitySettings:
     Canonical names (the same block every application of the organisation
     publishes, prefix aside):
 
-    ``GHAT_IDENTITY_SYSTEM``
+    ``IDENTITY_SYSTEM``
         ``agentplane`` or ``local``. Unset is inferred from what the deployment
         configured -- an issuer means ``agentplane``, anything else ``local`` --
         which is what keeps a deployment that has not adopted the selector yet
         working unchanged.
-    ``GHAT_IDENTITY_OAUTH_ISSUER``
+    ``IDENTITY_OAUTH_ISSUER``
         The authorization server whose signatures are trusted.
-    ``GHAT_IDENTITY_OAUTH_AUDIENCE``
+    ``IDENTITY_OAUTH_AUDIENCE``
         The ``aud`` a token must carry. Default ``ghat``, the id the issuer
         binds to this application.
-    ``GHAT_IDENTITY_OAUTH_JWKS_URI``
+    ``IDENTITY_OAUTH_JWKS_URI``
         Where the issuer publishes its keys. Default issuer +
         ``/protocol/openid-connect/certs``, the Keycloak layout.
-    ``GHAT_IDENTITY_RESOURCE``
+    ``IDENTITY_RESOURCE``
         This surface's RFC 8707 identifier. Default ``<public_url>/mcp`` for the
         MCP surface, the bare public URL elsewhere.
-    ``GHAT_PUBLIC_URL``
+    ``PUBLIC_URL``
         The deployment's own name for this host.
-    ``GHAT_ACCESS_COOKIE``
+    ``ACCESS_COOKIE``
         The cookie the user-facing app sets with the Keycloak access token and
-        this service's browser surface reads. Default ``RHOSOCIAL_ACCESS``, the
-        name the user app publishes.
+        this service's browser surface reads. Default ``RHOSOCIAL_ACCESS`` --
+        a cookie *name* every service of this organisation shares, so it does
+        not follow the brand; only the variable that overrides it does.
 
-    Deprecated aliases (kept for one release, mapped here and nowhere else):
+    Each of those is read as ``<BRAND>_GHAT_<field>``. Deprecated aliases (kept
+    for one release, mapped in :class:`Environment` and nowhere else) are the
+    pre-brand spelling of each field and the even older names:
 
-    ``GHAT_OAUTH_ISSUER``, ``GHAT_OAUTH_AUDIENCE``, ``GHAT_RESOURCE_URL`` and
-    ``GHAT_PUBLIC_BASE_URL``. **A canonical name wins** whenever it holds a
-    non-empty value; an empty canonical value counts as unset, so a deployment
-    that exports the canonical name as a blank placeholder and the alias with a
-    value still works.
+    ``GHAT_IDENTITY_OAUTH_ISSUER`` then ``GHAT_OAUTH_ISSUER``;
+    ``GHAT_IDENTITY_OAUTH_AUDIENCE`` then ``GHAT_OAUTH_AUDIENCE``;
+    ``GHAT_IDENTITY_RESOURCE`` then ``GHAT_RESOURCE_URL``;
+    ``GHAT_PUBLIC_URL`` then ``GHAT_PUBLIC_BASE_URL``.
+
+    **A canonical name wins** whenever it holds a non-empty value; an empty
+    canonical value counts as unset, so a deployment that exports the canonical
+    name as a blank placeholder and the alias with a value still works.
 
     Three runtime modes follow from this object, not from separate flags:
 
     1. ``agentplane`` -- OAuth; the operator key is not consulted at all;
-    2. ``local`` with ``GHAT_API_KEY`` set -- the static operator key;
+    2. ``local`` with the static API key set -- the static operator key;
     3. ``local`` with no key -- the unauthenticated development fallback.
     """
 
-    #: Canonical names.
-    SYSTEM_ENV: ClassVar[str] = "GHAT_IDENTITY_SYSTEM"
-    ISSUER_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_ISSUER"
-    AUDIENCE_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_AUDIENCE"
-    JWKS_URI_ENV: ClassVar[str] = "GHAT_IDENTITY_OAUTH_JWKS_URI"
-    RESOURCE_ENV: ClassVar[str] = "GHAT_IDENTITY_RESOURCE"
-    PUBLIC_URL_ENV: ClassVar[str] = "GHAT_PUBLIC_URL"
+    #: The field segments. The name read is ``<BRAND>_GHAT_<field>``.
+    SYSTEM_FIELD: ClassVar[str] = "IDENTITY_SYSTEM"
+    ISSUER_FIELD: ClassVar[str] = "IDENTITY_OAUTH_ISSUER"
+    AUDIENCE_FIELD: ClassVar[str] = "IDENTITY_OAUTH_AUDIENCE"
+    JWKS_URI_FIELD: ClassVar[str] = "IDENTITY_OAUTH_JWKS_URI"
+    RESOURCE_FIELD: ClassVar[str] = "IDENTITY_RESOURCE"
+    PUBLIC_URL_FIELD: ClassVar[str] = "PUBLIC_URL"
     #: The browser session cookie this service reads (set by the user app).
-    ACCESS_COOKIE_ENV: ClassVar[str] = "GHAT_ACCESS_COOKIE"
+    ACCESS_COOKIE_FIELD: ClassVar[str] = "ACCESS_COOKIE"
     #: The static operator key, read only in ``local`` mode.
-    OPERATOR_KEY_ENV: ClassVar[str] = "GHAT_API_KEY"
-    #: Deprecated aliases, canonical name first in every lookup below.
-    ISSUER_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_OAUTH_ISSUER",)
-    AUDIENCE_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_OAUTH_AUDIENCE",)
-    RESOURCE_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_RESOURCE_URL",)
-    PUBLIC_URL_ALIASES: ClassVar[tuple[str, ...]] = ("GHAT_PUBLIC_BASE_URL",)
+    OPERATOR_KEY_FIELD: ClassVar[str] = "API_KEY"
+    #: Canonical names, composed from the brand when they are read.
+    SYSTEM_ENV = ComposedName(SYSTEM_FIELD)
+    ISSUER_ENV = ComposedName(ISSUER_FIELD)
+    AUDIENCE_ENV = ComposedName(AUDIENCE_FIELD)
+    JWKS_URI_ENV = ComposedName(JWKS_URI_FIELD)
+    RESOURCE_ENV = ComposedName(RESOURCE_FIELD)
+    PUBLIC_URL_ENV = ComposedName(PUBLIC_URL_FIELD)
+    ACCESS_COOKIE_ENV = ComposedName(ACCESS_COOKIE_FIELD)
+    OPERATOR_KEY_ENV = ComposedName(OPERATOR_KEY_FIELD)
+    #: Names earlier releases spelled instead, read after the composed name and
+    #: its pre-brand spelling (which :class:`Environment` supplies).
+    ISSUER_ALIASES: ClassVar[tuple[str, ...]] = (f"{Brand.APP}_OAUTH_ISSUER",)
+    AUDIENCE_ALIASES: ClassVar[tuple[str, ...]] = (f"{Brand.APP}_OAUTH_AUDIENCE",)
+    RESOURCE_ALIASES: ClassVar[tuple[str, ...]] = (f"{Brand.APP}_RESOURCE_URL",)
+    PUBLIC_URL_ALIASES: ClassVar[tuple[str, ...]] = (f"{Brand.APP}_PUBLIC_BASE_URL",)
     #: The audience id the central issuer binds to this application.
     DEFAULT_AUDIENCE: ClassVar[str] = "ghat"
     #: Keycloak's key publication path, below the realm issuer.
     JWKS_PATH: ClassVar[str] = "/protocol/openid-connect/certs"
     #: Where the MCP endpoint is mounted; the default resource appends it.
     MCP_PATH: ClassVar[str] = "/mcp"
-    #: The cookie name the user-facing app publishes today.
-    DEFAULT_ACCESS_COOKIE: ClassVar[str] = "RHOSOCIAL_ACCESS"
+    #: The cookie name every service of the organisation shares. Fixed, so a
+    #: branded deployment still agrees with the user app and the console.
+    DEFAULT_ACCESS_COOKIE = ComposedName("ACCESS", cookie=True)
 
     system: IdentitySystem = IdentitySystem.LOCAL
     issuer: str = ""
@@ -242,7 +395,7 @@ class IdentitySettings:
     resource: str = ""
     public_url: str = ""
     #: The session cookie this service's pages read; set by the user app.
-    access_cookie: str = DEFAULT_ACCESS_COOKIE
+    access_cookie: str = ""
     #: Resolved only in ``local`` mode; always empty under ``agentplane``.
     operator_key: str = ""
 
@@ -301,23 +454,21 @@ class IdentitySettings:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> IdentitySettings:
-        """Read the block, canonical names first, aliases second."""
-        values = os.environ if environ is None else environ
-        issuer = cls.lookup(values, (cls.ISSUER_ENV, *cls.ISSUER_ALIASES))
-        declared = cls.lookup(values, (cls.SYSTEM_ENV,))
+        """Read the block: composed name first, then its aliases."""
+        env = Environment.from_env(environ)
+        issuer = env.first(cls.ISSUER_FIELD, *cls.ISSUER_ALIASES)
+        declared = env.first(cls.SYSTEM_FIELD)
         system = IdentitySystem.parse(declared) if declared else cls.infer_system(issuer)
         return cls(
             system=system,
             issuer=issuer,
-            audience=cls.lookup(values, (cls.AUDIENCE_ENV, *cls.AUDIENCE_ALIASES)),
-            jwks_uri=cls.lookup(values, (cls.JWKS_URI_ENV,)),
-            resource=cls.lookup(values, (cls.RESOURCE_ENV, *cls.RESOURCE_ALIASES)),
-            public_url=cls.lookup(values, (cls.PUBLIC_URL_ENV, *cls.PUBLIC_URL_ALIASES)),
-            access_cookie=cls.lookup(values, (cls.ACCESS_COOKIE_ENV,)),
+            audience=env.first(cls.AUDIENCE_FIELD, *cls.AUDIENCE_ALIASES),
+            jwks_uri=env.first(cls.JWKS_URI_FIELD),
+            resource=env.first(cls.RESOURCE_FIELD, *cls.RESOURCE_ALIASES),
+            public_url=env.first(cls.PUBLIC_URL_FIELD, *cls.PUBLIC_URL_ALIASES),
+            access_cookie=env.first(cls.ACCESS_COOKIE_FIELD),
             operator_key=(
-                cls.lookup(values, (cls.OPERATOR_KEY_ENV,))
-                if system is IdentitySystem.LOCAL
-                else ""
+                env.first(cls.OPERATOR_KEY_FIELD) if system is IdentitySystem.LOCAL else ""
             ),
         )
 
@@ -330,15 +481,6 @@ class IdentitySettings:
         unauthenticated development fallback.
         """
         return IdentitySystem.AGENTPLANE if issuer else IdentitySystem.LOCAL
-
-    @staticmethod
-    def lookup(values: Mapping[str, str], names: tuple[str, ...]) -> str:
-        """The first non-empty value among *names*, canonical name first."""
-        for name in names:
-            raw = (values.get(name) or "").strip()
-            if raw:
-                return raw
-        return ""
 
 
 @dataclass(frozen=True)
@@ -358,15 +500,16 @@ class DatabaseSettings:
 
     @classmethod
     def from_env(cls) -> DatabaseSettings:
-        """Build settings from the ``GHAT_DB_*`` variables."""
+        """Build settings from the ``DB_*`` fields."""
+        env = Environment.from_env()
         return cls(
-            host=os.getenv("GHAT_DB_HOST", "localhost"),
-            port=_int_env("GHAT_DB_PORT", 5432),
-            username=os.getenv("GHAT_DB_USER", "root"),
-            password=os.getenv("GHAT_DB_PASSWORD", "password"),
-            database=os.getenv("GHAT_DB_NAME", "test_db"),
-            sslmode=os.getenv("GHAT_DB_SSLMODE", "prefer"),
-            schema_name=os.getenv("GHAT_DB_SCHEMA", "ghat"),
+            host=env.text("DB_HOST", "localhost"),
+            port=env.integer("DB_PORT", 5432),
+            username=env.text("DB_USER", "root"),
+            password=env.text("DB_PASSWORD", "password"),
+            database=env.text("DB_NAME", "test_db"),
+            sslmode=env.text("DB_SSLMODE", "prefer"),
+            schema_name=env.text("DB_SCHEMA", "ghat"),
         )
 
 
@@ -379,10 +522,11 @@ class PoolSettings:
 
     @classmethod
     def from_env(cls) -> PoolSettings:
-        """Build settings from the ``GHAT_POOL_*`` variables."""
+        """Build settings from the ``POOL_*`` fields."""
+        env = Environment.from_env()
         return cls(
-            min_size=_int_env("GHAT_POOL_MIN", 1),
-            max_size=_int_env("GHAT_POOL_MAX", 10),
+            min_size=env.integer("POOL_MIN", 1),
+            max_size=env.integer("POOL_MAX", 10),
         )
 
 
@@ -414,13 +558,13 @@ class LogSettings:
 
     @classmethod
     def from_env(cls) -> LogSettings:
-        """Build settings from the ``GHAT_LOG_*`` variables."""
-        flag = os.getenv("GHAT_LOG_CAPTURE", "1").strip().lower()
+        """Build settings from the ``LOG_*`` fields."""
+        env = Environment.from_env()
         return cls(
-            capture_window_minutes=_int_env("GHAT_LOG_CAPTURE_WINDOW_MINUTES", 60),
-            capture_enabled=flag not in {"0", "false", "no", "off"},
-            capture_retry_attempts=_int_env("GHAT_LOG_CAPTURE_RETRIES", 6),
-            capture_retry_delay_seconds=_float_env("GHAT_LOG_CAPTURE_RETRY_DELAY_SECONDS", 60.0),
+            capture_window_minutes=env.integer("LOG_CAPTURE_WINDOW_MINUTES", 60),
+            capture_enabled=env.flag("LOG_CAPTURE", True),
+            capture_retry_attempts=env.integer("LOG_CAPTURE_RETRIES", 6),
+            capture_retry_delay_seconds=env.number("LOG_CAPTURE_RETRY_DELAY_SECONDS", 60.0),
         )
 
 
@@ -465,20 +609,19 @@ class CaptureSettings:
 
     @classmethod
     def from_env(cls) -> CaptureSettings:
-        """Build settings from the ``GHAT_CAPTURE_*`` and ``GHAT_INSTANCE_ID`` variables."""
+        """Build settings from the ``CAPTURE_*`` and ``INSTANCE_ID`` fields."""
+        env = Environment.from_env()
         return cls(
-            worker_enabled=_bool_env("GHAT_CAPTURE_WORKER_ENABLED", False),
-            workers=max(1, _int_env("GHAT_CAPTURE_WORKERS", 1)),
-            freshness_seconds=max(0, _int_env("GHAT_CAPTURE_FRESHNESS_SECONDS", 900)),
-            max_attempts=max(1, _int_env("GHAT_CAPTURE_MAX_ATTEMPTS", 3)),
-            timeout_seconds=max(1.0, _float_env("GHAT_CAPTURE_TIMEOUT_SECONDS", 120.0)),
-            heartbeat_seconds=max(0.1, _float_env("GHAT_CAPTURE_HEARTBEAT_SECONDS", 15.0)),
-            instance_id=os.getenv("GHAT_INSTANCE_ID", ""),
-            retries=max(1, _int_env("GHAT_CAPTURE_WEBHOOK_RETRIES", 3)),
-            retry_delay_seconds=max(
-                0.0, _float_env("GHAT_CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS", 5.0)
-            ),
-            retention_days=max(0, _int_env("GHAT_CAPTURE_RETENTION_DAYS", 7)),
+            worker_enabled=env.flag("CAPTURE_WORKER_ENABLED", False),
+            workers=max(1, env.integer("CAPTURE_WORKERS", 1)),
+            freshness_seconds=max(0, env.integer("CAPTURE_FRESHNESS_SECONDS", 900)),
+            max_attempts=max(1, env.integer("CAPTURE_MAX_ATTEMPTS", 3)),
+            timeout_seconds=max(1.0, env.number("CAPTURE_TIMEOUT_SECONDS", 120.0)),
+            heartbeat_seconds=max(0.1, env.number("CAPTURE_HEARTBEAT_SECONDS", 15.0)),
+            instance_id=env.text("INSTANCE_ID", ""),
+            retries=max(1, env.integer("CAPTURE_WEBHOOK_RETRIES", 3)),
+            retry_delay_seconds=max(0.0, env.number("CAPTURE_WEBHOOK_RETRY_DELAY_SECONDS", 5.0)),
+            retention_days=max(0, env.integer("CAPTURE_RETENTION_DAYS", 7)),
         )
 
 
@@ -505,15 +648,14 @@ class AuthSettings:
 
     @classmethod
     def from_env(cls) -> AuthSettings:
-        """Build settings from the ``GHAT_AUTH_*`` and ``GHAT_WEBHOOK_*`` variables."""
+        """Build settings from the ``AUTH_*`` and ``WEBHOOK_*`` fields."""
+        env = Environment.from_env()
         return cls(
-            cache_ttl_seconds=_float_env("GHAT_AUTH_CACHE_TTL_SECONDS", 30.0),
-            cache_max_entries=_int_env("GHAT_AUTH_CACHE_MAX_ENTRIES", 50_000),
-            cache_refresh_backoff_seconds=_float_env(
-                "GHAT_AUTH_CACHE_REFRESH_BACKOFF_SECONDS", 5.0
-            ),
-            webhook_max_body_bytes=_int_env("GHAT_WEBHOOK_MAX_BODY_BYTES", 25 * 1024 * 1024),
-            webhook_read_timeout_seconds=_float_env("GHAT_WEBHOOK_READ_TIMEOUT_SECONDS", 10.0),
+            cache_ttl_seconds=env.number("AUTH_CACHE_TTL_SECONDS", 30.0),
+            cache_max_entries=env.integer("AUTH_CACHE_MAX_ENTRIES", 50_000),
+            cache_refresh_backoff_seconds=env.number("AUTH_CACHE_REFRESH_BACKOFF_SECONDS", 5.0),
+            webhook_max_body_bytes=env.integer("WEBHOOK_MAX_BODY_BYTES", 25 * 1024 * 1024),
+            webhook_read_timeout_seconds=env.number("WEBHOOK_READ_TIMEOUT_SECONDS", 10.0),
         )
 
 
@@ -529,25 +671,25 @@ class StepUpSettings:
     seconds and ``gold``, a homelab wants 300 and nothing.
     """
 
-    #: ``GHAT_DELEGATED_STEP_UP_MAX_AGE``: how old the token's ``auth_time`` may
-    #: be, in seconds, for a decision that changes something.
+    #: ``DELEGATED_STEP_UP_MAX_AGE``: how old the token's ``auth_time`` may be,
+    #: in seconds, for a decision that changes something.
     max_age_seconds: int = 300
-    #: ``GHAT_DELEGATED_STEP_UP_ACR``: the ``acr`` the token must carry, e.g. an
-    #: MFA context. Empty accepts any authentication context.
+    #: ``DELEGATED_STEP_UP_ACR``: the ``acr`` the token must carry, e.g. an MFA
+    #: context. Empty accepts any authentication context.
     required_acr: str = ""
-    #: ``GHAT_STEP_UP_URL``: where a session that must re-authenticate is sent.
-    #: Empty derives it from the login URL (``/auth/continue`` ->
-    #: ``/auth/step-up``), which is the user app's own layout.
+    #: ``STEP_UP_URL``: where a session that must re-authenticate is sent. Empty
+    #: derives it from the login URL (``/auth/continue`` -> ``/auth/step-up``),
+    #: which is the user app's own layout.
     url: str = ""
 
     @classmethod
     def from_env(cls) -> StepUpSettings:
-        """Build settings from the ``GHAT_DELEGATED_STEP_UP_*`` and
-        ``GHAT_STEP_UP_URL`` variables."""
+        """Build settings from the ``DELEGATED_STEP_UP_*`` and ``STEP_UP_URL`` fields."""
+        env = Environment.from_env()
         return cls(
-            max_age_seconds=_int_env("GHAT_DELEGATED_STEP_UP_MAX_AGE", 300),
-            required_acr=os.getenv("GHAT_DELEGATED_STEP_UP_ACR", ""),
-            url=os.getenv("GHAT_STEP_UP_URL", ""),
+            max_age_seconds=env.integer("DELEGATED_STEP_UP_MAX_AGE", 300),
+            required_acr=env.text("DELEGATED_STEP_UP_ACR", ""),
+            url=env.text("STEP_UP_URL", ""),
         )
 
 
@@ -571,6 +713,13 @@ class ServiceSettings:
     #: ``delegated_wait`` above all -- or the session (and with it the back
     #: channel) is discarded mid-call. Only read when ``mcp_backchannel`` is on.
     mcp_session_idle_timeout: float = 1800.0
+    #: Extra ``Host`` values the MCP transport accepts, comma-separated, as an
+    #: explicit override of the derivation from the published resource. These
+    #: are not aliases of anything: the transport allowlist is a list, and a
+    #: deployment behind a reverse proxy or with several entry points needs it.
+    mcp_allowed_hosts: tuple[str, ...] = ()
+    #: Extra ``Origin`` values, same shape and same reasoning.
+    mcp_allowed_origins: tuple[str, ...] = ()
     webhook_host: str = "0.0.0.0"
     webhook_port: int = 18080
     #: The browser-facing surface: delegated confirmation pages and the
@@ -594,9 +743,10 @@ class ServiceSettings:
     api_key: str = ""
     webhook_url: str = ""
     #: The ambient GitHub token the two ``python -m`` debug entry points fall
-    #: back on when no ``--token`` is given (``GITHUB_FINE_GRAINED_TOKEN``).
-    #: No request path reads it: it exists so a debugging command does not have
-    #: to reach for the environment itself.
+    #: back on when no ``--token`` is given. No request path reads it: it exists
+    #: so a debugging command does not have to reach for the environment itself.
+    #: The composed name comes first; ``GITHUB_FINE_GRAINED_TOKEN``, the spelling
+    #: an operator's shell already exports, is the last alias.
     debug_github_token: str = ""
     #: TLS material for the webhook listener. GitHub requires an https callback
     #: URL with a publicly trusted certificate, so the receiver terminates TLS
@@ -654,53 +804,56 @@ class ServiceSettings:
     #: resolved once at startup and handed to every controller, so rotating it
     #: requires a restart; an empty/unregistered name leaves the controllers
     #: resolving per repository as before. The compose file sources this from
-    #: ``GHAT_BOOTSTRAP_PAT_NAME`` so the first-boot script and the runtime
+    #: ``BOOTSTRAP_PAT_NAME`` so the first-boot script and the runtime
     #: cannot name different rows.
     pat_name: str = "default"
 
+    #: The ambient debug token's spelling from before the brand rule. Read after
+    #: the composed name and its pre-brand alias, and dropped in the next release.
+    DEBUG_TOKEN_ALIASES: ClassVar[tuple[str, ...]] = ("GITHUB_FINE_GRAINED_TOKEN",)
+
     @classmethod
     def from_env(cls) -> ServiceSettings:
-        """Build settings from the ``GHAT_*`` variables."""
-        events = os.getenv("GHAT_DEFAULT_EVENTS", "")
+        """Build settings from the service's fields."""
+        env = Environment.from_env()
+        events = env.items("DEFAULT_EVENTS")
         return cls(
-            rest_host=os.getenv("GHAT_REST_HOST", "0.0.0.0"),
-            rest_port=_int_env("GHAT_REST_PORT", 8000),
-            mcp_host=os.getenv("GHAT_MCP_HOST", "0.0.0.0"),
-            mcp_port=_int_env("GHAT_MCP_PORT", 8001),
-            mcp_backchannel=_bool_env("GHAT_MCP_BACKCHANNEL", False),
-            mcp_session_idle_timeout=_float_env("GHAT_MCP_SESSION_IDLE_TIMEOUT", 1800.0),
-            webhook_host=os.getenv("GHAT_WEBHOOK_HOST", "0.0.0.0"),
-            webhook_port=_int_env("GHAT_WEBHOOK_PORT", 18080),
-            web_host=os.getenv("GHAT_WEB_HOST", "0.0.0.0"),
-            web_port=_int_env("GHAT_WEB_PORT", 8002),
-            delegated_web_url=os.getenv("GHAT_DELEGATED_WEB_URL", ""),
-            login_url=os.getenv("GHAT_LOGIN_URL", ""),
-            web_asset_base_url=os.getenv("GHAT_WEB_ASSET_BASE_URL", ""),
-            directory_sync_token=os.getenv("GHAT_DIRECTORY_SYNC_TOKEN", ""),
-            api_key=os.getenv("GHAT_API_KEY", ""),
-            webhook_url=os.getenv("GHAT_WEBHOOK_URL", ""),
-            debug_github_token=os.getenv("GITHUB_FINE_GRAINED_TOKEN", ""),
-            webhook_ssl_certfile=os.getenv("GHAT_WEBHOOK_SSL_CERTFILE", ""),
-            webhook_ssl_keyfile=os.getenv("GHAT_WEBHOOK_SSL_KEYFILE", ""),
-            rest_ssl_certfile=os.getenv("GHAT_REST_SSL_CERTFILE", ""),
-            rest_ssl_keyfile=os.getenv("GHAT_REST_SSL_KEYFILE", ""),
-            mcp_ssl_certfile=os.getenv("GHAT_MCP_SSL_CERTFILE", ""),
-            mcp_ssl_keyfile=os.getenv("GHAT_MCP_SSL_KEYFILE", ""),
-            web_ssl_certfile=os.getenv("GHAT_WEB_SSL_CERTFILE", ""),
-            web_ssl_keyfile=os.getenv("GHAT_WEB_SSL_KEYFILE", ""),
-            webhook_ssl_hostname=os.getenv("GHAT_WEBHOOK_SSL_HOSTNAME", ""),
-            webhook_ssl_cafile=os.getenv("GHAT_WEBHOOK_SSL_CAFILE", ""),
-            webhook_ssl_crlfile=os.getenv("GHAT_WEBHOOK_SSL_CRLFILE", ""),
-            webhook_ssl_expiry_warn_days=_int_env("GHAT_WEBHOOK_SSL_EXPIRY_WARN_DAYS", 30),
-            webhook_ssl_check_ocsp=_bool_env("GHAT_WEBHOOK_SSL_CHECK_OCSP", False),
-            default_events=(
-                [e.strip() for e in events.split(",") if e.strip()]
-                if events
-                else ["workflow_run", "workflow_job"]
-            ),
-            log_level=os.getenv("GHAT_LOG_LEVEL", "INFO"),
-            wait_max_seconds=_float_env("GHAT_WAIT_MAX_SECONDS", 300.0),
-            pat_name=os.getenv("GHAT_PAT_NAME", "default"),
+            rest_host=env.text("REST_HOST", "0.0.0.0"),
+            rest_port=env.integer("REST_PORT", 8000),
+            mcp_host=env.text("MCP_HOST", "0.0.0.0"),
+            mcp_port=env.integer("MCP_PORT", 8001),
+            mcp_backchannel=env.flag("MCP_BACKCHANNEL", False),
+            mcp_session_idle_timeout=env.number("MCP_SESSION_IDLE_TIMEOUT", 1800.0),
+            mcp_allowed_hosts=env.items("MCP_ALLOWED_HOSTS"),
+            mcp_allowed_origins=env.items("MCP_ALLOWED_ORIGINS"),
+            webhook_host=env.text("WEBHOOK_HOST", "0.0.0.0"),
+            webhook_port=env.integer("WEBHOOK_PORT", 18080),
+            web_host=env.text("WEB_HOST", "0.0.0.0"),
+            web_port=env.integer("WEB_PORT", 8002),
+            delegated_web_url=env.text("DELEGATED_WEB_URL", ""),
+            login_url=env.text("LOGIN_URL", ""),
+            web_asset_base_url=env.text("WEB_ASSET_BASE_URL", ""),
+            directory_sync_token=env.text("DIRECTORY_SYNC_TOKEN", ""),
+            api_key=env.text("API_KEY", ""),
+            webhook_url=env.text("WEBHOOK_URL", ""),
+            debug_github_token=env.first("DEBUG_GITHUB_TOKEN", *cls.DEBUG_TOKEN_ALIASES),
+            webhook_ssl_certfile=env.text("WEBHOOK_SSL_CERTFILE", ""),
+            webhook_ssl_keyfile=env.text("WEBHOOK_SSL_KEYFILE", ""),
+            rest_ssl_certfile=env.text("REST_SSL_CERTFILE", ""),
+            rest_ssl_keyfile=env.text("REST_SSL_KEYFILE", ""),
+            mcp_ssl_certfile=env.text("MCP_SSL_CERTFILE", ""),
+            mcp_ssl_keyfile=env.text("MCP_SSL_KEYFILE", ""),
+            web_ssl_certfile=env.text("WEB_SSL_CERTFILE", ""),
+            web_ssl_keyfile=env.text("WEB_SSL_KEYFILE", ""),
+            webhook_ssl_hostname=env.text("WEBHOOK_SSL_HOSTNAME", ""),
+            webhook_ssl_cafile=env.text("WEBHOOK_SSL_CAFILE", ""),
+            webhook_ssl_crlfile=env.text("WEBHOOK_SSL_CRLFILE", ""),
+            webhook_ssl_expiry_warn_days=env.integer("WEBHOOK_SSL_EXPIRY_WARN_DAYS", 30),
+            webhook_ssl_check_ocsp=env.flag("WEBHOOK_SSL_CHECK_OCSP", False),
+            default_events=(list(events) if events else ["workflow_run", "workflow_job"]),
+            log_level=env.text("LOG_LEVEL", "INFO"),
+            wait_max_seconds=env.number("WAIT_MAX_SECONDS", 300.0),
+            pat_name=env.text("PAT_NAME", "default"),
         )
 
 
