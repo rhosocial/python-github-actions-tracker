@@ -42,7 +42,6 @@ from .core.exceptions import DatabaseUnavailableError, ValidationError
 from .credentials import PROVIDER_MODELS
 from .models import (
     AsyncCaptureJob,
-    AsyncDelegatedLinkRecord,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncJob,
@@ -115,7 +114,6 @@ MODELS: tuple[type, ...] = (
     AsyncStepLog,
     AsyncJobLog,
     AsyncCaptureJob,
-    AsyncDelegatedLinkRecord,
 )
 
 

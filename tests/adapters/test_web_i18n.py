@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from babel.messages.pofile import read_po
@@ -25,7 +26,8 @@ from rhosocial.github_actions_tracker.adapters.web.i18n import (
     resolve_locale,
     translations,
 )
-from rhosocial.github_actions_tracker.agentplane_app import WEB_STATIC_DIR, _web_environment
+from rhosocial.github_actions_tracker.adapters.web.self_service import _environment
+from rhosocial.github_actions_tracker.adapters.web.shell import STATIC_DIR
 
 #: Every locale that ships a catalogue; ``en`` is the source language.
 TRANSLATED_LOCALES: tuple[str, ...] = tuple(
@@ -46,13 +48,6 @@ NATIVE_NAMES: dict[str, str] = {
 #: The page heading and the approve button, as one representative pair per
 #: language: the heading proves the format string survived, the button proves
 #: the form's own vocabulary did.
-REPRESENTATIVE: dict[str, tuple[str, str]] = {
-    "zh_CN": ("确认：update_pat", "同意"),
-    "ar": ("تأكيد: update_pat", "موافقة"),
-    "fr": ("Confirmer : update_pat", "Approuver"),
-    "ru": ("Подтвердить: update_pat", "Одобрить"),
-    "es": ("Confirmar: update_pat", "Aprobar"),
-}
 
 _PLACEHOLDER = re.compile(r"%\((\w+)\)s")
 
@@ -84,12 +79,21 @@ REQUIRED_MSGIDS = _required_msgids()
 
 
 def _render(locale: str | None, *, prefix: str = "") -> str:
+    task = SimpleNamespace(
+        uuid="abc",
+        action_id="pat_update",
+        target_key="alice-pat",
+        intent="rotate the stored token",
+        state="pending",
+        source=None,
+        outcome=None,
+        expires_at="2026-12-16 12:48 UTC",
+        target={"credential_name": "alice-pat"},
+    )
     context: dict[str, object] = {
-        "purpose": "update_pat",
-        "expires_at": "2026-12-16 12:48 UTC",
-        "fields": {"credential_name": "alice-pat"},
-        "reason_labels": [("pat_compromised", "pat_compromised")],
-        "form_path": "/auth/delegated/abc",
+        "task": task,
+        "terminal": False,
+        "needs_secret": True,
         "csrf_field": "csrf_token",
         "csrf_token": "token",
         "next_path": "/",
@@ -99,8 +103,8 @@ def _render(locale: str | None, *, prefix: str = "") -> str:
     if locale is not None:
         context["locale"] = locale
     return (
-        _web_environment(locale or DEFAULT_LOCALE)
-        .get_template("delegated_view.html")
+        _environment(locale or DEFAULT_LOCALE)
+        .get_template("task.html")
         .render(**context)
     )
 
@@ -259,27 +263,6 @@ def test_placeholders_survive_translation_in_order(code: str) -> None:
         assert _PLACEHOLDER.findall(text) == _PLACEHOLDER.findall(msgid), msgid
 
 
-@pytest.mark.parametrize("code", sorted(REPRESENTATIVE))
-def test_a_representative_string_reaches_the_page(code: str) -> None:
-    heading, approve = REPRESENTATIVE[code]
-
-    html = _render(code)
-
-    assert heading in html
-    assert approve in html
-
-
-def test_a_field_name_is_translated_instead_of_leaking_the_column_name() -> None:
-    html = _render("ar")
-
-    assert "اسم بيانات الاعتماد" in html
-    assert "credential_name" not in html
-    assert "alice-pat" in html
-
-
-# -- direction and the switcher --------------------------------------------
-
-
 def test_the_arabic_page_declares_right_to_left() -> None:
     html = _render("ar")
 
@@ -343,7 +326,7 @@ def test_the_switcher_falls_back_to_english_when_no_locale_is_given() -> None:
 
 
 def test_the_stylesheet_mirrors_itself_instead_of_hard_coding_left() -> None:
-    css = (WEB_STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
 
     assert '[dir="rtl"]' in css
     assert "text-align: left" not in css

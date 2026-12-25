@@ -29,6 +29,7 @@ def create_web_app(
     *,
     store: Any | None = None,
     task_store: Any | None = None,
+    manifest: Any | None = None,
     identity_resolver: Any = None,
     authorize: AdminCheck | None = None,
     login_url: str = "",
@@ -71,6 +72,7 @@ def create_web_app(
         login_surface=login_surface,
         directory_sync_token=directory_sync_token,
         asset_base_url=asset_base_url,
+        manifest=manifest,
     )
     if login_surface is not None:
         app.include_router(login_surface.router())

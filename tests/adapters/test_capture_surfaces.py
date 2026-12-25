@@ -17,9 +17,6 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from rhosocial.agentplane import ActionContext, Principal
-from rhosocial.agentplane.security.delegated.store.async_ import (
-    AsyncInMemoryDelegatedLinkStore,
-)
 
 from rhosocial.github_actions_tracker.adapters.cli.commands.serve import _web_admin_check
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import ADMIN_SCOPE
@@ -30,7 +27,6 @@ from rhosocial.github_actions_tracker.adapters.web.capture import build_capture_
 from rhosocial.github_actions_tracker.adapters.web.security import SecurityHeaders
 from rhosocial.github_actions_tracker.agentplane_app import (
     build_application,
-    build_delegated_web_app,
 )
 from rhosocial.github_actions_tracker.views import (
     CaptureJobView,
@@ -281,7 +277,7 @@ class _ExplodingIdentity:
 def _console_app(principal: Principal | None):
     return create_web_app(
         _WebContainer(capture_queue=_Queue(_summary(), _job())),
-        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        store=SimpleNamespace(),
         identity_resolver=_Identity(principal),
         authorize=_web_admin_check(),
     )
@@ -311,9 +307,9 @@ def test_web_console_admits_the_admin_scope_and_refuses_everyone_else() -> None:
 
 
 def test_web_probes_answer_without_a_session() -> None:
-    app = build_delegated_web_app(
+    app = create_web_app(
         _WebContainer(),
-        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        store=SimpleNamespace(),
         identity_resolver=_ExplodingIdentity(),
     )
 
@@ -399,7 +395,7 @@ def test_a_disabled_local_user_is_refused_even_with_a_valid_session() -> None:
     )
     app = create_web_app(
         container,
-        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        store=SimpleNamespace(),
         identity_resolver=_Identity(
             Principal(
                 "alice",

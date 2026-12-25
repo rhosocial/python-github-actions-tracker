@@ -14,20 +14,12 @@ import re
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from rhosocial.agentplane.security.delegated.store.async_ import (
-    AsyncInMemoryDelegatedLinkStore,
-)
 
 from rhosocial.github_actions_tracker.adapters.web.app import create_web_app
 from rhosocial.github_actions_tracker.adapters.web.capture import build_capture_web_app
 from rhosocial.github_actions_tracker.adapters.web.security import SecurityHeaders
-from rhosocial.github_actions_tracker.agentplane_app import (
-    WEB_STATIC_DIR,
-    WEBUI_PREFIX,
-    TrackerDelegatedPages,
-    _web_environment,
-    build_delegated_web_app,
-)
+from rhosocial.github_actions_tracker.adapters.web.self_service import _environment
+from rhosocial.github_actions_tracker.adapters.web.shell import STATIC_DIR, WEBUI_PREFIX
 from rhosocial.github_actions_tracker.views import CaptureQueuePage, CaptureQueueSummary
 
 
@@ -55,12 +47,8 @@ def _container() -> _WebContainer:
     return _WebContainer(capture_queue=_Queue())
 
 
-def _store() -> AsyncInMemoryDelegatedLinkStore:
-    return AsyncInMemoryDelegatedLinkStore(usages=())
-
-
 def _render_base(**context: object) -> str:
-    return _web_environment("en").get_template("base.html").render(**context)
+    return _environment("en").get_template("base.html").render(**context)
 
 
 def _stylesheets(html: str) -> list[str]:
@@ -102,22 +90,8 @@ def test_the_local_prefix_follows_the_surface_mount() -> None:
 # -- serving -------------------------------------------------------------------
 
 
-def test_the_delegated_app_serves_the_shared_stylesheets() -> None:
-    app = build_delegated_web_app(_container(), store=_store())
-
-    with TestClient(app) as client:
-        tokens = client.get(f"{WEBUI_PREFIX}/tokens.css")
-        base = client.get(f"{WEBUI_PREFIX}/base.css")
-        own = client.get("/static/app.css")
-
-    assert (tokens.status_code, base.status_code, own.status_code) == (200, 200, 200)
-    assert "--accent" in tokens.text
-    assert "box-sizing" in base.text
-    assert "--accent" in own.text
-
-
 def test_the_console_serves_the_shared_stylesheets_under_admin() -> None:
-    app = create_web_app(_container(), store=_store(), authorize=lambda _: True)
+    app = create_web_app(_container(), authorize=lambda _: True)
 
     with TestClient(app) as client:
         page = client.get("/admin/capture")
@@ -133,7 +107,6 @@ def test_the_console_serves_the_shared_stylesheets_under_admin() -> None:
 def test_a_configured_base_replaces_the_local_prefix_everywhere() -> None:
     app = create_web_app(
         _container(),
-        store=_store(),
         authorize=lambda _: True,
         asset_base_url="https://cdn.example/webui/",
     )
@@ -175,24 +148,8 @@ def test_the_local_asset_base_keeps_the_policy_verbatim() -> None:
     assert policy == SecurityHeaders.CSP
 
 
-def test_the_delegated_pages_carry_the_configured_base_into_their_templates() -> None:
-    pages = TrackerDelegatedPages(
-        _store(),
-        object(),
-        webui_base="https://cdn.example/webui",
-    )
-
-    html = pages._environment_for("en").get_template("base.html").render()
-
-    assert 'href="https://cdn.example/webui/tokens.css"' in html
-    assert 'href="https://cdn.example/webui/base.css"' in html
-
-
-# -- the tracker's stylesheet is only the delta ---------------------------------
-
-
 def test_the_app_stylesheet_no_longer_owns_the_shared_tokens() -> None:
-    css = (WEB_STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     root = css[css.index(":root {") : css.index("}", css.index(":root {"))]
 
     for token in (

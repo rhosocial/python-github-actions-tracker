@@ -41,7 +41,7 @@ class RepositoryNotRegisteredError(RepositoryNotFoundError):
 
     A subclass so every existing "repository missing" handler still catches
     it, while the MCP envelope can tell the two apart: subscribing is an
-    operator action, registering is the user's own (through a delegated link).
+    operator action, registering is the user's own (through a task).
     """
 
     pass

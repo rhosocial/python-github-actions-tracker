@@ -26,7 +26,6 @@ from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnecti
 from rhosocial.github_actions_tracker import models
 from rhosocial.github_actions_tracker.models import (
     CaptureJob,
-    DelegationEvent,
     GhatUser,
     Job,
     JobLog,
@@ -34,7 +33,9 @@ from rhosocial.github_actions_tracker.models import (
     RunAttempt,
     Step,
     StepLog,
+    TaskEvent,
     UserRepository,
+    UserTask,
     Workflow,
     WorkflowRun,
 )
@@ -52,7 +53,8 @@ SYNC_MODELS = (
     GhatUser,
     UserRepository,
     CaptureJob,
-    DelegationEvent,
+    UserTask,
+    TaskEvent,
 )
 
 

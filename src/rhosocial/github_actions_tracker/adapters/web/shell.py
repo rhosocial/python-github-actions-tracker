@@ -56,6 +56,7 @@ def build_web_shell(
     login_surface: Any | None = None,
     directory_sync_token: str = "",
     asset_base_url: str = "",
+    manifest: Any | None = None,
 ) -> FastAPI:
     """Assemble the browser listener's shared shell.
 
@@ -167,7 +168,7 @@ def build_web_shell(
             },
         )
 
-    document = TrackerManifest().build()
+    document = manifest if manifest is not None else TrackerManifest().build()
 
     @app.get(TrackerManifest.PATH, include_in_schema=False)
     async def agent_app_manifest() -> JSONResponse:
@@ -192,17 +193,27 @@ def build_web_shell(
             return JSONResponse(status_code=400, content={"error": "invalid JSON"})
         issuer = body.get("issuer") if isinstance(body, dict) else None
         subject = body.get("subject") if isinstance(body, dict) else None
-        enabled = body.get("enabled") if isinstance(body, dict) else None
-        if not isinstance(issuer, str) or not isinstance(subject, str) or enabled is None:
-            return JSONResponse(status_code=422, content={"error": "issuer, subject, enabled"})
+        disabled = body.get("disabled") if isinstance(body, dict) else None
+        reason = body.get("reason") if isinstance(body, dict) else None
+        if (
+            not isinstance(issuer, str)
+            or not subject
+            or not isinstance(subject, str)
+            or not isinstance(disabled, bool)
+            or (reason is not None and not isinstance(reason, str))
+        ):
+            return JSONResponse(
+                status_code=400, content={"error": "issuer, subject, disabled"}
+            )
         directory = getattr(container, "directory", None)
         if directory is None:
             return JSONResponse(status_code=503, content={"error": "no directory"})
-        user = await directory.find(issuer, subject)
-        if user is None:
-            return JSONResponse(status_code=404, content={"error": "unknown user"})
-        await directory.set_disabled(user.id, disabled=not bool(enabled))
-        return JSONResponse(status_code=200, content={"status": "ok"})
+        user = await directory.set_disabled(
+            issuer, subject, disabled=disabled, reason=reason
+        )
+        return JSONResponse(
+            status_code=200, content={"id": getattr(user, "id", None), "disabled": disabled}
+        )
 
     app.add_middleware(SecurityHeaders, asset_base=asset_base_url)
     return app

@@ -785,14 +785,14 @@ class ServiceSettings:
     mcp_port: int = 8001
     #: Serve MCP over the stateful 2025-era transport instead of the default
     #: stateless 2026-07-28 one. Only a stateful session has a back channel, so
-    #: this is what lets a host really present a delegated link
+    #: this is what lets a host really present a task
     #: (``elicitation/create``) instead of the tool returning the URL. Off by
     #: default: the stateful mode keeps sessions in this process, which changes
     #: the deployment shape (see README).
     mcp_backchannel: bool = False
     #: How long a stateful MCP session survives without an HTTP request. It must
     #: outlast the longest tool call a client leaves waiting on a person --
-    #: ``delegated_wait`` above all -- or the session (and with it the back
+    #: ``task_wait`` above all -- or the session (and with it the back
     #: channel) is discarded mid-call. Only read when ``mcp_backchannel`` is on.
     mcp_session_idle_timeout: float = 1800.0
     #: Extra ``Host`` values the MCP transport accepts, comma-separated, as an
@@ -804,13 +804,13 @@ class ServiceSettings:
     mcp_allowed_origins: tuple[str, ...] = ()
     webhook_host: str = "0.0.0.0"
     webhook_port: int = 18080
-    #: The browser-facing surface: delegated confirmation pages and the
+    #: The browser-facing surface: task pages and the
     #: capture-queue console. Its own listener because its credential is a
     #: session cookie, not the REST bearer.
     web_host: str = "0.0.0.0"
     web_port: int = 8002
     #: Where that surface is reachable, so an MCP process can build a link to it.
-    #: Empty means the delegated tools are not offered: a link nobody can open
+    #: Empty means the task tools are not offered: a link nobody can open
     #: is worse than no link.
     #: Where an anonymous browser is sent to sign in (the user app's
     #: ``/auth/continue``). Empty keeps anonymous pages anonymous.

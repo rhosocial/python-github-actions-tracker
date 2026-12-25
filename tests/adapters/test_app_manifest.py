@@ -16,9 +16,6 @@ from typing import Any
 
 import httpx
 from rhosocial.agentplane.registry import AppManifest, AppVersion
-from rhosocial.agentplane.security.delegated.store.async_ import (
-    AsyncInMemoryDelegatedLinkStore,
-)
 
 from rhosocial.github_actions_tracker import __version__
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import (
@@ -26,9 +23,9 @@ from rhosocial.github_actions_tracker.adapters.mcp.scopes import (
     SCOPES,
     WEBHOOK_SCOPE,
 )
+from rhosocial.github_actions_tracker.adapters.web.app import create_web_app
 from rhosocial.github_actions_tracker.adapters.web.manifest import TrackerManifest
 from rhosocial.github_actions_tracker.adapters.web.security import SecurityHeaders
-from rhosocial.github_actions_tracker.agentplane_app import build_delegated_web_app
 from rhosocial.github_actions_tracker.config import IdentitySettings, ServiceSettings
 
 WEB = "https://tracker.example.com"
@@ -54,9 +51,9 @@ def _document() -> AppManifest:
 
 
 def _web(*, login_url: str = "") -> Any:
-    return build_delegated_web_app(
+    return create_web_app(
         SimpleNamespace(),
-        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        store=SimpleNamespace(),
         manifest=_document(),
         login_url=login_url,
     )
@@ -158,9 +155,9 @@ async def test_the_document_names_no_credential() -> None:
 
 async def test_the_default_document_is_built_from_the_process_settings() -> None:
     """Without an argument the route publishes what the process knows about itself."""
-    web = build_delegated_web_app(
+    web = create_web_app(
         SimpleNamespace(),
-        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        store=SimpleNamespace(),
     )
 
     async with _client(web) as client:

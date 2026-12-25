@@ -33,9 +33,6 @@ from .credential_capability import (
     AsyncCredentialRepositoryCapability,
     CredentialRepositoryCapability,
 )
-from .delegated_link import AsyncDelegatedLinkRecord, DelegatedLinkRecord
-from .delegated_use import AsyncDelegatedLinkUseRecord, DelegatedLinkUseRecord
-from .delegation_event import AsyncDelegationEvent, DelegationEvent
 from .job import AsyncJob, Job
 from .log import AsyncJobLog, AsyncStepLog, JobLog, StepLog
 from .pat_credential import AsyncPatCredential, PatCredential
@@ -78,9 +75,6 @@ _MODEL_CLASSES: tuple[type, ...] = (
     UserRepository,
     WebhookDelivery,
     CaptureJob,
-    DelegatedLinkRecord,
-    DelegatedLinkUseRecord,
-    DelegationEvent,
     AsyncPatCredential,
     AsyncCredentialRepositoryCapability,
     AsyncRepositoryBinding,
@@ -97,8 +91,6 @@ _MODEL_CLASSES: tuple[type, ...] = (
     AsyncUserRepository,
     AsyncWebhookDelivery,
     AsyncCaptureJob,
-    AsyncDelegatedLinkUseRecord,
-    AsyncDelegationEvent,
 )
 
 
@@ -157,9 +149,6 @@ __all__ = [
     "GhatUserTombstone",
     "UserRepository",
     "CaptureJob",
-    "DelegatedLinkRecord",
-    "DelegatedLinkUseRecord",
-    "DelegationEvent",
     "UserTask",
     "TaskEvent",
     # async twins
@@ -179,9 +168,6 @@ __all__ = [
     "AsyncGhatUserTombstone",
     "AsyncUserRepository",
     "AsyncCaptureJob",
-    "AsyncDelegatedLinkRecord",
-    "AsyncDelegatedLinkUseRecord",
-    "AsyncDelegationEvent",
     "AsyncUserTask",
     "AsyncTaskEvent",
     "identity_fingerprint",

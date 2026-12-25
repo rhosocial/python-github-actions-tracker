@@ -6,11 +6,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from rhosocial.agentplane.security.delegated.store.async_ import (
-    AsyncInMemoryDelegatedLinkStore,
-)
 
-from rhosocial.github_actions_tracker.agentplane_app import build_delegated_web_app
+from rhosocial.github_actions_tracker.adapters.web.app import create_web_app
 
 
 class _Directory:
@@ -24,9 +21,9 @@ class _Directory:
 
 def _app(token: str = "sync-secret", directory=None):
     container = SimpleNamespace(directory=directory or _Directory())
-    return build_delegated_web_app(
+    return create_web_app(
         container,
-        store=AsyncInMemoryDelegatedLinkStore(usages=()),
+        store=SimpleNamespace(),
         directory_sync_token=token,
     )
 
