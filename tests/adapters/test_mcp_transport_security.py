@@ -48,6 +48,18 @@ class TestTheAllowlistIsDerivedFromThePublishedName:
             if allowed.endswith(":*")
         )
 
+    def test_a_host_header_without_a_port_is_allowed(self) -> None:
+        """At the default HTTPS port the client sends only the hostname.
+
+        The SDK's ``name:*`` pattern requires the header to carry a port, so
+        deriving only the wildcard would reject ``Host: name`` -- the shape
+        every client sends when the listener is published on 443.
+        """
+        name = "tracker-mcp.example.com"
+        settings = _transport_security(f"https://{name}/mcp")
+        assert settings is not None
+        assert name in settings.allowed_hosts
+
     def test_loopback_survives(self) -> None:
         settings = _transport_security("https://tracker-mcp.example.com:8001/mcp")
         assert settings is not None

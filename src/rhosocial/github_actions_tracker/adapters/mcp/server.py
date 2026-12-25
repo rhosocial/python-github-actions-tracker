@@ -205,8 +205,11 @@ def _transport_security(
         if parts.hostname:
             # A wildcard port, because the resource's port is where the TLS
             # listener happens to be published today and the Host header is
-            # what a rebinding attacker cannot forge past this list.
-            hosts = [f"{parts.hostname}:*"]
+            # what a rebinding attacker cannot forge past this list. The bare
+            # hostname is listed too: at the default HTTPS port a client sends
+            # ``Host: name`` with no port, and the SDK's ``name:*`` pattern only
+            # matches a header that carries one.
+            hosts = [parts.hostname, f"{parts.hostname}:*"]
             if not origins:
                 origins = [f"{parts.scheme}://{parts.netloc}"]
     if not hosts:
