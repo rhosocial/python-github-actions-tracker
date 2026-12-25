@@ -332,7 +332,6 @@ def _serve_many(
         return host, port
 
     async def serve_all() -> None:
-        from ....agentplane_app import require_step_up
         from ....container import Container
         from ....database import Database
         from ...web.app import create_web_app
@@ -375,11 +374,12 @@ def _serve_many(
                     # The standalone sign-in, when this deployment serves one.
                     # ``None`` leaves the Keycloak cookie resolver (or nobody)
                     # in place, so the console deployment is unchanged.
-                    from ...web.local_login import LocalWebLogin
 
-                    login = LocalWebLogin.from_container(container)
                     from ....controllers.user_task import AsyncUserTaskStore
 
+                    provider = getattr(container, "identity_provider", None)
+                    login_surface = getattr(provider, "login_surface", None)
+                    login_target = settings.login_url or getattr(provider, "login_path", "")
                     listeners.append(
                         (
                             uvicorn.Config(
@@ -394,23 +394,14 @@ def _serve_many(
                                         ttl_seconds=settings.task_ttl_seconds,
                                     ),
                                     identity_resolver=(
-                                        login.resolve if login is not None else _web_identity()
+                                        provider.authenticate_browser if provider else None
                                     ),
                                     authorize=_web_admin_check(),
-                                    login_url=(
-                                        settings.login_url
-                                        or (login.login_path if login is not None else "")
-                                    ),
-                                    login_surface=(login if login is not None else None),
+                                    login_url=login_target,
+                                    login_surface=login_surface,
                                     directory_sync_token=settings.directory_sync_token,
                                     asset_base_url=settings.web_asset_base_url,
-                                    step_up=require_step_up(
-                                        step_up=step_up,
-                                        login_url=(
-                                            settings.login_url
-                                            or (login.login_path if login is not None else "")
-                                        ),
-                                    ),
+                                    step_up=(provider.evidence if provider else None),
                                 ),
                                 host=host,
                                 port=port,

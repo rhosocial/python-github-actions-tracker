@@ -56,6 +56,7 @@ from .credentials import get_provider
 from .credentials.pat import pat_provider
 from .credentials.resolver import resolve_for_repository
 from .database import Database, no_connection
+from .identity import build_identity_provider
 from .introspection import CapacityAdvisor
 from .services.github import (
     GithubCredentials,
@@ -131,6 +132,11 @@ class Container:
     #: verified identity. Optional so a container built by a test or a script
     #: can omit it; the agentplane slice then resolves no user.
     directory: UserDirectoryController | None = None
+    #: The one identity provider this deployment runs: browser session,
+    #: credential verifier, user directory and evidence, behind one interface.
+    #: ``identity_verifier`` and ``local_identity`` remain the objects the
+    #: provider wraps, so existing wiring keeps one verifier per process.
+    identity_provider: Any | None = None
     #: ``"ok"``, ``"missing: a, b"``, or ``None`` when nothing has asked yet.
     schema_state: str | None = None
     #: The capacity reader. Kept beside the controllers rather than inside them:
@@ -268,6 +274,13 @@ class Container:
             local_identity = None
         if database is not None:
             authorization.attach_loader(WebhookSecretLoader(database))
+        directory = UserDirectoryController(database=database)
+        identity_provider = build_identity_provider(
+            resolved_settings,
+            identity_verifier=identity_verifier,
+            local_identity=local_identity,
+            directory=directory,
+        )
         repositories = RepositoryController(
             repositories=github_repositories,
             webhooks=github_webhooks,
@@ -329,7 +342,8 @@ class Container:
             authorization=authorization,
             identity_verifier=identity_verifier,
             local_identity=local_identity,
-            directory=UserDirectoryController(database=database),
+            directory=directory,
+            identity_provider=identity_provider,
         )
 
     @classmethod
