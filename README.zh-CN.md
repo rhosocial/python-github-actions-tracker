@@ -27,6 +27,8 @@
 
 选择 **standalone** 的条件：由一个人（或固定的小团队）运行 tracker，且不想引入外部身份提供方。选择 **console** 的条件：tracker 是组织里的一个应用，组织已经在用 Keycloak 与 console——登录、用户和角色都来自那套系统。
 
+两种形态都提供同一套委托链接：绑定/轮换 PAT，登记/移除仓库。唯一区别是页面背后的登录方式：standalone 用应用自带的用户名 / 密码登录，console 用 Keycloak。链接的 subject 绑定、会话检查、CSRF token 与 step-up 要求完全一致。操作员也可以直接用 CLI（`credential pat add`、`repo subscribe`）完成同样的步骤，而不签发链接。
+
 ## 能做什么
 
 | 想做的事 | 使用 |
@@ -81,7 +83,7 @@ rhosocial-github-actions-tracker serve mcp --host 127.0.0.1 --port 8001
 }
 ```
 
-standalone 模式下该端点需要本地令牌：用 `rar-user token issue --user <id> --scope ghat.status:read,ghat.runs:read` 签发，并以 `Authorization: Bearer <token>` 发送。console 模式下客户端通过 Keycloak 登录，客户端配置里不保存令牌。
+standalone 模式下该端点需要本地令牌：用 `rar-user token issue --user <id> --scope ghat.status:read,ghat.runs:read` 签发，并以 `Authorization: Bearer <token>` 发送。若 Agent 要签发 PAT 链接，再加入 `ghat.credentials:write`；要登记仓库，再加入 `ghat.repos:write`——只有读 scope 无法签发委托链接。console 模式下客户端通过 Keycloak 登录，客户端配置里不保存令牌。
 
 先用 `ci_status` 看清调用者能做什么，再用 `find_runs` / `get_run`。不要在对话里向人要 PAT：`delegated_request` 会给他一个一次性页面自行输入。
 

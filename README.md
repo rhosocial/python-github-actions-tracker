@@ -39,6 +39,14 @@ and no external identity provider is wanted. Choose **console** when the tracker
 is one application in an organization that already runs Keycloak and the
 console: sign-in, users and roles come from that system.
 
+Both modes expose the same delegated links: binding or rotating a PAT, and
+registering or removing a repository. The only difference is the sign-in behind
+the page — the application's own username/password login in standalone,
+Keycloak in console. The link's subject binding, session check, CSRF token and
+step-up requirement are identical. An operator can also perform the same steps
+directly with the CLI (`credential pat add`, `repo subscribe`) without issuing
+a link.
+
 ## What it does
 
 | You want to... | Use |
@@ -114,8 +122,11 @@ Point an MCP client at `http://127.0.0.1:8001/mcp`:
 
 In standalone mode the endpoint expects a local token: issue one with
 `rar-user token issue --user <id> --scope ghat.status:read,ghat.runs:read` and
-send it as `Authorization: Bearer <token>`. In console mode the client signs in
-through Keycloak and keeps no token in its configuration.
+send it as `Authorization: Bearer <token>`. Add `ghat.credentials:write` when
+the agent should issue PAT links, and `ghat.repos:write` for repository
+registration; the read scopes alone cannot issue a delegated link. In console
+mode the client signs in through Keycloak and keeps no token in its
+configuration.
 
 Start with `ci_status` to see what the caller may do, then `find_runs` and
 `get_run`. Do not ask a person for a PAT in chat: `delegated_request` gives them
