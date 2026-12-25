@@ -303,6 +303,7 @@ default prefix for the webhook callback URL.
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook listener |
 | *(webhook secret)* | — | **Not an environment variable.** Each repository stores its own secret in `ghat_repo_webhook_secrets`; create or rotate it with `webhook rotate-secret --name owner/repo`, which also pushes it to the hook. A repository without one is refused with `secret_not_configured` |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL for creating a webhook |
+| `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` | 21600 | a trigger pings the channel only when no delivery arrived within this many seconds; no background timer |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's absolute URL: prefix for action URLs, default basis of the MCP resource, certificate hostname source |
 | `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | empty | canonical origin of the REST/web surface when it has its own hostname; the add-a-repository hint uses it, falling back to `RHOSOCIAL_GHAT_PUBLIC_URL` |
 | `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | inferred | `agentplane` (JWTs from the central issuer, verified locally) / `local` (the standalone identity: browser login, signed session, opaque local tokens). Unset: an issuer means `agentplane`, anything else `local` |

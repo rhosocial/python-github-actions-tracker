@@ -29,6 +29,7 @@
 | `RHOSOCIAL_GHAT_WEBHOOK_HOST/PORT` | `0.0.0.0:18080` | webhook 监听地址 |
 | *(webhook secret)* | — | **不是环境变量。** 每个仓库的 secret 保存在 `ghat_repo_webhook_secrets` 中；使用 `webhook rotate-secret --name owner/repo` 生成或轮换，该命令会同时推送到仓库的 hook。没有 secret 的仓库会被拒绝，原因是 `secret_not_configured` |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | 空 | 创建 webhook 时使用的默认回调 URL |
+| `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` | 21600 | 触发动作仅在距上次收到任何投递超过该秒数时发一次 ping；没有后台定时器 |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | 空 | 部署对自己使用的绝对 URL：action URL 的前缀、MCP resource 的默认来源，也是校验证书主机名的来源 |
 | `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | 空 | MCP 与 REST 分主机名时，REST/Web 面的规范 origin；“添加仓库”提示优先使用它，未设置时回退 `RHOSOCIAL_GHAT_PUBLIC_URL` |
 | `RHOSOCIAL_GHAT_IDENTITY_SYSTEM` | 由已配置的凭据推断 | 该部署唯一的身份体系：`agentplane`（中心发行者签发 JWT、本地验签：MCP 面、REST 面的 `Authorization: Bearer` 与 Web 会话 cookie）或 `local`（独立身份：浏览器登录、签名会话、不透明本地令牌）。未设置时按已配置的凭据推断——有 issuer 即 `agentplane`，否则 `local`。一个部署只选一套 |

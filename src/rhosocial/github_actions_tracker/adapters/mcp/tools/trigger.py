@@ -21,13 +21,17 @@ included.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
+from ....config import get_settings
 from ..result import (
     duration_block,
     error_envelope,
     with_hint,
 )
+
+log = logging.getLogger(__name__)
 
 
 class TriggerReporter:
@@ -39,6 +43,21 @@ class TriggerReporter:
 
     def __init__(self, container: Any) -> None:
         self._container = container
+
+    async def _webhook_health(self, repository: str) -> dict[str, Any]:
+        """Probe the channel only when it has been silent, and report it.
+
+        A trigger does not need the webhook to start, but the caller does need
+        the completion event. A fresh delivery answers that for free; a stale
+        channel gets one GitHub ping. A failure is reported, never repaired:
+        ``webhook_register`` / ``webhook_unregister`` are the user's choices.
+        """
+        try:
+            stale = get_settings().service.webhook_stale_seconds
+            return await self._container.webhook.ping_if_stale(repository, stale)
+        except Exception as exc:  # noqa: BLE001 - a side check never fails the trigger
+            log.debug("webhook health check skipped: %s", exc)
+            return {"state": "unavailable"}
 
     async def trigger_workflow(
         self,
@@ -84,6 +103,7 @@ class TriggerReporter:
         except Exception as exc:  # noqa: BLE001 - shaped for the caller
             raise error_envelope(exc) from exc
 
+        webhook_health = await self._webhook_health(repository)
         return with_hint(
             {
                 "run_id": result.run_id,
@@ -96,6 +116,7 @@ class TriggerReporter:
                 "html_url": result.html_url,
                 "typical_duration_seconds": duration_block(result.duration_sample),
                 "message": result.message,
+                "webhook": webhook_health,
             },
             (
                 "A run already existed for this ref's head, so nothing was "
@@ -145,6 +166,7 @@ class TriggerReporter:
         previous = result.previous_attempt or 0
         advanced = attempt > previous
 
+        webhook_health = await self._webhook_health(repository)
         return with_hint(
             {
                 "run_id": result.run_id,
@@ -154,6 +176,7 @@ class TriggerReporter:
                 "advanced": advanced,
                 "status": result.status,
                 "html_url": result.html_url,
+                "webhook": webhook_health,
                 # Only filled by the selective request; an empty list is the
                 # whole-run answer, not "nothing ran".
                 "reran_jobs": [

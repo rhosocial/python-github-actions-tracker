@@ -41,9 +41,11 @@ write tools that spend CI minutes.
 | `request_repo_management` | `operation` (`register` / `unregister`), `repository`, `reason_codes[]` (at least one) | the same link projection as `delegated_request`; the link carries the one operation and repository its page is about | `ghat.repos:write` |
 | `delegated_status` | `token` (the link uuid) | `state`, `decision`, `error_code`, `error_message`, `link_expires_at`, `grant_expires_at`, `executions`, `max_executions`, `result_mode`, `result_available`, `result` | `ghat.delegated:read` |
 | `delegated_wait` | `token`, `timeout` (seconds, default 300) | `status` (`completed` / `declined` / `cancelled` / `failed` / `expired` / `timeout` / `invalid`), `data`, and on failure `error_code` / `error_message` | `ghat.delegated:read` |
-| `trigger_workflow` | `repository`, `workflow`, `ref`, `inputs`, `if_absent`, `commit_sha` | `run_id`, `dispatched`, `attempt`, `typical_duration_seconds`, `hint` | `ghat.runs:write` |
-| `rerun_run` | `repository`, `run_id`, `failed_only` | `attempt`, `previous_attempt`, `advanced`, `reran_jobs`, `hint` | `ghat.runs:write` |
+| `trigger_workflow` | `repository`, `workflow`, `ref`, `inputs`, `if_absent`, `commit_sha` | `run_id`, `dispatched`, `attempt`, `typical_duration_seconds`, `webhook` (`fresh` / `pinged` / `failed`), `hint` | `ghat.runs:write` |
+| `rerun_run` | `repository`, `run_id`, `failed_only` | `attempt`, `previous_attempt`, `advanced`, `reran_jobs`, `webhook` (`fresh` / `pinged` / `failed`), `hint` | `ghat.runs:write` |
 | `cancel_run` | `repository`, `run_id` | cancellation result and `hint` | `ghat.runs:write` |
+| `webhook_register` | `repository` | `state` (`pushed` / `no_secret` / `failed`), `webhook_id`, `error` | `ghat.credentials:write` |
+| `webhook_unregister` | `repository` | `repository`, `deleted` | `ghat.credentials:write` |
 
 All timestamps are UTC ISO-8601 with an explicit offset. A list uses the same key for an empty result
 and a non-empty one, so callers never branch on the shape.

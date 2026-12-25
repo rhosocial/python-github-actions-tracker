@@ -59,6 +59,8 @@ EXPECTED_TOOLS = {
     "trigger_workflow": False,
     "rerun_run": False,
     "cancel_run": False,
+    "webhook_register": False,
+    "webhook_unregister": False,
 }
 
 

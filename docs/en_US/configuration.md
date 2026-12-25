@@ -34,6 +34,7 @@ Every application variable is `<BRAND>_GHAT_<FIELD>`: `<BRAND>` comes from `APP_
   `webhook rotate-secret --name owner/repo`, which also pushes it to the hook.
   A repository without one is refused with `secret_not_configured`. |
 | `RHOSOCIAL_GHAT_WEBHOOK_URL` | empty | default callback URL |
+| `RHOSOCIAL_GHAT_WEBHOOK_STALE_SECONDS` | 21600 | a trigger probes the channel with one ping only when no delivery arrived within this many seconds; no background timer |
 | `RHOSOCIAL_GHAT_PUBLIC_URL` | empty | the deployment's own absolute URL: prefix for absolute action URLs, the default basis of the MCP resource, and the hostname the webhook certificate is checked against |
 | `RHOSOCIAL_GHAT_REST_PUBLIC_URL` | empty | the REST/web surface's canonical origin when MCP and REST are published under different hostnames. The "add a repository" hint uses it; it falls back to `RHOSOCIAL_GHAT_PUBLIC_URL` |
 | `RHOSOCIAL_GHAT_WEBHOOK_SSL_CERTFILE/KEYFILE` | empty | webhook TLS; empty means plain HTTP |

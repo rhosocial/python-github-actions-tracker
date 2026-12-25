@@ -285,6 +285,45 @@ class WebhookController(DatabaseConnectionMixin):
             results.append({"repository": repo.full_name, "state": "pinged", **result})
         return results
 
+    async def ping_if_stale(
+        self, repo_full_name: str, stale_after_seconds: float = 21600
+    ) -> dict[str, Any]:
+        """Answer "will the completion event reach us?" without a timer.
+
+        Called by an action that is about to rely on the channel (a trigger).
+        A delivery newer than the threshold is proof enough and costs no GitHub
+        call; a silent or never-used channel gets one ping. A failed probe is
+        reported, not repaired: registering or removing the hook is the user's
+        own action, never a side effect of this check.
+        """
+        last = await self._deliveries.latest_received_any()
+        last_utc = None
+        if last is not None:
+            last_utc = last if last.tzinfo is not None else last.replace(tzinfo=timezone.utc)
+        if last_utc is not None:
+            age = (datetime.now(timezone.utc) - last_utc).total_seconds()
+            if age < stale_after_seconds:
+                return {
+                    "state": "fresh",
+                    "last_received_at": last_utc.isoformat(),
+                    "pinged": False,
+                }
+        try:
+            result = await self.ping_webhook(repo_full_name)
+        except GhatError as exc:  # noqa: BLE001 - the caller decides what next
+            return {
+                "state": "failed",
+                "last_received_at": last_utc.isoformat() if last_utc else None,
+                "pinged": False,
+                "error": str(exc),
+            }
+        return {
+            "state": "pinged",
+            "last_received_at": last_utc.isoformat() if last_utc else None,
+            "pinged": True,
+            **result,
+        }
+
     # -- intake ----------------------------------------------------------------
 
     async def process_webhook(
@@ -779,6 +818,22 @@ class DeliveryLedger(DatabaseConnectionMixin):
                 AsyncWebhookDelivery.query()
                 .select(AsyncWebhookDelivery.c.received_at)
                 .where(AsyncWebhookDelivery.c.event_type == event_type)
+                .order_by((AsyncWebhookDelivery.c.received_at, "DESC"))
+                .limit(1)
+                .one()
+            )
+            return None if row is None else row.received_at
+
+    async def latest_received_any(self) -> datetime | None:
+        """When *any* delivery arrived, or ``None`` if never.
+
+        A ping proves the channel as well as a workflow event, so the
+        on-demand freshness check counts every event type.
+        """
+        async with self.connection():
+            row = await (
+                AsyncWebhookDelivery.query()
+                .select(AsyncWebhookDelivery.c.received_at)
                 .order_by((AsyncWebhookDelivery.c.received_at, "DESC"))
                 .limit(1)
                 .one()

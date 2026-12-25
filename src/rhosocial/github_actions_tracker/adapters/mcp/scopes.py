@@ -71,6 +71,10 @@ TOOL_SCOPES: dict[str, str] = {
     "trigger_workflow": "ghat.runs:write",
     "cancel_run": "ghat.runs:write",
     "rerun_run": "ghat.runs:write",
+    # The user's explicit webhook choices. Registering or removing a hook is a
+    # credential operation; the health check in a trigger only reports.
+    "webhook_register": CREDENTIAL_SCOPE,
+    "webhook_unregister": CREDENTIAL_SCOPE,
 }
 
 #: Credential and subscription management stay out of MCP entirely; they live in

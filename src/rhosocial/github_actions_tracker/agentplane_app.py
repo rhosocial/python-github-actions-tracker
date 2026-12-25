@@ -727,6 +727,98 @@ class CancelRun(AsyncAction):
         )
 
 
+class WebhookActionInput(PydanticInput):
+    """Input of the explicit webhook registration tools."""
+
+    repository: str = Field(description="Repository as owner/repo")
+
+
+class WebhookRegister(AsyncAction):
+    """Register or update this service's hook for one repository."""
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: WebhookActionInput = ctx.input
+        results = await self._container.repository.reconcile_webhooks(data.repository)
+        if not results:
+            raise NotFound(f"repository {data.repository}")
+        return results[0]
+
+
+class WebhookUnregister(AsyncAction):
+    """Remove the hooks this service owns for one repository."""
+
+    def __init__(self, container: Any) -> None:
+        self._container = container
+
+    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+        data: WebhookActionInput = ctx.input
+        deleted = await self._container.webhook.delete_webhook(data.repository)
+        return {"repository": data.repository, "deleted": deleted}
+
+
+def webhook_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
+    """Declare the user's explicit webhook choices once.
+
+    Registering or removing a hook changes what GitHub sends to this service; it
+    is a decision for the person, so it is an action they invoke, never a side
+    effect of a health check.
+    """
+    return (
+        ActionSpec(
+            id="webhook_register",
+            action=WebhookRegister(container),
+            track="async",
+            summary="Register or update this service's GitHub hook for a repository.",
+            input=WebhookActionInput,
+            scopes=frozenset({CREDENTIAL_SCOPE}),
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp=McpBinding(
+                tool="webhook_register",
+                description=(
+                    "Create or update this service's GitHub hook for a repository, "
+                    "using its stored secret and GHAT_WEBHOOK_URL. Does not change "
+                    "the subscription; a refusal (no Administration write) leaves "
+                    "the secret for the operator."
+                ),
+                read_only_hint=False,
+                destructive_hint=False,
+                idempotent_hint=True,
+                open_world_hint=True,
+            ),
+        ),
+        ActionSpec(
+            id="webhook_unregister",
+            action=WebhookUnregister(container),
+            track="async",
+            summary="Remove this service's GitHub hooks for a repository.",
+            input=WebhookActionInput,
+            scopes=frozenset({CREDENTIAL_SCOPE}),
+            effect="write",
+            idempotent=True,
+            credential="required",
+            surfaces=frozenset({"mcp"}),
+            mcp=McpBinding(
+                tool="webhook_unregister",
+                description=(
+                    "Delete every hook of this service on a repository. The "
+                    "repository stays tracked; GitHub simply stops pushing events "
+                    "for it until someone registers a hook again."
+                ),
+                read_only_hint=False,
+                destructive_hint=True,
+                idempotent_hint=True,
+                open_world_hint=True,
+            ),
+        ),
+    )
+
+
 def trigger_tool_specs(container: Any) -> tuple[ActionSpec, ...]:
     """Declare the three write tools once; they are the CI-spending surface."""
     return (
@@ -2052,6 +2144,7 @@ def build_application(
         AsyncMountedAction(spec=list_repos_spec(container), surface="mcp"),
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in query_tool_specs(container)),
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in trigger_tool_specs(container)),
+        *(AsyncMountedAction(spec=spec, surface="mcp") for spec in webhook_tool_specs(container)),
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in mcp_resource_specs(container)),
     ]
     if delegated_store is not None:

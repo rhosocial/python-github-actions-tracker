@@ -823,6 +823,9 @@ class ServiceSettings:
     #: Shared secret for user-app to push local enable/disable changes.
     directory_sync_token: str = ""
     webhook_url: str = ""
+    #: How long a silent channel stays "fresh" before an on-demand trigger
+    #: probes it with a ping. Six hours by default; no background timer.
+    webhook_stale_seconds: int = 21600
     #: The ambient GitHub token the two ``python -m`` debug entry points fall
     #: back on when no ``--token`` is given. No request path reads it: it exists
     #: so a debugging command does not have to reach for the environment itself.
@@ -916,6 +919,7 @@ class ServiceSettings:
             web_asset_base_url=env.text("WEB_ASSET_BASE_URL", ""),
             directory_sync_token=env.text("DIRECTORY_SYNC_TOKEN", ""),
             webhook_url=env.text("WEBHOOK_URL", ""),
+            webhook_stale_seconds=env.integer("WEBHOOK_STALE_SECONDS", 6 * 3600),
             debug_github_token=env.first("DEBUG_GITHUB_TOKEN", *cls.DEBUG_TOKEN_ALIASES),
             webhook_ssl_certfile=env.text("WEBHOOK_SSL_CERTFILE", ""),
             webhook_ssl_keyfile=env.text("WEBHOOK_SSL_KEYFILE", ""),

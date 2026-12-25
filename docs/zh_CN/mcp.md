@@ -35,8 +35,10 @@ REST 与 CLI 见 [REST 接口](rest.md) 与[命令行](cli.md)。
 | `request_repo_management` | `operation`（`register` / `unregister`）、`repository`、`reason_codes[]`（至少一条） | 与 `delegated_request` 相同的链接投影 | `ghat.repos:write` |
 | `delegated_status` | `token`（链接 uuid） | `state`、`decision`、`error_code`、`error_message`、`link_expires_at`、`grant_expires_at`、`executions`、`max_executions`、`result_mode`、`result_available`、`result` | `ghat.delegated:read` |
 | `delegated_wait` | `token`、`timeout`（秒，默认 300） | `status`（`completed` / `declined` / `cancelled` / `failed` / `expired` / `timeout` / `invalid`）、`data`，失败时带 `error_code` / `error_message` | `ghat.delegated:read` |
-| `trigger_workflow` | `repository`、`workflow`、`ref`、`inputs`、`if_absent`、`commit_sha` | `run_id`、`dispatched`、`attempt`、`typical_duration_seconds`、`hint` | `ghat.runs:write` |
-| `rerun_run` | `repository`、`run_id`、`failed_only` | `attempt`、`previous_attempt`、`advanced`、`reran_jobs`、`hint` | `ghat.runs:write` |
+| `trigger_workflow` | `repository`、`workflow`、`ref`、`inputs`、`if_absent`、`commit_sha` | `run_id`、`dispatched`、`attempt`、`typical_duration_seconds`、`webhook`（`fresh` / `pinged` / `failed`）、`hint` | `ghat.runs:write` |
+| `rerun_run` | `repository`、`run_id`、`failed_only` | `attempt`、`previous_attempt`、`advanced`、`reran_jobs`、`webhook`（`fresh` / `pinged` / `failed`）、`hint` | `ghat.runs:write` |
+| `webhook_register` | `repository` | `state`（`pushed` / `no_secret` / `failed`）、`webhook_id`、`error` | `ghat.credentials:write` |
+| `webhook_unregister` | `repository` | `repository`、`deleted` | `ghat.credentials:write` |
 | `cancel_run` | `repository`、`run_id` | 取消结果与 `hint` | `ghat.runs:write` |
 
 所有时间戳均为 UTC，ISO-8601 带显式偏移。列表的键名固定：空结果与非空结果使用同一个键，调用方不需要判断两种形状。
