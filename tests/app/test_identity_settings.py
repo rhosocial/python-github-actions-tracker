@@ -23,6 +23,10 @@ import ast
 from pathlib import Path
 
 import pytest
+from rhosocial.agentplane.security.providers import (
+    ConsoleIdentityProvider,
+    LocalIdentityProvider,
+)
 
 from rhosocial.github_actions_tracker.config import (
     Brand,
@@ -433,6 +437,7 @@ def test_the_container_owns_one_verifier_shared_by_rest_and_mcp(
     assert verifier.issuer == ISSUER
     assert verifier.audience == (IdentitySettings.DEFAULT_AUDIENCE,)
     provider = container.identity_provider
+    assert isinstance(provider, ConsoleIdentityProvider)
     assert provider.credential_verifier is verifier, "the provider wraps the same verifier"
     assert provider.login_surface is None, "the user app owns the sign-in"
 
@@ -471,6 +476,7 @@ def test_local_mode_builds_no_console_verifier_at_all(
     assert container.identity_verifier is None
     assert container.local_identity is not None
     provider = container.identity_provider
+    assert isinstance(provider, LocalIdentityProvider)
     assert provider.credential_verifier is container.local_identity
     assert provider.login_surface is not None, "standalone owns its sign-in page"
     assert provider.login_path == "/auth/login"
