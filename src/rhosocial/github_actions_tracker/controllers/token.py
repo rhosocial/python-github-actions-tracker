@@ -82,6 +82,7 @@ class TokenController(DatabaseConnectionMixin):
                 probe_repo=probe_repo,
                 github_name=github_name,
             )
+        await self._remember_probe(record, probe_repo)
         return self._view(record)
 
     async def add_token_for_user(
@@ -240,6 +241,22 @@ class TokenController(DatabaseConnectionMixin):
                         answer[name] = False
         return answer
 
+    async def _remember_probe(self, record: Any, probe_repo: str | None) -> None:
+        """Record a probe a provider just ran, when a repository named it."""
+        if not probe_repo or getattr(record, "id", None) is None:
+            return
+        view = self._view(record)
+        await self._remember_repository_capability(
+            record.id,
+            probe_repo,
+            {
+                "can_read_actions": view.can_read_actions,
+                "can_write_actions": view.can_write_actions,
+                "can_manage_webhooks": view.can_manage_webhooks,
+                "probed_at": getattr(record, "capabilities_probed_at", None),
+            },
+        )
+
     async def _remember_repository_capability(
         self, credential_id: int, repository_name: str, answer: dict[str, Any]
     ) -> None:
@@ -357,6 +374,7 @@ class TokenController(DatabaseConnectionMixin):
                 verify=True,
                 probe_repo=probe_repo,
             )
+        await self._remember_probe(record, probe_repo)
         return self._view(record)
 
     async def refresh_token(self, name: str, probe_repo: str | None = None) -> TokenRecord:
@@ -369,6 +387,7 @@ class TokenController(DatabaseConnectionMixin):
         ref = await self._find_ref(name)
         async with self.connection():
             record = await self._provider().refresh(ref, client=self._probe, probe_repo=probe_repo)
+        await self._remember_probe(record, probe_repo)
         return self._view(record)
 
     @staticmethod
