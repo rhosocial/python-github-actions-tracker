@@ -94,7 +94,8 @@ def test_init_scripts_carry_the_operations() -> None:
     schema = (ROOT / "docker" / "init.d" / "10-schema.sh").read_text(encoding="utf-8")
     pat = (ROOT / "docker" / "init.d" / "20-pat.sh").read_text(encoding="utf-8")
 
-    assert "rhosocial-github-actions-tracker-db init" in schema
+    assert "rhosocial-github-actions-tracker-db ensure-database" in schema
+    assert "rhosocial-github-actions-tracker-db schema --commands" in schema
     assert "credential" in pat and "pat ensure" in pat
     # The token must never reach the process list.
     assert "--token-file" in pat and "--token-stdin" in pat

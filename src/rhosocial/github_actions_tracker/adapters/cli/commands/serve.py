@@ -253,25 +253,16 @@ def _serve_mcp(args: argparse.Namespace, settings: Any) -> None:
     alternative -- publishing a plain-HTTP admin surface to the internet --
     is worse than one more certificate path in the environment.
 
-    The delegated tools are offered only when ``GHAT_DELEGATED_WEB_URL`` names
-    a browser endpoint: a link nobody can open is worse than no link. Their
-    store binds to the process pool inside the SDK's lifespan, so this listener
-    never opens a second pool.
+    The task tools are offered only when ``GHAT_TASK_WEB_URL`` names a browser
+    endpoint: a task URL nobody can open is worse than no task. Their store binds
+    to the process pool inside the SDK's lifespan, so this listener never opens
+    a second pool.
     """
-    from ....agentplane_app import DELEGATED_PURPOSES
-    from ....controllers.delegated import LateBoundDelegatedLinkStore
     from ...mcp.server import create_mcp_app
 
-    store = None
-    if settings.delegated_web_url:
-        store = LateBoundDelegatedLinkStore(
-            base_url=settings.delegated_web_url,
-            usages=DELEGATED_PURPOSES.values(),
-        )
     task_store = _task_store(settings, database=None)
     _serve(
         lambda: create_mcp_app(
-            delegated_store=store,
             task_store=task_store,
             backchannel=settings.mcp_backchannel,
             session_idle_timeout=settings.mcp_session_idle_timeout,
@@ -341,7 +332,7 @@ def _serve_many(
         return host, port
 
     async def serve_all() -> None:
-        from ....agentplane_app import build_delegated_store, require_step_up
+        from ....agentplane_app import require_step_up
         from ....container import Container
         from ....database import Database
         from ...web.app import create_web_app
@@ -394,10 +385,6 @@ def _serve_many(
                             uvicorn.Config(
                                 create_web_app(
                                     container,
-                                    store=build_delegated_store(
-                                        database=database,
-                                        base_url=_delegated_base(settings, port),
-                                    ),
                                     task_store=AsyncUserTaskStore(
                                         database=database,
                                         base_url=(
@@ -436,19 +423,12 @@ def _serve_many(
                     )
                 elif name == "mcp":
                     host, port = _address(name, settings.mcp_host, settings.mcp_port)
-                    mcp_store = None
-                    if settings.delegated_web_url:
-                        mcp_store = build_delegated_store(
-                            database=database,
-                            base_url=settings.delegated_web_url,
-                        )
                     task_store = _task_store(settings, database=database)
                     listeners.append(
                         (
                             uvicorn.Config(
                                 create_mcp_app(
                                     container=container,
-                                    delegated_store=mcp_store,
                                     task_store=task_store,
                                     backchannel=settings.mcp_backchannel,
                                     session_idle_timeout=settings.mcp_session_idle_timeout,
@@ -487,13 +467,6 @@ def _task_store(settings: Any, *, database: Any) -> Any:
         base_url=settings.task_web_url,
         ttl_seconds=settings.task_ttl_seconds,
     )
-
-
-def _delegated_base(settings: Any, web_port: int) -> str:
-    """The address links point at: the configured one, or this host's web port."""
-    if settings.delegated_web_url:
-        return settings.delegated_web_url
-    return f"http://127.0.0.1:{web_port}"
 
 
 def _web_identity() -> Any:

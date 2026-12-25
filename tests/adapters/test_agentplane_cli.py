@@ -58,7 +58,7 @@ def _agentplane_output(argv: list[str]) -> str:
     out = io.StringIO()
     shell = AsyncCliShell(prog="test", out=out)
     container = SimpleNamespace(query=_Query())
-    build_cli_application(container).mount_async_cli(shell)
+    build_cli_application(container).mount_cli(shell)
     assert shell.execute(argv) == 0
     return out.getvalue()
 
@@ -83,5 +83,5 @@ def test_missing_required_input_is_an_exit_code_2() -> None:
     out = io.StringIO()
     err = io.StringIO()
     shell = AsyncCliShell(prog="test", out=out, err=err)
-    build_cli_application(SimpleNamespace(query=_Query())).mount_async_cli(shell)
+    build_cli_application(SimpleNamespace(query=_Query())).mount_cli(shell)
     assert shell.execute(["status", "--repo", "acme/demo"]) == 2

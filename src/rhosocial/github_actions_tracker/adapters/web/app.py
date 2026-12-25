@@ -1,25 +1,13 @@
 # src/rhosocial/github_actions_tracker/adapters/web/app.py
-"""The browser-facing application: confirmation pages and the queue console.
+"""The browser-facing application: task pages, self-service, queue console.
 
-One listener for the two page groups because both are the browser's: the
-delegated-link confirmation page (a one-time, purpose-bound form) and the
-capture-queue console (an admin view of background work). Neither is JSON, and
-neither accepts the REST bearer -- the session cookie resolved by
-:class:`~.session.WebSessionIdentity` is their identity, and CSRF is their
-write protection.
+One listener for the page groups because all of them are the browser's: the
+shared shell from :mod:`.shell` resolves one principal per request, and each
+page app enforces its own CSRF, evidence and action.
 
-The console is mounted under ``/admin``; the confirmation page keeps the
-framework's ``/auth/delegated`` prefix, so a reverse proxy can route the two
-independently if a deployment wants the console on an internal network only.
-
-The visual shell follows the shared interaction contract
-(``python-user/UI_CONTRACT.md``). This adapter is its second implementation and
-keeps a local copy of the templates and stylesheet; there is no account menu
-here because the web surface has no local login -- the Keycloak cookie is the
-identity. The pages share the ``RHOSOCIAL_LOCALE`` cookie with the user app and
-load their ``.po`` catalogs from ``adapters/web/locales``. Browser errors carry a
-stable code and params (``adapters/web/errors.py``); the template translates the
-code and the exception text stays in the log.
+``/admin/tasks`` and ``/admin/manage`` are mounted before the capture app: Starlette
+matches the first route that fits, and ``/admin`` is a prefix mount that would
+otherwise swallow them.
 """
 
 from __future__ import annotations
@@ -28,9 +16,9 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ...agentplane_app import build_delegated_web_app
 from .capture import AdminCheck, build_capture_web_app
 from .self_service import build_manage_web_app, build_task_web_app
+from .shell import build_web_shell
 
 #: Where the queue console lives inside this app.
 ADMIN_PREFIX = "/admin"
@@ -39,7 +27,7 @@ ADMIN_PREFIX = "/admin"
 def create_web_app(
     container: Any,
     *,
-    store: Any,
+    store: Any | None = None,
     task_store: Any | None = None,
     identity_resolver: Any = None,
     authorize: AdminCheck | None = None,
@@ -53,41 +41,40 @@ def create_web_app(
 
     Args:
         container: The composition root the pages act through.
-        store: The delegated-link store. Required: an in-memory store would
-            make links issued by another process invisible, and the two ends
-            of a link are meant to be separate processes.
+        store: Ignored; kept so a caller built against the retired delegated
+            pages still constructs. Task pages use ``task_store``.
+        task_store: The user-task store. ``None`` keeps the task pages unmounted;
+            a deployment without one still serves the manage page and the queue.
         identity_resolver: Async ``request -> Principal | None``; defaults to
             nobody, which is the honest answer without a web login.
-        authorize: Who may use the queue console; defaults to refusing
-            everyone.
-        asset_base_url: Where the shared webui stylesheets are linked from
-            (``GHAT_WEB_ASSET_BASE_URL``); empty serves them locally.
-        login_surface: A mountable sign-in router served on this origin, when
-            this deployment owns the login (``local`` mode). Its paths become
-            the redirect target for anonymous pages, so a visitor lands on the
-            form rather than on a refusal.
+        authorize: Who may use the self-service and queue pages; defaults to
+            refusing everyone.
+        login_url: Where an anonymous browser is sent.
+        step_up: The evidence check the task and manage pages run before a
+            sensitive write.
+        asset_base_url: Where the shared stylesheets are linked from.
+        login_surface: A mountable sign-in router served on this origin.
 
     Returns:
-        A FastAPI app serving the delegated pages and ``/admin/capture``.
+        A FastAPI app serving the page groups and their probes.
     """
     # A deployment that serves its own form wants anonymous pages redirected
     # into it; one that delegates the sign-in elsewhere names that URL.
     target = login_url
     if login_surface is not None and not target:
         target = login_surface.login_path
-    app = build_delegated_web_app(
+
+    app = build_web_shell(
         container,
-        store=store,
         identity_resolver=identity_resolver,
         login_url=target,
+        login_surface=login_surface,
         directory_sync_token=directory_sync_token,
         asset_base_url=asset_base_url,
-        login_surface=login_surface,
-        **({} if step_up is None else {"step_up": step_up}),
     )
-    # The task pages are mounted before the capture app: Starlette matches the
-    # first route that fits, and ``/admin`` is a prefix mount that would
-    # otherwise swallow ``/admin/tasks`` and ``/admin/manage``.
+    if login_surface is not None:
+        app.include_router(login_surface.router())
+
     if task_store is not None:
         app.mount(
             "/admin/tasks",

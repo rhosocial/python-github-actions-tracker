@@ -110,7 +110,6 @@ from .adapters.cli.formatters import format_run_status
 from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
 from .adapters.mcp.scopes import (
     CREDENTIAL_SCOPE,
-    DELEGATED_SCOPE,
     REPOSITORY_WRITE_SCOPE,
     TOOL_SCOPES,
     WEBHOOK_SCOPE,
@@ -2126,7 +2125,6 @@ def build_application(
     container: Any,
     *,
     anonymous_principal: Any = None,
-    delegated_store: AsyncDelegatedLinkStore | None = None,
     task_store: Any | None = None,
 ) -> AsyncApplication:
     """Assemble the parallel agentplane application for this slice.
@@ -2134,10 +2132,10 @@ def build_application(
     ``anonymous_principal`` is the development-only identity of deployments
     with no credential at all; production leaves it ``None``.
 
-    ``delegated_store`` adds the delegated-link tools (request / wait). It is
-    optional because the store is shared with the web page that redeems the
-    links: a caller that serves only MCP has no reason to create one, and a
-    caller that serves both passes the same object to both shells.
+    ``task_store`` adds the three task tools. It is optional because the store
+    is shared with the web pages that complete the task: a caller that serves
+    only MCP has no reason to create one, and a caller that serves both passes
+    the same object to both shells.
     """
     actions = [
         AsyncMountedAction(spec=ci_status_spec(container), surface="mcp"),
@@ -2148,11 +2146,6 @@ def build_application(
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in webhook_tool_specs(container)),
         *(AsyncMountedAction(spec=spec, surface="mcp") for spec in mcp_resource_specs(container)),
     ]
-    if delegated_store is not None:
-        actions.extend(
-            AsyncMountedAction(spec=spec, surface="mcp")
-            for spec in delegated_link_specs(delegated_store)
-        )
     if task_store is not None:
         from .user_task_tools import task_tool_specs
 
@@ -2180,7 +2173,7 @@ def build_mcp_server(
     credential_source: Any = None,
     auth: Any = None,
     instructions: str = "",
-    delegated_store: AsyncDelegatedLinkStore | None = None,
+    task_store: Any | None = None,
 ) -> Any:
     """Mount the slice on a real ``MCPServer``.
 
@@ -2199,7 +2192,7 @@ def build_mcp_server(
     if credential_source is not None:
         kwargs["token_verifier"] = credential_source
     server = MCPServer(**kwargs)
-    build_application(container, delegated_store=delegated_store).mount_mcp(server)
+    build_application(container, task_store=task_store).mount_mcp(server)
     return server
 
 
@@ -3101,7 +3094,7 @@ def delegated_link_specs(
     store: AsyncDelegatedLinkStore,
     *,
     issue_scope: str = CREDENTIAL_SCOPE,
-    wait_scope: str = DELEGATED_SCOPE,
+    wait_scope: str = "ghat.tasks:read",
 ) -> tuple[ActionSpec, ...]:
     """The MCP tools of the delegated channel, with this service's scopes.
 

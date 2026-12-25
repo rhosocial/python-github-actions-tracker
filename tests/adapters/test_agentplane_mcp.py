@@ -1,4 +1,4 @@
-# tests/adapters/test_agentplane_mcp.py
+﻿# tests/adapters/test_agentplane_mcp.py
 """A1.3 slice: the ci_status tool through the agentplane MCP shell.
 
 The point of the slice is equivalence: the legacy adapter and the agentplane
@@ -15,13 +15,8 @@ from types import SimpleNamespace
 from agentplane_support import LOCAL_TOKEN, AcceptingLocalIdentity, register_tools
 from mcp.server import MCPServer
 from rhosocial.agentplane import ActionContext, Principal
-from rhosocial.agentplane.security.delegated.store.async_ import (
-    AsyncInMemoryDelegatedLinkStore,
-)
 
-from rhosocial.github_actions_tracker.adapters.mcp.scopes import DELEGATED_SCOPE
 from rhosocial.github_actions_tracker.agentplane_app import (
-    DELEGATED_PURPOSES,
     CancelRunInput,
     CiStatusInput,
     ListReposInput,
@@ -337,6 +332,10 @@ def test_tool_descriptions_are_the_legacy_text() -> None:
     build_application(_container()).mount_mcp(server)
     for name, expected in TOOL_DESCRIPTIONS.items():
         tool = server._tool_manager.get_tool(name)
+        if name in {"task_request", "task_wait", "task_status"}:
+            # Mounted only when a task store is configured; see the next test.
+            assert tool is None, name
+            continue
         assert tool is not None, name
         assert tool.description == expected, name
 
@@ -401,24 +400,19 @@ def test_real_mcp_server_refuses_an_unknown_token() -> None:
         raise AssertionError("an anonymous caller reached the action")
 
 
-def test_delegated_tools_exist_only_with_a_store_and_wait_is_neutral() -> None:
-    """No store, no tools; with one, ``wait`` needs the neutral scope."""
+def test_task_tools_exist_only_with_a_store_and_wait_is_neutral() -> None:
+    """No store, no tools; with one, the three tools carry their scopes."""
     without = build_application(_container())
-    assert not any(action.spec.id.startswith("delegated.") for action in without.actions)
+    assert not any(action.spec.id.startswith("task.") for action in without.actions)
 
-    store = AsyncInMemoryDelegatedLinkStore(usages=DELEGATED_PURPOSES.values())
-    with_store = build_application(_container(), delegated_store=store)
+    store = SimpleNamespace(create=None, wait=None, load=None)
+    with_store = build_application(_container(), task_store=store)
     specs = {action.spec.id: action.spec for action in with_store.actions}
 
-    assert {
-        "delegated.request",
-        "delegated.wait",
-        "delegated.status",
-        "repo.manage.request",
-    } <= set(specs)
-    assert specs["delegated.wait"].scopes == frozenset({DELEGATED_SCOPE})
-    assert specs["delegated.request"].scopes == frozenset({"ghat.credentials:write"})
-    assert specs["delegated.purposes"].scopes == frozenset({DELEGATED_SCOPE})
-    assert specs["delegated.purposes"].mcp.tool == "delegated_purposes"
-    assert specs["delegated.status"].scopes == frozenset({DELEGATED_SCOPE})
-    assert specs["delegated.status"].mcp.tool == "delegated_status"
+    assert {"task.request", "task.wait", "task.status"} <= set(specs)
+    assert specs["task.request"].scopes == frozenset({"ghat.tasks:write"})
+    assert specs["task.wait"].scopes == frozenset({"ghat.tasks:read"})
+    assert specs["task.status"].scopes == frozenset({"ghat.tasks:read"})
+    assert specs["task.request"].mcp.tool == "task_request"
+    assert specs["task.wait"].mcp.tool == "task_wait"
+    assert specs["task.status"].mcp.tool == "task_status"

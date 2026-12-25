@@ -55,24 +55,21 @@ Tracks GitHub Actions runs for repositories the user has authorized.
   unclear response call find_runs to check, because retrying starts a second run.
 """
 
-#: Appended only when the deployment offers the delegated tools: a model that
-#: cannot request a link should not be told how to.
-DELEGATED_INSTRUCTIONS = """
+#: Appended only when the deployment offers the task tools: a model that cannot
+#: request a task should not be told how to.
+TASK_INSTRUCTIONS = """
 
-- To rotate a stored PAT or register a repository, call delegated_request or
-  request_repo_management, show the returned URL to the user, then call
-  delegated_wait. Never ask the user for a token in chat: the value is typed
-  into the one-time page.
-- Both calls require reason_codes. Read delegated_purposes first: it lists each
-  purpose's allowed codes with labels and cardinality. Free text, an empty
-  selection, or a code from another purpose is refused (delegation.reason_*).
-- Show the link's display_origin (scheme and host) next to purpose_label, and
-  never open the URL automatically or fetch it yourself. Only the address in
-  `url` is the confirmation page; a different host is not this service.
-- When the client supports URL elicitation the host presents the link and the
-  answer carries `elicitation.action` (accept / decline / cancel). That is only
-  whether the person opened it: the decision and its result still come from
-  delegated_wait, which reports declined / cancelled / expired / completed.
+- To bind or rotate a stored PAT, or to register/unregister a repository, call
+  task_request and show the returned URL to the user, then call task_wait. Never
+  ask the user for a token in chat: the value is typed on the page.
+- The task grants nothing: the person acts in their own session, and the page
+  enforces the action's own scope and sign-in evidence. `display_origin` is the
+  only address to show; never open it yourself or fetch it.
+- `completed` carries `source` (executed or observed) and `outcome.status`
+  (succeeded or failed). `observed` means the change already existed when the
+  wait checked -- someone did it by another route. A `timeout` is not an error.
+- MCP URL elicitation may present the URL; accept/decline/cancel only say whether
+  the person opened it. Completion is read from the task row, never assumed.
 """
 
 
@@ -83,7 +80,6 @@ def create_mcp_server(
     container: Any | None = None,
     *,
     anonymous_principal: Any = None,
-    delegated_store: Any = None,
     task_store: Any = None,
 ) -> MCPServer:
     """Create and configure the MCP Server.
@@ -101,8 +97,8 @@ def create_mcp_server(
         Configured MCPServer instance.
     """
     kwargs: dict[str, Any] = {"name": name, "instructions": INSTRUCTIONS}
-    if delegated_store is not None:
-        kwargs["instructions"] = INSTRUCTIONS + DELEGATED_INSTRUCTIONS
+    if task_store is not None:
+        kwargs["instructions"] = INSTRUCTIONS + TASK_INSTRUCTIONS
     if auth is not None:
         kwargs["auth"] = auth
     if token_verifier is not None:
@@ -119,7 +115,6 @@ def create_mcp_server(
     build_application(
         services,
         anonymous_principal=anonymous_principal,
-        delegated_store=delegated_store,
         task_store=task_store,
     ).mount_mcp(server)
 
@@ -246,7 +241,6 @@ def create_mcp_app(
     resource_url: str | None = None,
     container: Any | None = None,
     *,
-    delegated_store: Any | None = None,
     task_store: Any | None = None,
     backchannel: bool | None = None,
     session_idle_timeout: float | None = None,
@@ -281,8 +275,8 @@ def create_mcp_app(
         container: The controllers to serve from, when the caller already built
             them (``serve all``, a test). Without one the app builds them on the
             first request, which is the ``serve mcp`` path.
-        delegated_store: The store behind the delegated-link tools. ``None``
-            means this deployment offers none.
+        task_store: The store behind the task tools. ``None`` means this
+            deployment offers none.
         backchannel: Serve the stateful session transport so a host can be
             asked to present a link (URL elicitation) instead of the tool
             returning it. ``None`` reads ``GHAT_MCP_BACKCHANNEL``; passing a
@@ -308,7 +302,7 @@ def create_mcp_app(
     if backchannel is None:
         backchannel = service.mcp_backchannel
     if backchannel:
-        session_idle_timeout = _backchannel_idle_timeout(session_idle_timeout, delegated_store)
+        session_idle_timeout = _backchannel_idle_timeout(session_idle_timeout, task_store)
 
     services = _UnboundContainer()
     if container is not None:
@@ -362,7 +356,6 @@ def create_mcp_app(
             auth=auth,
             token_verifier=verifier,
             container=services,
-            delegated_store=delegated_store,
             task_store=task_store,
         )
         return _serving(
@@ -379,7 +372,6 @@ def create_mcp_app(
                 **transport,
             ),
             services,
-            delegated_store=delegated_store,
             task_store=task_store,
         )
 
@@ -400,7 +392,6 @@ def create_mcp_app(
         auth=auth,
         token_verifier=local_identity,
         container=services,
-        delegated_store=delegated_store,
         task_store=task_store,
     )
     return _serving(
@@ -417,7 +408,6 @@ def create_mcp_app(
             **transport,
         ),
         services,
-        delegated_store=delegated_store,
         task_store=task_store,
         local_identity=late_local_identity,
     )
@@ -425,14 +415,14 @@ def create_mcp_app(
 
 def _backchannel_idle_timeout(
     session_idle_timeout: float | None,
-    delegated_store: Any | None,
+    task_store: Any | None,
 ) -> float:
     """Settle the session idle budget, and say what it means for this deployment.
 
     Two things are worth a line at startup rather than a surprise later: a
-    session that dies before ``delegated_wait`` returns (the back channel goes
-    with it), and a switch that is on while no delegated tool exists (nothing
-    to carry, so the stateful transport buys nothing).
+    session that dies before ``task_wait`` returns (the back channel goes with
+    it), and a switch that is on while no task tool exists (nothing to carry,
+    so the stateful transport buys nothing).
     """
     from ...config import get_settings
 
@@ -444,14 +434,14 @@ def _backchannel_idle_timeout(
         log.warning(
             "GHAT_MCP_SESSION_IDLE_TIMEOUT (%s s) does not outlast "
             "GHAT_WAIT_MAX_SECONDS (%s s): a session waiting on "
-            "delegated_wait can be discarded, and with it the back channel.",
+            "task_wait can be discarded, and with it the back channel.",
             timeout,
             service.wait_max_seconds,
         )
-    if delegated_store is None:
+    if task_store is None:
         log.warning(
-            "GHAT_MCP_BACKCHANNEL is on but no delegated store is configured: "
-            "set GHAT_DELEGATED_WEB_URL to offer the delegated tools that use "
+            "GHAT_MCP_BACKCHANNEL is on but no task store is configured: "
+            "set GHAT_TASK_WEB_URL to offer the task tools that use "
             "the session, or leave the switch off."
         )
     return timeout
@@ -482,7 +472,6 @@ class _DatabaseBoundApp:
         app: Any,
         services: Any,
         *,
-        delegated_store: Any | None = None,
         task_store: Any | None = None,
         local_identity: Any | None = None,
     ) -> None:
@@ -495,7 +484,6 @@ class _DatabaseBoundApp:
         self._get_settings = get_settings
         self._database_class = Database
         self._publish_origin = set_request_origin
-        self._delegated_store = delegated_store
         #: The task store, mounted before the container existed; bound to the
         #: same pool in :meth:`_ensure_services` so requesting a task here and
         #: completing it in the Web process share one table.
@@ -598,11 +586,9 @@ class _DatabaseBoundApp:
                 startup = getattr(database, "startup_connection", None) or database.connection
                 async with startup():
                     self._services.bind(await Container.start(database))
-                # The delegated tools were mounted before this container
-                # existed; attach the shared pool now so issuing a link and
-                # redeeming it in the Web process see the same rows.
-                if self._delegated_store is not None:
-                    self._delegated_store.bind(database)
+                # The task tools were mounted before this container existed;
+                # attach the shared pool now so requesting a task here and
+                # completing it in the Web process see the same rows.
                 if self._task_store is not None:
                     self._task_store.bind(database)
                 # The standalone identity was built before the pool existed;
@@ -741,7 +727,6 @@ def _serving(
     app: Any,
     services: Any,
     *,
-    delegated_store: Any | None = None,
     task_store: Any | None = None,
     local_identity: Any | None = None,
 ) -> Any:
@@ -749,7 +734,6 @@ def _serving(
     return _DatabaseBoundApp(
         app,
         services,
-        delegated_store=delegated_store,
         task_store=task_store,
         local_identity=local_identity,
     )

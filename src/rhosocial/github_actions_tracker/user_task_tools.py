@@ -233,6 +233,7 @@ def task_tool_specs(store: AsyncUserTaskStore, container: Any) -> tuple[ActionSp
             input=TaskRequestInput,
             scopes=frozenset({TASK_WRITE_SCOPE}),
             effect="write",
+            idempotent=True,
             credential="required",
             surfaces=frozenset({"mcp"}),
             mcp=McpBinding(

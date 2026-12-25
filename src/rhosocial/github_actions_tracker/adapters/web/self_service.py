@@ -33,7 +33,6 @@ from rhosocial.webui import WebUIAssets
 
 from ...authorization.identity import identity_key
 from ...controllers.user_task import AsyncUserTaskStore, TaskView
-from ...models.user_task import STATE_PENDING
 from ..web.capture import STATIC_DIR, TEMPLATES_DIR, WEBUI_PREFIX
 from .errors import resolve_error
 from .format import install_filters
@@ -327,7 +326,7 @@ def build_task_web_app(
             headers=headers,
             active=f"{prefix}/",
             task=view,
-            terminal=view.state != STATE_PENDING,
+            terminal=view.state != "pending",
             needs_secret=view.action_id in ("pat_add", "pat_update"),
             csrf_token=token,
             csrf_field=pages.csrf.form_field,
@@ -348,7 +347,7 @@ def build_task_web_app(
         view = await store.load(uuid, subject=str(principal.subject))
         if view is None:
             return pages.error(request, "task_not_found", status=404)
-        if view.state != STATE_PENDING:
+        if view.state != "pending":
             return pages.render(
                 request,
                 "task.html",

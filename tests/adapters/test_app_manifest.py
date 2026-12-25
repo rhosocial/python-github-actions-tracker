@@ -23,7 +23,7 @@ from rhosocial.agentplane.security.delegated.store.async_ import (
 from rhosocial.github_actions_tracker import __version__
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import (
     ADMIN_SCOPE,
-    TOOL_SCOPES,
+    SCOPES,
     WEBHOOK_SCOPE,
 )
 from rhosocial.github_actions_tracker.adapters.web.manifest import TrackerManifest
@@ -132,7 +132,7 @@ async def test_every_tool_scope_becomes_a_translated_permission() -> None:
     document = AppManifest.from_mapping(response.json())
 
     names = {permission.name for permission in document.permissions}
-    assert names == set(TOOL_SCOPES.values()) | {ADMIN_SCOPE}
+    assert names == (set(SCOPES) | {ADMIN_SCOPE}) - {WEBHOOK_SCOPE}
     # A webhook delivery credential is not a permission a role grants.
     assert WEBHOOK_SCOPE not in names
     for permission in document.permissions:

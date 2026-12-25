@@ -26,7 +26,6 @@ CREDENTIAL_SCOPE = "ghat.credentials:write"
 REPOSITORY_WRITE_SCOPE = "ghat.repos:write"
 #: Observing the public state of a delegated link (the neutral ``wait`` scope:
 #: a user who may only register repositories must still be able to wait).
-DELEGATED_SCOPE = "ghat.delegated:read"
 #: Granted to a verified GitHub webhook delivery.
 WEBHOOK_SCOPE = "ghat.webhooks:deliver"
 
@@ -47,7 +46,6 @@ SCOPES: list[str] = [
     CREDENTIAL_SCOPE,
     TASK_WRITE_SCOPE,
     TASK_READ_SCOPE,
-    DELEGATED_SCOPE,
     WEBHOOK_SCOPE,
 ]
 
@@ -70,11 +68,6 @@ TOOL_SCOPES: dict[str, str] = {
     "wait_for_job": "ghat.jobs:read",
     # Delegated-link surface: issuing a link is a credential operation; the
     # catalogue, status and wait are the same read scope the pages use.
-    "delegated_request": CREDENTIAL_SCOPE,
-    "delegated_wait": DELEGATED_SCOPE,
-    "delegated_purposes": DELEGATED_SCOPE,
-    "delegated_status": DELEGATED_SCOPE,
-    "request_repo_management": REPOSITORY_WRITE_SCOPE,
     # HITL task surface: asking is ``tasks:write``; observing is ``tasks:read``.
     "task_request": TASK_WRITE_SCOPE,
     "task_wait": TASK_READ_SCOPE,

@@ -42,7 +42,7 @@ from .pat_credential import AsyncPatCredential, PatCredential
 from .repository import AsyncRepository, Repository
 from .run import AsyncWorkflowRun, WorkflowRun
 from .step import AsyncStep, Step
-from .task_event import AsyncTaskEvent, EVENTS, EVENT_COMPLETED, EVENT_CREATED, EVENT_DECLINED, TaskEvent
+from .task_event import AsyncTaskEvent, TaskEvent
 from .user import (
     AsyncGhatUser,
     AsyncGhatUserTombstone,

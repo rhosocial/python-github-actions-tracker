@@ -116,9 +116,9 @@ def test_an_ignored_switch_is_called_out(
     monkeypatch.setattr(MCPServer, "streamable_http_app", lambda self, **kwargs: _Inner())
 
     with caplog.at_level("WARNING"):
-        mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=None, delegated_store=None)
+        mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=None, task_store=None)
 
-    assert any("no delegated store is configured" in record.message for record in caplog.records)
+    assert any("no task store is configured" in record.message for record in caplog.records)
 
 
 def test_the_library_refuses_the_gate_this_mode_cannot_live_with() -> None:
@@ -153,7 +153,7 @@ def test_a_session_budget_shorter_than_a_wait_is_called_out(
     store = SimpleNamespace()
 
     with caplog.at_level("WARNING"):
-        mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=1.0, delegated_store=store)
+        mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=1.0, task_store=store)
 
     assert any("does not outlast" in record.message for record in caplog.records)
 
@@ -166,7 +166,7 @@ def test_a_long_enough_session_budget_is_quiet(
 
     with caplog.at_level("WARNING"):
         mcp_server.create_mcp_app(
-            backchannel=True, session_idle_timeout=3600.0, delegated_store=store
+            backchannel=True, session_idle_timeout=3600.0, task_store=store
         )
 
     assert not [record for record in caplog.records if "outlast" in record.message]
