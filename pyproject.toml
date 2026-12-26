@@ -64,6 +64,7 @@ local-identity = ["rhosocial-user @ git+https://github.com/rhosocial/python-user
 dev = [
     "pytest",
     "pytest-asyncio",
+    "aiosqlite",
     "pytest-cov",
     "pytest-mock",
     # tests/models/test_standalone.py reads a scenarios file when one is named;
