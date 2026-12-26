@@ -85,23 +85,12 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Authorise sibling clones
-        # The design-system repository is private; pyproject.toml names every
-        # sibling as git+https, and this rewrite supplies the credential pip's
-        # own clone would otherwise have to prompt for.
-        env:
-          SIBLING_TOKEN: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
-        run: |
-          if [ -n "$SIBLING_TOKEN" ]; then
-            git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
-          fi
-
       - name: Install dependencies
         # Siblings are declared as git+https in pyproject.toml, so one install
         # resolves the same branches CI, the image and a developer use.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,local-identity]"
 
       - name: Lint
         run: ruff check src tests
@@ -162,23 +151,12 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Authorise sibling clones
-        # The design-system repository is private; pyproject.toml names every
-        # sibling as git+https, and this rewrite supplies the credential pip's
-        # own clone would otherwise have to prompt for.
-        env:
-          SIBLING_TOKEN: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
-        run: |
-          if [ -n "$SIBLING_TOKEN" ]; then
-            git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
-          fi
-
       - name: Install dependencies
         # Siblings are declared as git+https in pyproject.toml, so one install
         # resolves the same branches CI, the image and a developer use.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,local-identity]"
 
       - name: Initialize the database schema
         # No migrations: the DDL is the single source of truth, so the schema
@@ -243,21 +221,10 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Authorise sibling clones
-        # The design-system repository is private; pyproject.toml names every
-        # sibling as git+https, and this rewrite supplies the credential pip's
-        # own clone would otherwise have to prompt for.
-        env:
-          SIBLING_TOKEN: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
-        run: |
-          if [ -n "$SIBLING_TOKEN" ]; then
-            git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
-          fi
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,local-identity]"
 
       - name: Run the standalone model tests
         # GHAT_TEST_PG_REQUIRED turns "no server" into a failure: a skip
