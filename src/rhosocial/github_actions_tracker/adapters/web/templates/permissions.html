@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}{{ gettext("Permissions") }} · rhosocial tracker{% endblock %}
+{% block heading %}{{ gettext("Permissions") }}{% endblock %}
+
+{% block subtitle %}
+<p class="page-subtitle">
+  {{ gettext("What this application can be asked to do, and what each permission means. The same table is published machine-readably in the application manifest.") }}
+</p>
+{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h2 class="card__title">{{ gettext("This application") }}</h2>
+  <p><strong>{{ application.id }}</strong> — {{ application.purpose }}</p>
+  <p class="muted">{{ gettext("Base URL") }}: <code>{{ application.base }}</code></p>
+</section>
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("Scopes") }}</h2>
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">{{ gettext("Scope") }}</th>
+        <th scope="col">{{ gettext("What it allows") }}</th>
+        <th scope="col">{{ gettext("Suggested holder") }}</th>
+        <th scope="col">{{ gettext("Risk") }}</th>
+        <th scope="col">{{ gettext("Enforced on") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><code>{{ row.scope }}</code><br><span class="muted">{{ row.label }}</span></td>
+        <td>{{ row.allows }}</td>
+        <td>{{ gettext(row.holder) }}</td>
+        <td>{{ gettext(row.risk) }}</td>
+        <td>
+          {% if row.enforced %}
+          {% for tool in row.enforced %}<code>{{ tool }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+          {% endif %}
+          {% for surface in row.surfaces %}<br><span class="muted"><code>{{ surface }}</code></span>{% endfor %}
+          {% if not row.enforced and not row.surfaces %}<span class="muted">—</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("Related systems") }}</h2>
+  {% if related %}
+  <ul class="plain-list">
+    {% for name, value in related.items() %}
+    <li><span class="muted">{{ gettext(name) }}</span>: <code>{{ value }}</code></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">{{ gettext("No related systems are configured.") }}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card__title">{{ gettext("Other applications") }}</h2>
+  {% if other_apps %}
+  <ul class="plain-list">
+    {% for app in other_apps %}
+    <li><strong>{{ app.name }}</strong> — {{ app.purpose }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">{{ gettext("Not enumerated by this application") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

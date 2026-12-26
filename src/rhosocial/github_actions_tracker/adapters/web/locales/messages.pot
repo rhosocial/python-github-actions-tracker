@@ -386,3 +386,78 @@ msgstr ""
 #: src/rhosocial/github_actions_tracker/adapters/web/templates
 msgid "This link does not name a repository and an operation. Ask for a new one."
 msgstr ""
+
+msgid "Permissions"
+msgstr ""
+
+msgid "What this application can be asked to do, and what each permission means. The same table is published machine-readably in the application manifest."
+msgstr ""
+
+msgid "This application"
+msgstr ""
+
+msgid "Purpose"
+msgstr ""
+
+msgid "Base URL"
+msgstr ""
+
+msgid "Scopes"
+msgstr ""
+
+msgid "Scope"
+msgstr ""
+
+msgid "What it allows"
+msgstr ""
+
+msgid "Suggested holder"
+msgstr ""
+
+msgid "Risk"
+msgstr ""
+
+msgid "Enforced on"
+msgstr ""
+
+msgid "Related systems"
+msgstr ""
+
+msgid "Other applications"
+msgstr ""
+
+msgid "Not enumerated by this application"
+msgstr ""
+
+msgid "No related systems are configured."
+msgstr ""
+
+msgid "anonymous"
+msgstr ""
+
+msgid "user"
+msgstr ""
+
+msgid "operator"
+msgstr ""
+
+msgid "agent"
+msgstr ""
+
+msgid "low"
+msgstr ""
+
+msgid "medium"
+msgstr ""
+
+msgid "high"
+msgstr ""
+
+msgid "Issuer"
+msgstr ""
+
+msgid "Sign-in"
+msgstr ""
+
+msgid "Console"
+msgstr ""

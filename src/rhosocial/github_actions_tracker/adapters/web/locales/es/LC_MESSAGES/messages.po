@@ -383,3 +383,75 @@ msgstr "Enlace incompleto"
 
 msgid "This link does not name a repository and an operation. Ask for a new one."
 msgstr "Este enlace no indica un repositorio ni una operación. Solicite uno nuevo."
+
+msgid "Permissions"
+msgstr "Permisos"
+
+msgid "What this application can be asked to do, and what each permission means. The same table is published machine-readably in the application manifest."
+msgstr "Qué se le puede pedir a esta aplicación y qué significa cada permiso. La misma tabla se publica de forma legible por máquina en el manifiesto de la aplicación."
+
+msgid "This application"
+msgstr "Esta aplicación"
+
+msgid "Purpose"
+msgstr "Propósito"
+
+msgid "Base URL"
+msgstr "URL base"
+
+msgid "Scopes"
+msgstr "Ámbitos"
+
+msgid "Scope"
+msgstr "Ámbito"
+
+msgid "What it allows"
+msgstr "Qué permite"
+
+msgid "Suggested holder"
+msgstr "Titular sugerido"
+
+msgid "Risk"
+msgstr "Riesgo"
+
+msgid "Enforced on"
+msgstr "Se aplica a"
+
+msgid "Related systems"
+msgstr "Sistemas relacionados"
+
+msgid "Other applications"
+msgstr "Otras aplicaciones"
+
+msgid "Not enumerated by this application"
+msgstr "No enumeradas por esta aplicación"
+
+msgid "No related systems are configured."
+msgstr "No hay sistemas relacionados configurados."
+
+msgid "anonymous"
+msgstr "anónimo"
+
+msgid "operator"
+msgstr "operador"
+
+msgid "agent"
+msgstr "agente"
+
+msgid "low"
+msgstr "bajo"
+
+msgid "medium"
+msgstr "medio"
+
+msgid "high"
+msgstr "alto"
+
+msgid "Issuer"
+msgstr "Emisor"
+
+msgid "Sign-in"
+msgstr "Inicio de sesión"
+
+msgid "Console"
+msgstr "Consola"

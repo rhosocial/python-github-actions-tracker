@@ -383,3 +383,75 @@ msgstr "رابط غير مكتمل"
 
 msgid "This link does not name a repository and an operation. Ask for a new one."
 msgstr "هذا الرابط لا يحدد مستودعًا وعملية. اطلب رابطًا جديدًا."
+
+msgid "Permissions"
+msgstr "الأذونات"
+
+msgid "What this application can be asked to do, and what each permission means. The same table is published machine-readably in the application manifest."
+msgstr "ما يمكن أن يُطلب من هذا التطبيق وما يعنيه كل نطاق. يُنشر الجدول نفسه بصيغة قابلة للقراءة آليًا في بيان التطبيق."
+
+msgid "This application"
+msgstr "هذا التطبيق"
+
+msgid "Purpose"
+msgstr "الغرض"
+
+msgid "Base URL"
+msgstr "عنوان الأساس"
+
+msgid "Scopes"
+msgstr "النطاقات"
+
+msgid "Scope"
+msgstr "النطاق"
+
+msgid "What it allows"
+msgstr "ما يسمح به"
+
+msgid "Suggested holder"
+msgstr "الجهة المقترحة"
+
+msgid "Risk"
+msgstr "المخاطر"
+
+msgid "Enforced on"
+msgstr "يُفرض على"
+
+msgid "Related systems"
+msgstr "الأنظمة المرتبطة"
+
+msgid "Other applications"
+msgstr "تطبيقات أخرى"
+
+msgid "Not enumerated by this application"
+msgstr "لا يسردها هذا التطبيق"
+
+msgid "No related systems are configured."
+msgstr "لم تُضبط أنظمة مرتبطة."
+
+msgid "anonymous"
+msgstr "مجهول"
+
+msgid "operator"
+msgstr "مشغّل"
+
+msgid "agent"
+msgstr "وكيل"
+
+msgid "low"
+msgstr "منخفض"
+
+msgid "medium"
+msgstr "متوسط"
+
+msgid "high"
+msgstr "مرتفع"
+
+msgid "Issuer"
+msgstr "المُصدر"
+
+msgid "Sign-in"
+msgstr "تسجيل الدخول"
+
+msgid "Console"
+msgstr "الوحدة"

@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from .capture import AdminCheck, build_capture_web_app
+from .permissions import build_permissions_web_app
 from .self_service import build_manage_web_app, build_task_web_app
 from .shell import build_web_shell
 
@@ -100,6 +101,16 @@ def create_web_app(
                 asset_base_url=asset_base_url,
             ),
         )
+    app.mount(
+        "/admin/permissions",
+        build_permissions_web_app(
+            container,
+            authorize=authorize,
+            identity_resolver=identity_resolver,
+            login_url=target,
+            asset_base_url=asset_base_url,
+        ),
+    )
     app.mount(
         ADMIN_PREFIX,
         build_capture_web_app(

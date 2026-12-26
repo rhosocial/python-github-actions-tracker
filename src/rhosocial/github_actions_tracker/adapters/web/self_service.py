@@ -33,6 +33,7 @@ from rhosocial.webui import WebUIAssets
 
 from ...authorization.identity import identity_key
 from ...controllers.user_task import AsyncUserTaskStore, TaskView
+from ..mcp.scopes import CREDENTIAL_SCOPE, REPOSITORY_WRITE_SCOPE
 from ..web.capture import STATIC_DIR, TEMPLATES_DIR, WEBUI_PREFIX
 from .errors import resolve_error
 from .format import install_filters
@@ -288,6 +289,7 @@ def build_task_web_app(
         nav=[
             {"label": "Tasks", "href": f"{prefix}/"},
             {"label": "Manage", "href": "/admin/manage"},
+            {"label": "Permissions", "href": "/admin/permissions"},
         ],
     )
     # ``home`` is the inbox itself; the header link may point at this mount.
@@ -361,6 +363,13 @@ def build_task_web_app(
         refusal = await pages.evidence(request, principal)
         if refusal is not None:
             return refusal
+        required = (
+            CREDENTIAL_SCOPE
+            if view.action_id in ("pat_add", "pat_update")
+            else REPOSITORY_WRITE_SCOPE
+        )
+        if not principal.has_scope(required):
+            return pages.error(request, "forbidden", status=403)
         try:
             await _run_task_async(container, view, principal, {"token": token})
         except Exception as exc:  # noqa: BLE001 - mapped to the task's outcome
@@ -439,6 +448,7 @@ def build_manage_web_app(
         nav=[
             {"label": "Tasks", "href": "/admin/tasks/"},
             {"label": "Manage", "href": f"{prefix}/"},
+            {"label": "Permissions", "href": "/admin/permissions"},
         ],
     )
     allowed: AccessCheck = authorize or _deny
@@ -501,6 +511,8 @@ def build_manage_web_app(
         refusal = await pages.evidence(request, principal)
         if refusal is not None:
             return refusal
+        if not principal.has_scope(CREDENTIAL_SCOPE):
+            return pages.error(request, "forbidden", status=403)
         user_id = await pages.user_id(principal)
         try:
             if mode == "add":
@@ -529,6 +541,8 @@ def build_manage_web_app(
         refusal = await pages.evidence(request, principal)
         if refusal is not None:
             return refusal
+        if not principal.has_scope(REPOSITORY_WRITE_SCOPE):
+            return pages.error(request, "forbidden", status=403)
         user_id = await pages.user_id(principal)
         directory = getattr(container, "directory", None)
         try:

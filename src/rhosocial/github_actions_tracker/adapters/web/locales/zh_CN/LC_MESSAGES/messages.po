@@ -446,3 +446,75 @@ msgstr "链接不完整"
 
 msgid "This link does not name a repository and an operation. Ask for a new one."
 msgstr "此链接没有指明仓库与操作。请重新获取一个。"
+
+msgid "Permissions"
+msgstr "权限"
+
+msgid "What this application can be asked to do, and what each permission means. The same table is published machine-readably in the application manifest."
+msgstr "本应用可以承受哪些请求，以及每条权限的含义。同一张表也以机器可读形式发布在应用清单中。"
+
+msgid "This application"
+msgstr "本应用"
+
+msgid "Purpose"
+msgstr "目的"
+
+msgid "Base URL"
+msgstr "基地址"
+
+msgid "Scopes"
+msgstr "权限项"
+
+msgid "Scope"
+msgstr "权限"
+
+msgid "What it allows"
+msgstr "允许什么"
+
+msgid "Suggested holder"
+msgstr "建议持有人"
+
+msgid "Risk"
+msgstr "风险"
+
+msgid "Enforced on"
+msgstr "生效位置"
+
+msgid "Related systems"
+msgstr "关联系统"
+
+msgid "Other applications"
+msgstr "其它应用"
+
+msgid "Not enumerated by this application"
+msgstr "本应用不枚举部署中的应用"
+
+msgid "No related systems are configured."
+msgstr "未配置关联系统。"
+
+msgid "anonymous"
+msgstr "匿名"
+
+msgid "operator"
+msgstr "操作员"
+
+msgid "agent"
+msgstr "助手"
+
+msgid "low"
+msgstr "低"
+
+msgid "medium"
+msgstr "中"
+
+msgid "high"
+msgstr "高"
+
+msgid "Issuer"
+msgstr "发行者"
+
+msgid "Sign-in"
+msgstr "登录"
+
+msgid "Console"
+msgstr "控制台"

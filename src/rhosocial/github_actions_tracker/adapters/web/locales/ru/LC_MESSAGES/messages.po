@@ -385,3 +385,75 @@ msgstr "Неполная ссылка"
 
 msgid "This link does not name a repository and an operation. Ask for a new one."
 msgstr "В этой ссылке не указаны репозиторий и операция. Запросите новую."
+
+msgid "Permissions"
+msgstr "Разрешения"
+
+msgid "What this application can be asked to do, and what each permission means. The same table is published machine-readably in the application manifest."
+msgstr "Что этому приложению можно поручить и что означает каждое разрешение. Та же таблица публикуется машиночитаемо в манифесте приложения."
+
+msgid "This application"
+msgstr "Это приложение"
+
+msgid "Purpose"
+msgstr "Назначение"
+
+msgid "Base URL"
+msgstr "Базовый URL"
+
+msgid "Scopes"
+msgstr "Области"
+
+msgid "Scope"
+msgstr "Область"
+
+msgid "What it allows"
+msgstr "Что разрешает"
+
+msgid "Suggested holder"
+msgstr "Предлагаемый держатель"
+
+msgid "Risk"
+msgstr "Риск"
+
+msgid "Enforced on"
+msgstr "Применяется к"
+
+msgid "Related systems"
+msgstr "Связанные системы"
+
+msgid "Other applications"
+msgstr "Другие приложения"
+
+msgid "Not enumerated by this application"
+msgstr "Не перечисляются этим приложением"
+
+msgid "No related systems are configured."
+msgstr "Связанные системы не настроены."
+
+msgid "anonymous"
+msgstr "анонимный"
+
+msgid "operator"
+msgstr "оператор"
+
+msgid "agent"
+msgstr "агент"
+
+msgid "low"
+msgstr "низкий"
+
+msgid "medium"
+msgstr "средний"
+
+msgid "high"
+msgstr "высокий"
+
+msgid "Issuer"
+msgstr "Издатель"
+
+msgid "Sign-in"
+msgstr "Вход"
+
+msgid "Console"
+msgstr "Консоль"
