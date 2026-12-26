@@ -101,7 +101,7 @@ jobs:
         # resolves the same branches CI, the image and a developer use.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,local-identity]"
 
       - name: Lint
         run: ruff check src tests
@@ -178,7 +178,7 @@ jobs:
         # resolves the same branches CI, the image and a developer use.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,local-identity]"
 
       - name: Initialize the database schema
         # No migrations: the DDL is the single source of truth, so the schema
@@ -257,7 +257,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,local-identity]"
 
       - name: Run the standalone model tests
         # GHAT_TEST_PG_REQUIRED turns "no server" into a failure: a skip
