@@ -77,10 +77,11 @@ def _local_provider(settings: Any, *, local_identity: Any, directory: Any) -> Id
     if local is not None:
         try:
             login = LocalWebLogin(local=local, settings=settings)
-        except AttributeError:
-            # A test (or a script) may hand in an identity facade without the
-            # session half. The provider still verifies credentials; it simply
-            # has no browser surface to mount.
+        except (AttributeError, ImportError):
+            # A test may hand in an identity facade without the session half,
+            # and a deployment may select ``local`` before the optional
+            # ``rhosocial-user`` library is installed. The provider still
+            # verifies credentials; it simply has no browser surface to mount.
             login = None
     login_path = login.login_path if login is not None else ""
     return LocalIdentityProvider(

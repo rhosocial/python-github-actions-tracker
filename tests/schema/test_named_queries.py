@@ -346,7 +346,11 @@ def test_the_plan_applies_schema_extension_tables_indexes_then_partitions() -> N
     identity_steps = [
         plan.index(statement) for statement in plan if statement.module == LIBRARY_MODULE
     ]
-    assert max(identity_steps) < min(tracker_indexes)
+    if identity_steps:
+        # The optional identity library is not installed in every CI job; when
+        # it is, its tables (and indexes) sit between the tracker's tables and
+        # its indexes.
+        assert max(identity_steps) < min(tracker_indexes)
     last_table = max(plan.index(statement) for statement in table_calls)
     last_index = max(plan.index(statement) for statement in index_calls)
     first_partition = min(plan.index(statement) for statement in partition_calls)

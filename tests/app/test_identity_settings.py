@@ -463,6 +463,7 @@ def test_local_mode_builds_no_console_verifier_at_all(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One identity system: ``local`` has no JWKS cache to share."""
+    pytest.importorskip("rhosocial.user.identity.models")
     from rhosocial.github_actions_tracker.config import get_settings
     from rhosocial.github_actions_tracker.container import Container
 
