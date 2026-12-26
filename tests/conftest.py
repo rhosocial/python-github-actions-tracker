@@ -41,6 +41,7 @@ from rhosocial.github_actions_tracker.core.exceptions import GithubAPIError
 from rhosocial.github_actions_tracker.credentials import AsyncPatCredential
 from rhosocial.github_actions_tracker.models import (
     AsyncCaptureJob,
+    AsyncCredentialRepositoryCapability,
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncJob,
@@ -51,7 +52,9 @@ from rhosocial.github_actions_tracker.models import (
     AsyncRunAttempt,
     AsyncStep,
     AsyncStepLog,
+    AsyncTaskEvent,
     AsyncUserRepository,
+    AsyncUserTask,
     AsyncWebhookDelivery,
     AsyncWorkflow,
     AsyncWorkflowRun,
@@ -65,6 +68,7 @@ from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 _SESSION_BACKEND: AsyncPostgresBackend | None = None
 ASYNC_MODELS: tuple[type, ...] = (
     AsyncPatCredential,
+    AsyncCredentialRepositoryCapability,
     AsyncRepository,
     AsyncRepositoryBinding,
     AsyncRepoWebhookSecret,
@@ -80,6 +84,8 @@ ASYNC_MODELS: tuple[type, ...] = (
     AsyncGhatUser,
     AsyncGhatUserTombstone,
     AsyncCaptureJob,
+    AsyncUserTask,
+    AsyncTaskEvent,
 )
 
 
