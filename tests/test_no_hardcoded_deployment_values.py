@@ -42,9 +42,7 @@ class Constant:
     def mentions_cookie(self, name: str) -> bool:
         """Whether this constant looks like a cookie name, not a template key."""
         if not (
-            self.value == name
-            or self.value.startswith(f"{name}=")
-            or f"={name}" in self.value
+            self.value == name or self.value.startswith(f"{name}=") or f"={name}" in self.value
         ):
             return False
         return "cookie" in self.line.lower()
@@ -57,11 +55,7 @@ class SourceScan:
         self._path = path
 
     def modules(self) -> list[Path]:
-        return [
-            item
-            for item in self._path.rglob("*.py")
-            if "__pycache__" not in item.parts
-        ]
+        return [item for item in self._path.rglob("*.py") if "__pycache__" not in item.parts]
 
     def constants(self) -> list[Constant]:
         found: list[Constant] = []
@@ -118,12 +112,9 @@ class TestDeploymentValuesAreConfigurable:
             strays = [
                 constant.module
                 for constant in constants
-                if constant.mentions_cookie(name)
-                and not self.home(constant.module)
+                if constant.mentions_cookie(name) and not self.home(constant.module)
             ]
-            assert (
-                strays == []
-            ), f"{name} is hardcoded outside a settings module: {strays}"
+            assert strays == [], f"{name} is hardcoded outside a settings module: {strays}"
 
     def test_no_absolute_unencrypted_url_is_compiled_in(self) -> None:
         offenders = [

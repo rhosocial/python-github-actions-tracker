@@ -2867,5 +2867,3 @@ CONFIRMATION_TITLE = "Confirmation required"
 
 #: What ``row`` answers about the repository one window operation touched.
 WINDOW_ROW_KEYS = ("operation", "repository", "registered", "changed")
-
-

@@ -278,9 +278,7 @@ class WebhookController(DatabaseConnectionMixin):
             try:
                 result = await self.ping_webhook(repo.full_name)
             except GhatError as exc:  # noqa: BLE001 - one repo must not stop the rest
-                results.append(
-                    {"repository": repo.full_name, "state": "failed", "error": str(exc)}
-                )
+                results.append({"repository": repo.full_name, "state": "failed", "error": str(exc)})
                 continue
             results.append({"repository": repo.full_name, "state": "pinged", **result})
         return results

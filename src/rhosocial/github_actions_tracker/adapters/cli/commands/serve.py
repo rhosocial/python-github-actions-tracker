@@ -388,8 +388,7 @@ def _serve_many(
                                     task_store=AsyncUserTaskStore(
                                         database=database,
                                         base_url=(
-                                            settings.task_web_url
-                                            or f"http://127.0.0.1:{port}"
+                                            settings.task_web_url or f"http://127.0.0.1:{port}"
                                         ),
                                         ttl_seconds=settings.task_ttl_seconds,
                                     ),

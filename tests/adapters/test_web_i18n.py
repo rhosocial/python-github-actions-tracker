@@ -102,11 +102,7 @@ def _render(locale: str | None, *, prefix: str = "") -> str:
     }
     if locale is not None:
         context["locale"] = locale
-    return (
-        _environment(locale or DEFAULT_LOCALE)
-        .get_template("task.html")
-        .render(**context)
-    )
+    return _environment(locale or DEFAULT_LOCALE).get_template("task.html").render(**context)
 
 
 # -- resolution -------------------------------------------------------------

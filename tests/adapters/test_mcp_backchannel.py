@@ -165,8 +165,6 @@ def test_a_long_enough_session_budget_is_quiet(
     store = SimpleNamespace()
 
     with caplog.at_level("WARNING"):
-        mcp_server.create_mcp_app(
-            backchannel=True, session_idle_timeout=3600.0, task_store=store
-        )
+        mcp_server.create_mcp_app(backchannel=True, session_idle_timeout=3600.0, task_store=store)
 
     assert not [record for record in caplog.records if "outlast" in record.message]

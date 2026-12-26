@@ -68,9 +68,7 @@ def build_identity_provider(
     )
 
 
-def _local_provider(
-    settings: Any, *, local_identity: Any, directory: Any
-) -> IdentityProvider:
+def _local_provider(settings: Any, *, local_identity: Any, directory: Any) -> IdentityProvider:
     """The standalone suite: signed session, opaque tokens, session age."""
     from ..adapters.web.local_login import LocalWebLogin
 
@@ -95,9 +93,7 @@ def _local_provider(
     )
 
 
-def _console_provider(
-    settings: Any, *, identity_verifier: Any, directory: Any
-) -> IdentityProvider:
+def _console_provider(settings: Any, *, identity_verifier: Any, directory: Any) -> IdentityProvider:
     """The console suite: the shared Keycloak cookie and the JWKS verifier."""
     from rhosocial.agentplane.security.keycloak import AsyncKeycloakResolver, KeycloakConfig
 

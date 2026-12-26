@@ -27,9 +27,7 @@ from .validators import IdentityMixin
 __all__ = ["AsyncCredentialRepositoryCapability", "CredentialRepositoryCapability"]
 
 
-class CredentialRepositoryCapability(
-    IdentityMixin, UtcTimestampMixin, ActiveRecord
-):
+class CredentialRepositoryCapability(IdentityMixin, UtcTimestampMixin, ActiveRecord):
     """One credential's measured permission on one repository, sync twin."""
 
     __table_name__ = "ghat_credential_repository_capabilities"
@@ -61,8 +59,7 @@ class CredentialRepositoryCapability(
     ) -> CredentialRepositoryCapability | None:
         """Return the measured row for the pair, or ``None`` when unknown."""
         return cls.find_one(
-            (cls.c.credential_id == credential_id)
-            & (cls.c.repository_id == repository_id)
+            (cls.c.credential_id == credential_id) & (cls.c.repository_id == repository_id)
         )
 
     @classmethod
@@ -95,9 +92,7 @@ class CredentialRepositoryCapability(
         return row
 
 
-class AsyncCredentialRepositoryCapability(
-    IdentityMixin, UtcTimestampMixin, AsyncActiveRecord
-):
+class AsyncCredentialRepositoryCapability(IdentityMixin, UtcTimestampMixin, AsyncActiveRecord):
     """One credential's measured permission on one repository, async twin."""
 
     __table_name__ = "ghat_credential_repository_capabilities"
@@ -129,8 +124,7 @@ class AsyncCredentialRepositoryCapability(
     ) -> AsyncCredentialRepositoryCapability | None:
         """Return the measured row for the pair, or ``None`` when unknown."""
         return await cls.find_one(
-            (cls.c.credential_id == credential_id)
-            & (cls.c.repository_id == repository_id)
+            (cls.c.credential_id == credential_id) & (cls.c.repository_id == repository_id)
         )
 
     @classmethod

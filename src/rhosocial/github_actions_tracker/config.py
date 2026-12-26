@@ -416,9 +416,7 @@ class IdentitySettings:
         object.__setattr__(self, "jwks_uri", self.jwks_uri.strip())
         object.__setattr__(self, "resource", self.resource.strip().rstrip("/"))
         object.__setattr__(self, "public_url", self.public_url.strip().rstrip("/"))
-        object.__setattr__(
-            self, "rest_public_url", self.rest_public_url.strip().rstrip("/")
-        )
+        object.__setattr__(self, "rest_public_url", self.rest_public_url.strip().rstrip("/"))
         object.__setattr__(
             self,
             "access_cookie",

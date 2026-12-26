@@ -55,6 +55,11 @@ def test_ensure_database_creates_builds_and_cleans_up() -> None:
         backend = AsyncPostgresBackend(connection_config=config)
         await backend.connect()
         try:
+            # The dialect's feature gates (identity columns among them) come
+            # from the server version, exactly as the service path gets them
+            # from the pool; without this the renderer assumes a server too old
+            # for the DDL it is about to produce.
+            await backend.introspect_and_adapt()
             await Provisioning(backend.dialect, "").create_all(backend)
             rows = await backend.execute(
                 "SELECT to_regclass('ghat_repositories') IS NOT NULL AS table_exists"

@@ -202,15 +202,11 @@ def build_web_shell(
             or not isinstance(disabled, bool)
             or (reason is not None and not isinstance(reason, str))
         ):
-            return JSONResponse(
-                status_code=400, content={"error": "issuer, subject, disabled"}
-            )
+            return JSONResponse(status_code=400, content={"error": "issuer, subject, disabled"})
         directory = getattr(container, "directory", None)
         if directory is None:
             return JSONResponse(status_code=503, content={"error": "no directory"})
-        user = await directory.set_disabled(
-            issuer, subject, disabled=disabled, reason=reason
-        )
+        user = await directory.set_disabled(issuer, subject, disabled=disabled, reason=reason)
         return JSONResponse(
             status_code=200, content={"id": getattr(user, "id", None), "disabled": disabled}
         )

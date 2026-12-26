@@ -214,10 +214,14 @@ class TokenController(DatabaseConnectionMixin):
             if user_id is None:
                 credentials = await AsyncPatCredential.active().all()
             else:
-                credentials = await AsyncPatCredential.query().where(
-                    (AsyncPatCredential.c.user_id == user_id)
-                    & (AsyncPatCredential.c.is_active == True)  # noqa: E712 - ORM predicate
-                ).all()
+                credentials = (
+                    await AsyncPatCredential.query()
+                    .where(
+                        (AsyncPatCredential.c.user_id == user_id)
+                        & (AsyncPatCredential.c.is_active == True)  # noqa: E712 - ORM predicate
+                    )
+                    .all()
+                )
             credential_ids = [credential.id for credential in credentials if credential.id]
             if not credential_ids:
                 return answer
