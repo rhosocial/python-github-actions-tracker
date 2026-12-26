@@ -85,6 +85,17 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      - name: Authorise sibling clones
+        # The design-system repository is private; pyproject.toml names every
+        # sibling as git+https, and this rewrite supplies the credential pip's
+        # own clone would otherwise have to prompt for.
+        env:
+          SIBLING_TOKEN: ${{ secrets.WEBUI_CHECKOUT_TOKEN }}
+        run: |
+          if [ -n "$SIBLING_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+
       - name: Install dependencies
         # Siblings are declared as git+https in pyproject.toml, so one install
         # resolves the same branches CI, the image and a developer use.
@@ -150,6 +161,17 @@ jobs:
           python-version: '3.15'
           cache: pip
           cache-dependency-path: pyproject.toml
+
+      - name: Authorise sibling clones
+        # The design-system repository is private; pyproject.toml names every
+        # sibling as git+https, and this rewrite supplies the credential pip's
+        # own clone would otherwise have to prompt for.
+        env:
+          SIBLING_TOKEN: ${{ secrets.WEBUI_CHECKOUT_TOKEN }}
+        run: |
+          if [ -n "$SIBLING_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Install dependencies
         # Siblings are declared as git+https in pyproject.toml, so one install
@@ -220,6 +242,17 @@ jobs:
           python-version: '3.15'
           cache: pip
           cache-dependency-path: pyproject.toml
+
+      - name: Authorise sibling clones
+        # The design-system repository is private; pyproject.toml names every
+        # sibling as git+https, and this rewrite supplies the credential pip's
+        # own clone would otherwise have to prompt for.
+        env:
+          SIBLING_TOKEN: ${{ secrets.WEBUI_CHECKOUT_TOKEN }}
+        run: |
+          if [ -n "$SIBLING_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Install dependencies
         run: |
