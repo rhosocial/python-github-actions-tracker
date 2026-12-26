@@ -21,6 +21,11 @@ from rhosocial.agentplane.errors import ConfigurationError
 from rhosocial.github_actions_tracker.adapters.mcp import server as mcp_server
 from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES, TOOL_SCOPES
 
+# These cases assemble the standalone identity, which is an optional library.
+# Without it a local deployment refuses to serve (correctly), and the transport
+# flags cannot be observed here; the module runs wherever the extra is installed.
+pytest.importorskip("rhosocial.user")
+
 
 class _Inner:
     """A stand-in for the ASGI app the library returns."""
