@@ -73,7 +73,11 @@ class TrackerManifest:
         "ghat.jobs:read": {"en": "Read jobs", "zh_CN": "读取作业"},
         "ghat.logs:read": {"en": "Read logs", "zh_CN": "读取日志"},
         "ghat.credentials:write": {"en": "Rotate stored credentials", "zh_CN": "轮换存储的凭据"},
-        "ghat.delegated:read": {"en": "Observe delegated links", "zh_CN": "查看委托链接"},
+        "ghat.tasks:write": {
+            "en": "Ask a person to perform one task",
+            "zh_CN": "请求人执行一项任务",
+        },
+        "ghat.tasks:read": {"en": "Read a task's state", "zh_CN": "读取任务状态"},
         "ghat.admin:admin": {"en": "Administer the service", "zh_CN": "管理服务"},
     }
 

@@ -640,6 +640,23 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
   （应用暴露 `GET /api/v1/tasks` 返回类型化行），console 只读、只渲染、只外链，执行永远发生
   在应用页面上。
 
+## 权限申告（强制）
+
+应用定义权限，就必须同时申告权限。两份申告缺一不可，且同源：
+
+1. **机器可读**：`TrackerManifest.permissions` 由 `SCOPES` 生成；新增 scope 必须同时补
+   `PERMISSION_LABELS`（en / zh_CN），否则该权限在汇总里只剩一个裸名字。
+2. **人类可读**：管理面提供 `/admin/permissions`，由同一张 scope 表与工具映射生成：
+   - 本应用（id、目的、公开基址）；
+   - 每条 scope：名字、允许什么、建议持有人（匿名 / 用户 / 操作员 / Agent）、风险等级、
+     生效的工具与路由；
+   - 关联系统（身份发行者、登录入口、console，来自身份块，空则不显示）；
+   - 其它领域应用：仅当部署提供注册表时以只读投影展示，否则明说本应用不枚举。
+3. **守护**：测试断言每条 scope 有申告、每个工具映射到已申告的 scope、申告无孤儿条目；
+   页面按静态渲染验证（六语言、RTL）。
+4. **部署一致**：Keycloak realm 的 client scopes 由各应用申告生成，不在 realm 或部署脚本里
+   手写第二份。
+
 ## 技术栈
 
 - **ORM**: rhosocial-activerecord（PostgreSQL 后端）
