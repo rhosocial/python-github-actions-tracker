@@ -27,13 +27,16 @@ classifiers = [
 ]
 
 dependencies = [
-    "rhosocial-activerecord",
+    # Siblings are referenced by git+https, never by a local path: CI, the
+    # image build and a developer machine then resolve the same branch.
+    "rhosocial-activerecord @ git+https://github.com/rhosocial/python-activerecord.git@feature/backend-suggestions",
+    "rhosocial-activerecord-postgres @ git+https://github.com/rhosocial/python-activerecord-postgres.git@feature/backend-suggestions",
     # MCP transport and identity seams live in the framework's [mcp] extra,
     # which also brings the SDK, PyJWT and httpx.
-    "rhosocial-agentplane[mcp]>=0.0.1.dev1",
+    "rhosocial-agentplane[mcp] @ git+https://github.com/rhosocial/python-agentplane.git@main",
     # The shared design tokens and element styles every RhoSocial web surface
     # loads; this project only keeps its own layout and components on top.
-    "rhosocial-webui",
+    "rhosocial-webui @ git+https://github.com/rhosocial/agentplane-webui.git@main",
     "httpx2>=2.10.0",
     "fastapi>=0.115.0",
     "uvicorn>=0.31.1",
@@ -57,7 +60,7 @@ rhosocial-github-actions-tracker-db = "rhosocial.github_actions_tracker.adapters
 # The standalone identity ``local`` mode runs on. It is deliberately not a hard
 # dependency: an ``agentplane`` deployment never imports it, and a ``local``
 # deployment installs it (from its source tree until it is published).
-local-identity = ["rhosocial-user"]
+local-identity = ["rhosocial-user @ git+https://github.com/rhosocial/python-user.git@main"]
 dev = [
     "pytest",
     "pytest-asyncio",

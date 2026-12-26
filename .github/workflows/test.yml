@@ -78,32 +78,6 @@ jobs:
       - name: Check out this repository
         uses: actions/checkout@v4
 
-      - name: Check out the core library
-        # The feature line the image installs; the column-constraint work the
-        # models depend on is merged into it.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-activerecord
-          ref: feature/backend-suggestions
-          path: .deps/python-activerecord
-
-      - name: Check out the Postgres backend
-        # Same feature line the image installs; the two must move together.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-activerecord-postgres
-          ref: feature/backend-suggestions
-          path: .deps/python-activerecord-postgres
-
-      - name: Check out the agentplane framework
-        # The Controller/Action framework this service migrates onto (public).
-        # `ref` is the migration branch until it merges into main.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-agentplane
-          ref: main
-          path: .deps/python-agentplane
-
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
@@ -112,14 +86,10 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
-        # Siblings first: this project's requirements resolve against them, and
-        # installing itself first would send pip to PyPI for versions that are
-        # not published there.
+        # Siblings are declared as git+https in pyproject.toml, so one install
+        # resolves the same branches CI, the image and a developer use.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .deps/python-activerecord
-          python -m pip install -e .deps/python-activerecord-postgres
-          python -m pip install -e ".deps/python-agentplane[mcp]"
           python -m pip install -e ".[dev]"
 
       - name: Lint
@@ -174,32 +144,6 @@ jobs:
       - name: Check out this repository
         uses: actions/checkout@v4
 
-      - name: Check out the core library
-        # The feature line the image installs; the column-constraint work the
-        # models depend on is merged into it.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-activerecord
-          ref: feature/backend-suggestions
-          path: .deps/python-activerecord
-
-      - name: Check out the Postgres backend
-        # Same feature line the image installs; the two must move together.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-activerecord-postgres
-          ref: feature/backend-suggestions
-          path: .deps/python-activerecord-postgres
-
-      - name: Check out the agentplane framework
-        # The Controller/Action framework this service migrates onto (public).
-        # `ref` is the migration branch until it merges into main.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-agentplane
-          ref: main
-          path: .deps/python-agentplane
-
       - name: Set up Python 3.15
         uses: actions/setup-python@v5
         with:
@@ -208,14 +152,10 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
-        # Siblings first: this project's requirements resolve against them, and
-        # installing itself first would send pip to PyPI for versions that are
-        # not published there.
+        # Siblings are declared as git+https in pyproject.toml, so one install
+        # resolves the same branches CI, the image and a developer use.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .deps/python-activerecord
-          python -m pip install -e .deps/python-activerecord-postgres
-          python -m pip install -e ".deps/python-agentplane[mcp]"
           python -m pip install -e ".[dev]"
 
       - name: Initialize the database schema
@@ -274,29 +214,6 @@ jobs:
       - name: Check out this repository
         uses: actions/checkout@v4
 
-      - name: Check out the core library
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-activerecord
-          ref: feature/backend-suggestions
-          path: .deps/python-activerecord
-
-      - name: Check out the Postgres backend
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-activerecord-postgres
-          ref: feature/backend-suggestions
-          path: .deps/python-activerecord-postgres
-
-      - name: Check out the agentplane framework
-        # The Controller/Action framework this service migrates onto (public).
-        # `ref` is the migration branch until it merges into main.
-        uses: actions/checkout@v4
-        with:
-          repository: rhosocial/python-agentplane
-          ref: main
-          path: .deps/python-agentplane
-
       - name: Set up Python 3.15
         uses: actions/setup-python@v5
         with:
@@ -307,9 +224,6 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .deps/python-activerecord
-          python -m pip install -e .deps/python-activerecord-postgres
-          python -m pip install -e ".deps/python-agentplane[mcp]"
           python -m pip install -e ".[dev]"
 
       - name: Run the standalone model tests
