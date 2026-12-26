@@ -163,13 +163,14 @@ class AsyncUserTaskStore(DatabaseConnectionMixin):
         subject: str | None,
         detail: dict[str, Any] | None = None,
     ) -> None:
-        await AsyncTaskEvent(
-            token=token,
-            event=event,
-            at=_now(),
-            subject=subject,
-            detail=detail,
-        ).save()
+        async with self.connection():
+            await AsyncTaskEvent(
+                token=token,
+                event=event,
+                at=_now(),
+                subject=subject,
+                detail=detail,
+            ).save()
 
     # -- create / read ---------------------------------------------------------
 
