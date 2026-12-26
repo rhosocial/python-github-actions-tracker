@@ -90,7 +90,7 @@ jobs:
         # sibling as git+https, and this rewrite supplies the credential pip's
         # own clone would otherwise have to prompt for.
         env:
-          SIBLING_TOKEN: ${{ secrets.WEBUI_CHECKOUT_TOKEN }}
+          SIBLING_TOKEN: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
         run: |
           if [ -n "$SIBLING_TOKEN" ]; then
             git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
@@ -167,7 +167,7 @@ jobs:
         # sibling as git+https, and this rewrite supplies the credential pip's
         # own clone would otherwise have to prompt for.
         env:
-          SIBLING_TOKEN: ${{ secrets.WEBUI_CHECKOUT_TOKEN }}
+          SIBLING_TOKEN: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
         run: |
           if [ -n "$SIBLING_TOKEN" ]; then
             git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
@@ -248,7 +248,7 @@ jobs:
         # sibling as git+https, and this rewrite supplies the credential pip's
         # own clone would otherwise have to prompt for.
         env:
-          SIBLING_TOKEN: ${{ secrets.WEBUI_CHECKOUT_TOKEN }}
+          SIBLING_TOKEN: ${{ secrets.RHOSOCIAL_READ_TOKEN }}
         run: |
           if [ -n "$SIBLING_TOKEN" ]; then
             git config --global url."https://x-access-token:${SIBLING_TOKEN}@github.com/".insteadOf "https://github.com/"
