@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 
 def format_output(data: Any, fmt: str = "text", verbose: bool = False) -> str:
     """Format output data.
@@ -88,43 +90,134 @@ def _format_table(data: list[dict[str, Any]], verbose: bool) -> str:
     return "\n".join([header, separator] + rows)
 
 
-def format_trigger_result(result: dict[str, Any], fmt: str = "text") -> str:
+class TriggeredJobView(BaseModel):
+    """One job a selective re-run selected.
+
+    ``conclusion`` is the conclusion the job had when it was selected, which is
+    why it defaults to ``failed``: the field only exists because that job did
+    not pass.
+    """
+
+    name: str = ""
+    conclusion: str = "failed"
+
+
+class TriggerResultView(BaseModel):
+    """A trigger or re-run answer, as the CLI prints it.
+
+    A view rather than a dictionary: the fields are declared once, so the text
+    formatter reads attributes and a misspelled name is a construction error
+    rather than a missing line of output.
+    """
+
+    run_id: int
+    status: str = "queued"
+    message: str = ""
+    html_url: str = ""
+    attempt: int | None = None
+    #: ``False`` when ``if_absent`` returned a run this service did not start.
+    dispatched: bool = True
+    #: Only a selective re-run fills this: what this service selected, which is
+    #: not the whole set GitHub will start (dependencies are re-run too).
+    reran_jobs: list[TriggeredJobView] = Field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        """The wire form: the fields this caller filled, and nothing else.
+
+        A trigger and a re-run answer different questions, so their payloads
+        differ; ``exclude_unset`` keeps each answer to what it projected instead
+        of padding both with the other's defaults.
+        """
+        return self.model_dump(mode="json", exclude_unset=True)
+
+
+class RunStatusJobView(BaseModel):
+    """One job of a run, as the status and latest commands list it."""
+
+    name: str = ""
+    status: str = ""
+    conclusion: str | None = None
+
+
+class RunTimingsView(BaseModel):
+    """How long an execution took, as ``Timings.as_dict()`` reports it."""
+
+    job_span_seconds: float | None = None
+    queue_seconds: float | None = None
+    succeeded_job_span_seconds: float | None = None
+
+
+class RunStatusView(BaseModel):
+    """A run's status, as the CLI prints it.
+
+    Shared by the legacy ``status`` command and the agentplane action, and by
+    ``latest``: the same declared shape, so the text and JSON renderings cannot
+    drift between the surfaces that answer with it.
+    """
+
+    run_id: int
+    status: str = "queued"
+    run_number: int | None = None
+    conclusion: str | None = None
+    branch: str = ""
+    commit_sha: str = ""
+    commit_message: str = ""
+    actor: str = ""
+    created_at: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+    html_url: str = ""
+    duration_seconds: float | None = None
+    timings: RunTimingsView = Field(default_factory=RunTimingsView)
+    jobs: list[RunStatusJobView] = Field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        """The wire form: the fields this caller filled, and nothing else.
+
+        ``status`` and ``latest`` project different columns of the same run, so
+        their payloads differ; ``exclude_unset`` keeps each one's shape to what
+        it actually projected instead of padding it with the other's defaults.
+        """
+        return self.model_dump(mode="json", exclude_unset=True)
+
+
+def format_trigger_result(result: TriggerResultView, fmt: str = "text") -> str:
     """Format trigger workflow result."""
     if fmt == "json":
-        return json.dumps(result, indent=2)
+        return json.dumps(result.as_dict(), indent=2)
 
     lines = [
-        f"Run ID: {result['run_id']}",
-        f"Status: {result['status']}",
-        f"Message: {result['message']}",
+        f"Run ID: {result.run_id}",
+        f"Status: {result.status}",
+        f"Message: {result.message}",
     ]
-    if result.get("html_url"):
-        lines.append(f"URL: {result['html_url']}")
+    if result.html_url:
+        lines.append(f"URL: {result.html_url}")
     # Only a selective re-run fills this: the list is what this service selected,
     # and GitHub also re-runs the jobs those depend on.
-    for job in result.get("reran_jobs") or []:
-        lines.append(f"Re-running: {job['name']} ({job.get('conclusion', 'failed')})")
+    for job in result.reran_jobs:
+        lines.append(f"Re-running: {job.name} ({job.conclusion})")
     return "\n".join(lines)
 
 
-def format_run_status(status: dict[str, Any], fmt: str = "text") -> str:
+def format_run_status(status: RunStatusView, fmt: str = "text") -> str:
     """Format run status."""
     if fmt == "json":
-        return json.dumps(status, indent=2, default=str)
+        return json.dumps(status.as_dict(), indent=2)
 
     lines = [
-        f"Run ID: {status['run_id']}",
-        f"Status: {status['status']}",
+        f"Run ID: {status.run_id}",
+        f"Status: {status.status}",
     ]
-    if status.get("conclusion"):
-        lines.append(f"Conclusion: {status['conclusion']}")
-    if status.get("branch"):
-        lines.append(f"Branch: {status['branch']}")
-    if status.get("duration_seconds"):
-        lines.append(f"Duration: {status['duration_seconds']}s")
-    if status.get("jobs"):
+    if status.conclusion:
+        lines.append(f"Conclusion: {status.conclusion}")
+    if status.branch:
+        lines.append(f"Branch: {status.branch}")
+    if status.duration_seconds:
+        lines.append(f"Duration: {status.duration_seconds}s")
+    if status.jobs:
         lines.append("")
         lines.append("Jobs:")
-        for job in status["jobs"]:
-            lines.append(f"  - {job['name']}: {job['status']} ({job.get('conclusion', 'N/A')})")
+        for job in status.jobs:
+            lines.append(f"  - {job.name}: {job.status} ({job.conclusion or 'N/A'})")
     return "\n".join(lines)

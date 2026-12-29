@@ -71,7 +71,16 @@ class _Status:
 
 
 def _container() -> SimpleNamespace:
-    return SimpleNamespace(repository=_Repositories(), token=_Tokens(), status=_Status())
+    return SimpleNamespace(
+        repository=_Repositories(),
+        token=_Tokens(),
+        status=_Status(),
+        # Declared optional on ``Container``; mirrored so ``ci_status`` asks
+        # directly instead of probing for attributes.
+        database=None,
+        capture_queue=None,
+        capacity=None,
+    )
 
 
 class _RepositoriesForListing:

@@ -89,6 +89,11 @@ def _container(directory: UserDirectoryController) -> SimpleNamespace:
         token=make_token_service(),
         status=_Status(),
         directory=directory,
+        # Declared optional on ``Container``; a double mirrors it so the tool
+        # reads a value instead of probing for an attribute.
+        database=None,
+        capture_queue=None,
+        capacity=None,
     )
 
 

@@ -424,7 +424,16 @@ def test_ci_status_reports_what_the_services_say(monkeypatch) -> None:
                 push_channel="unknown",
             )
 
-    container = SimpleNamespace(repository=_Repositories(), token=_Tokens(), status=_Status())
+    # The declared optional fields of ``Container``: a test double mirrors it so
+    # ``ci_status`` can ask for them directly.
+    container = SimpleNamespace(
+        repository=_Repositories(),
+        token=_Tokens(),
+        status=_Status(),
+        database=None,
+        capture_queue=None,
+        capacity=None,
+    )
 
     # The registry decorator is the only thing the tool needs from the server.
     class _Recorder:
@@ -524,7 +533,12 @@ def test_ci_status_storage_is_the_advisor_answer_verbatim(monkeypatch) -> None:
         return asyncio.run(recorder.registered["ci_status"](include_repositories=False))
 
     built = SimpleNamespace(
-        repository=_Repositories(), token=_Tokens(), status=_Status(), capacity=_Advisor()
+        repository=_Repositories(),
+        token=_Tokens(),
+        status=_Status(),
+        capacity=_Advisor(),
+        database=None,
+        capture_queue=None,
     )
     payload = _payload(built)
 
@@ -533,7 +547,14 @@ def test_ci_status_storage_is_the_advisor_answer_verbatim(monkeypatch) -> None:
     assert payload["storage"]["runs_added_last_day"] == 1
     assert payload["storage"]["trgm_installed"] is True
 
-    unwired = SimpleNamespace(repository=_Repositories(), token=_Tokens(), status=_Status())
+    unwired = SimpleNamespace(
+        repository=_Repositories(),
+        token=_Tokens(),
+        status=_Status(),
+        database=None,
+        capture_queue=None,
+        capacity=None,
+    )
     assert _payload(unwired)["storage"] is None
 
 

@@ -26,7 +26,7 @@ unaware of any provider's columns.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from typing import Any
 
 from .model import (
     CORE_SCHEMA,
@@ -86,7 +86,7 @@ def schema_identifier(name: str) -> str | None:
     return name
 
 
-async def missing_tables(backend) -> tuple[str, ...]:
+async def missing_tables(backend: Any, *, schema: str) -> tuple[str, ...]:
     """Return the tables of this schema that the connected database lacks.
 
     This is the first-boot test used by the container's init.d runner and by
@@ -96,13 +96,26 @@ async def missing_tables(backend) -> tuple[str, ...]:
 
     A read, and only a read: the boot path must be able to answer without
     creating anything, so that DDL stays a deploy decision.
+
+    The catalogue is read through the backend's introspector -- its typed
+    ``TableListQueryStatement``, rendered by the PostgreSQL dialect -- rather
+    than a statement spelled here. A hand-written ``information_schema`` query
+    would be a second definition of "what tables exist", and the one thing this
+    application may not write itself is SQL.
+
+    Args:
+        backend: The connected PostgreSQL backend whose catalogue is read.
+        schema: The schema this deployment placed its tables in; empty asks the
+            backend's own default schema (``public`` unless configured). It is
+            spelled by the same :func:`schema_identifier` the deploy uses, so the
+            boot check and ``db init`` cannot disagree about where the tables
+            live.
+
+    Raises:
+        UnsupportedFeatureError: This backend does not do table introspection.
     """
-    result = await backend.execute(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()"
-    )
     present = {
-        (next(iter(row.values())) if isinstance(row, Mapping) else row[0])
-        for row in (result.data or [])
+        table.name for table in await backend.introspector.list_tables(schema=schema or None)
     }
     # The standalone identity's tables are part of this deployment's schema
     # whenever the optional library is installed, so a local login that cannot

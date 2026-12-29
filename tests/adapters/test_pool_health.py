@@ -59,4 +59,5 @@ def test_a_fully_checked_out_pool_is_reported_as_saturation() -> None:
 
 
 def test_no_database_means_no_pool_section() -> None:
-    assert _pool_payload(SimpleNamespace()) is None
+    """``Container.database`` is declared as optional: ``None`` is the answer."""
+    assert _pool_payload(SimpleNamespace(database=None)) is None

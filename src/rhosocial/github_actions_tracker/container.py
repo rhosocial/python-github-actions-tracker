@@ -479,11 +479,15 @@ class Container:
         """
         if self.database is None:
             return "not checked (no database)"
-        from .schema import missing_tables
+        from .schema import missing_tables, schema_identifier
 
+        # The schema the deploy placed its tables in, spelled the same way
+        # provisioning spells it: `schema_identifier` answers `None` for
+        # `public`, and `missing_tables` reads the backend's default then.
+        schema = schema_identifier(self.settings.database.schema_name) or ""
         try:
             async with self.database.connection() as backend:
-                missing = await missing_tables(backend)
+                missing = await missing_tables(backend, schema=schema)
         except Exception as exc:  # noqa: BLE001 - a degraded start is still a start
             logger.warning("Could not read the schema state: %s: %s", type(exc).__name__, exc)
             return f"unknown ({type(exc).__name__})"

@@ -207,6 +207,11 @@ def _container(directory) -> SimpleNamespace:  # noqa: ANN001
         repository=_Repositories(),
         status=_Status(),
         directory=directory,
+        # Declared optional on ``Container``, and ``None`` is the answer for a
+        # process with no database, queue or capacity reader.
+        database=None,
+        capture_queue=None,
+        capacity=None,
     )
 
 

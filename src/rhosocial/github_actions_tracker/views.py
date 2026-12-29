@@ -589,6 +589,37 @@ class BindingSummary:
     anonymous: int = 0
 
 
+class WebhookStatusView(BaseModel):
+    """What is registered for one repository's webhook -- never the secret.
+
+    A status read answers "is there a key, and where does it stand", not "what
+    is the key": the value is shown exactly once (``reveal_secret``) and has no
+    field here to travel in. ``state`` / ``webhook_id`` / ``pending`` are only
+    meaningful once ``configured``; when nothing is registered, ``hint`` says
+    what to run instead.
+    """
+
+    repository: str
+    configured: bool = False
+    #: ``pushed`` (GitHub's hook holds it) / ``pending_user`` (it still has to
+    #: be pasted in) / ``unknown``. Never a copy of the secret itself.
+    state: str = ""
+    webhook_id: int | None = None
+    pending: bool = False
+    updated_at: datetime | None = None
+    hint: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        """The wire form: only the fields this read actually filled.
+
+        The unconfigured answer is "no key, here is what to run" and the
+        configured one is "here is the hook's state"; ``exclude_unset`` keeps
+        each answer to what it read instead of padding it with the other's
+        empty columns.
+        """
+        return self.model_dump(mode="json", exclude_unset=True)
+
+
 #: ``StreamHealth.last_at`` never existed / the value is not known yet.
 PUSH_CHANNEL_UNKNOWN = "unknown"
 #: ``StatusSnapshot.push_channel``: a delivery arrived within the last hour.

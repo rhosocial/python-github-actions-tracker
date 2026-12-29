@@ -59,7 +59,7 @@ async def run(args: argparse.Namespace, container: Any) -> None:
         print(format_output({"webhooks": results}, args.format, args.verbose))
     elif args.webhook_command == "status":
         data = await container.repository.webhook_status(args.name)
-        print(format_output(data, args.format, args.verbose))
+        print(format_output(data.as_dict(), args.format, args.verbose))
     elif args.webhook_command == "rotate-secret":
         record = await container.repository.rotate_secret(
             args.name, create_webhook=getattr(args, "create_hook", False)

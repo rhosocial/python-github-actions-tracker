@@ -1,18 +1,22 @@
 # tests/app/test_schema_state.py
 """The first-boot test used by the init.d runner.
 
-``missing_tables`` must answer from the catalog alone -- no DDL, no writes --
-because the entrypoint calls it on every start to decide whether this is the
-first boot. Both row shapes the backends can return are accepted, and the
-optional standalone identity's tables count too when the library is installed:
-a local deployment whose ``users`` table is absent cannot sign anyone in.
+``missing_tables`` must answer from the catalogue alone -- no DDL, no writes,
+no statement of its own -- because the entrypoint calls it on every start to
+decide whether this is the first boot. The catalogue is read through the
+backend's typed introspector (``list_tables``), which is why the fake here has
+an introspector and no ``execute``: a raw ``information_schema`` query would be
+a second definition of "what tables exist".
+
+The schema is named by the caller, spelled by the same ``schema_identifier`` the
+deploy uses, so the boot check and ``db init`` cannot disagree about where the
+tables live.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Any
 
 from rhosocial.github_actions_tracker.schema import TABLES, missing_tables
 from rhosocial.github_actions_tracker.schema.identity import IdentityTables
@@ -22,41 +26,53 @@ from rhosocial.github_actions_tracker.schema.identity import IdentityTables
 EXPECTED = (*TABLES, *IdentityTables.table_names())
 
 
-class _Result:
-    def __init__(self, data: Sequence[Any]) -> None:
-        self.data = data
+class _Table:
+    """One catalogue row, as ``IntrospectionTableInfo`` exposes it."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class _Introspector:
+    """Minimal stand-in: records the schema it was asked about."""
+
+    def __init__(self, names: Sequence[str]) -> None:
+        self.names = names
+        self.schemas: list[str | None] = []
+
+    async def list_tables(self, schema: str | None = None):  # noqa: ANN202
+        self.schemas.append(schema)
+        return [_Table(name) for name in self.names]
 
 
 class _Backend:
-    """Minimal stand-in: records the statement and returns fixed rows."""
+    """Minimal stand-in: an introspector, and nothing that writes SQL."""
 
-    def __init__(self, rows: Sequence[Any]) -> None:
-        self.rows = rows
-        self.statements: list[str] = []
-
-    async def execute(self, statement: str) -> _Result:
-        self.statements.append(statement)
-        return _Result(self.rows)
+    def __init__(self, names: Sequence[str]) -> None:
+        self.introspector = _Introspector(names)
 
 
 def test_a_complete_schema_has_nothing_missing() -> None:
-    backend = _Backend([(name,) for name in EXPECTED])
+    backend = _Backend(EXPECTED)
 
-    assert asyncio.run(missing_tables(backend)) == ()
-    assert "information_schema.tables" in backend.statements[0]
+    assert asyncio.run(missing_tables(backend, schema="ghat")) == ()
+    # The schema the deployment configured is the one that was read.
+    assert backend.introspector.schemas == ["ghat"]
+
+
+def test_the_public_schema_asks_the_backends_own_default() -> None:
+    """``schema_identifier`` answers ``None`` for ``public``, so the caller passes ''."""
+    backend = _Backend(EXPECTED)
+
+    assert asyncio.run(missing_tables(backend, schema="")) == ()
+    assert backend.introspector.schemas == [None]
 
 
 def test_partial_schemas_are_reported_in_full() -> None:
     present = [name for name in EXPECTED if name != "ghat_pat_credentials"]
-    backend = _Backend([(name,) for name in present])
+    backend = _Backend(present)
 
-    assert asyncio.run(missing_tables(backend)) == ("ghat_pat_credentials",)
-
-
-def test_mapping_rows_are_accepted() -> None:
-    backend = _Backend([{"table_name": name} for name in EXPECTED])
-
-    assert asyncio.run(missing_tables(backend)) == ()
+    assert asyncio.run(missing_tables(backend, schema="ghat")) == ("ghat_pat_credentials",)
 
 
 def test_a_missing_identity_table_is_reported() -> None:
@@ -64,6 +80,6 @@ def test_a_missing_identity_table_is_reported() -> None:
     if not IdentityTables.table_names():
         return
     present = [name for name in EXPECTED if name != "local_tokens"]
-    backend = _Backend([(name,) for name in present])
+    backend = _Backend(present)
 
-    assert asyncio.run(missing_tables(backend)) == ("local_tokens",)
+    assert asyncio.run(missing_tables(backend, schema="ghat")) == ("local_tokens",)

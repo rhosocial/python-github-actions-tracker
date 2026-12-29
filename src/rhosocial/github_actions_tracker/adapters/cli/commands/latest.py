@@ -7,7 +7,7 @@ import argparse
 from typing import Any
 
 from ...common.errors import GhatError
-from ..formatters import format_run_status
+from ..formatters import RunStatusView, format_run_status
 
 
 async def run(args: argparse.Namespace, container: Any) -> None:
@@ -36,20 +36,20 @@ async def run(args: argparse.Namespace, container: Any) -> None:
         return
 
     output = format_run_status(
-        {
-            "run_id": record.run_id,
-            "run_number": record.run_number,
-            "status": record.status,
-            "conclusion": record.conclusion,
-            "branch": record.branch,
-            "commit_sha": record.commit_sha,
-            "commit_message": record.commit_message,
-            "actor": record.actor,
-            "created_at": record.created_at.isoformat() if record.created_at else None,
-            "started_at": record.started_at.isoformat() if record.started_at else None,
-            "completed_at": record.completed_at.isoformat() if record.completed_at else None,
-            "html_url": record.html_url,
-        },
+        RunStatusView(
+            run_id=record.run_id,
+            run_number=record.run_number,
+            status=record.status,
+            conclusion=record.conclusion,
+            branch=record.branch,
+            commit_sha=record.commit_sha,
+            commit_message=record.commit_message,
+            actor=record.actor,
+            created_at=record.created_at.isoformat() if record.created_at else None,
+            started_at=record.started_at.isoformat() if record.started_at else None,
+            completed_at=record.completed_at.isoformat() if record.completed_at else None,
+            html_url=record.html_url,
+        ),
         args.format,
     )
     print(output)

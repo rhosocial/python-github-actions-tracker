@@ -70,6 +70,13 @@ def fake_rest_container(**overrides: Any) -> SimpleNamespace:
         "repository": SimpleNamespace(),
         "trigger": SimpleNamespace(),
         "local_identity": AcceptingLocalIdentity(),
+        # ``Container`` declares these three as optional, and ``None`` is its
+        # answer when a given process has no database, no capture queue and no
+        # capacity reader. Mirrored here so a tool that asks for them directly
+        # reads a value instead of a missing attribute.
+        "database": None,
+        "capture_queue": None,
+        "capacity": None,
     }
     services.update(overrides)
     return SimpleNamespace(**services)

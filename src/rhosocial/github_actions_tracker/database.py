@@ -57,7 +57,7 @@ from .models import (
 )
 
 
-def _startup_options(settings: Any) -> dict[str, str]:
+def _startup_options(settings: Settings) -> dict[str, str]:
     """The libpq `options` this application connects with.
 
     Pure function over settings, so the mapping is testable without a server.
@@ -65,7 +65,7 @@ def _startup_options(settings: Any) -> dict[str, str]:
     database that still lives in ``public`` keeps the server's default.
     """
     options = {"timezone": "UTC"}
-    schema = str(getattr(settings.database, "schema_name", "") or "").strip()
+    schema = str(settings.database.schema_name or "").strip()
     if schema and schema != "public":
         options["search_path"] = f"{schema},public"
     return options
@@ -172,9 +172,57 @@ class Database:
         )
         return cls(pool, resolved)
 
+    @classmethod
+    async def probe(cls, settings: Settings, *, connect_timeout: float = 5.0) -> None:
+        """Prove the database answers, through the same pool the process uses.
+
+        The startup preflight in ``serve`` needs one answer -- "can this
+        instance reach its database" -- before uvicorn owns startup, so a failure
+        is one actionable line instead of a lifespan traceback. It borrows a real
+        pooled connection rather than constructing a backend of its own: the
+        coordinates come from :meth:`connection_config`, one code path, and a
+        direct backend here would be a second way to spell them.
+
+        Two bounds keep it from hanging: ``min_size=0`` leaves nothing to warm,
+        so the pool does not spend the driver's own long connect timeout on
+        connections before the probe even starts, and ``connect_timeout`` pins
+        that driver timeout. The pool is closed whatever the outcome -- this
+        object is not the one the listeners will use.
+
+        Raises:
+            TimeoutError: No connection and answer within ``connect_timeout``.
+            Exception: Whatever the driver raised -- unreachable host, refused
+                credentials, an unknown database.
+        """
+        pool = await AsyncBackendPool.create(
+            PoolConfig(
+                min_size=0,
+                max_size=1,
+                timeout=connect_timeout,
+                backend_factory=lambda: AsyncPostgresBackend(
+                    connection_config=cls.connection_config(
+                        settings, connect_timeout=connect_timeout
+                    )
+                ),
+            )
+        )
+        database = cls(pool, settings)
+        try:
+            await database.ping(timeout=connect_timeout)
+        finally:
+            await database.close()
+
     @staticmethod
-    def connection_config(settings: Settings) -> PostgresConnectionConfig:
-        """The psycopg coordinates of one settings object."""
+    def connection_config(
+        settings: Settings, *, connect_timeout: float | None = None
+    ) -> PostgresConnectionConfig:
+        """The psycopg coordinates of one settings object.
+
+        ``connect_timeout`` is how long the driver may spend establishing a
+        connection. It is normally unset -- the pool is the long-lived one and
+        libpq's own default is fine -- and is pinned by the startup preflight,
+        which must not spend minutes deciding that a host is unreachable.
+        """
         db = settings.database
         return TrackerConnectionConfig(
             host=db.host,
@@ -183,6 +231,7 @@ class Database:
             password=db.password,
             database=db.database,
             sslmode=db.sslmode,
+            connect_timeout=None if connect_timeout is None else int(connect_timeout),
             # Pin the session zone and the schema at connect time, as libpq
             # startup options. `timestamptz` values come back in the session's
             # zone, so leaving this to the server hands callers Asia/Shanghai on

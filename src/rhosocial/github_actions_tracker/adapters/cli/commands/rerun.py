@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from ..formatters import format_trigger_result
+from ..formatters import TriggeredJobView, TriggerResultView, format_trigger_result
 
 
 async def run(args: argparse.Namespace, container: Any) -> None:
@@ -24,18 +24,19 @@ async def run(args: argparse.Namespace, container: Any) -> None:
     )
 
     output = format_trigger_result(
-        {
-            "run_id": result.run_id,
-            "status": result.status,
-            "attempt": result.attempt,
-            "message": result.message,
-            "dispatched": True,
-            "html_url": result.html_url,
+        TriggerResultView(
+            run_id=result.run_id,
+            status=result.status,
+            attempt=result.attempt,
+            message=result.message,
+            dispatched=True,
+            html_url=result.html_url,
             # Only filled by the selective request; empty on the whole-run one.
-            "reran_jobs": [
-                {"name": name, "conclusion": conclusion} for name, conclusion in result.reran_jobs
+            reran_jobs=[
+                TriggeredJobView(name=name, conclusion=conclusion)
+                for name, conclusion in result.reran_jobs
             ],
-        },
+        ),
         args.format,
     )
     print(output)

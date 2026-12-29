@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from ..formatters import format_trigger_result
+from ..formatters import TriggerResultView, format_trigger_result
 
 
 async def run(args: argparse.Namespace, container: Any) -> None:
@@ -37,14 +37,14 @@ async def run(args: argparse.Namespace, container: Any) -> None:
 
     # Format and print output
     output = format_trigger_result(
-        {
-            "run_id": result.run_id,
-            "status": result.status,
-            "attempt": result.attempt,
-            "message": result.message,
-            "dispatched": result.dispatched,
-            "html_url": result.html_url,
-        },
+        TriggerResultView(
+            run_id=result.run_id,
+            status=result.status,
+            attempt=result.attempt,
+            message=result.message,
+            dispatched=result.dispatched,
+            html_url=result.html_url,
+        ),
         args.format,
     )
     print(output)

@@ -39,7 +39,7 @@ import importlib
 import logging
 from typing import Any
 
-from ..config import ConfigurationError, LocalIdentitySettings
+from ..config import ConfigurationError, LocalIdentitySettings, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ class LocalIdentity:
     def __init__(
         self,
         *,
-        settings: Any,
+        settings: Settings,
         verifier: Any,
         sessions: Any,
         accounts: Any,
@@ -88,7 +88,7 @@ class LocalIdentity:
         self._database = database
 
     @classmethod
-    def from_settings(cls, settings: Any, database: Any = None) -> LocalIdentity | None:
+    def from_settings(cls, settings: Settings, database: Any = None) -> LocalIdentity | None:
         """Build the facade for this deployment, or ``None`` under ``agentplane``.
 
         ``None`` is the honest answer for the console deployment: its tokens are
@@ -100,7 +100,10 @@ class LocalIdentity:
                 has exactly one way to authenticate, so a missing half of it is
                 a deployment that cannot exist.
         """
-        if not getattr(settings.identity, "uses_local_identity", False):
+        # ``IdentitySettings.uses_local_identity`` is a declared property of the
+        # identity block: ask it directly rather than probing for an attribute
+        # the config class owns.
+        if not settings.identity.uses_local_identity:
             return None
         if not settings.local_identity.configured:
             raise ConfigurationError(
@@ -125,7 +128,7 @@ class LocalIdentity:
         accounts = session.AsyncUserAccountSource(status_model=profile.AsyncUserInfo)
         verifier = token.AsyncLocalTokenVerifier(
             accounts,
-            resource=getattr(settings.identity, "surface_resource", "") or "",
+            resource=settings.identity.surface_resource,
         )
         sessions = session.AsyncLocalSessionVerifier(
             settings.local_identity.session_secret, accounts

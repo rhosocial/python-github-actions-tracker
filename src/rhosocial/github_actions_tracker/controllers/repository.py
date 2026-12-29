@@ -40,7 +40,7 @@ from ..models.webhook_secret import (
 )
 from ..services.github.payloads import GithubPayloads
 from ..services.github.protocols import RepositoryReader, RunReader, WebhookManager
-from ..views import BindingSummary, RunRecord, _clean_str
+from ..views import BindingSummary, RunRecord, WebhookStatusView, _clean_str
 from .mixins import DatabaseConnectionMixin
 from .protocols import ConnectionSource, RecordReader
 from .run import RunData
@@ -743,7 +743,7 @@ class RepositoryController(DatabaseConnectionMixin):
             raise RepositoryNotFoundError(f"Repository '{full_name}' is not tracked")
         return await self._register_secret(repo, None, create_webhook, None)
 
-    async def webhook_status(self, full_name: str) -> dict[str, Any]:
+    async def webhook_status(self, full_name: str) -> WebhookStatusView:
         """What is registered for a repository, without exposing the secret."""
         repo = await self._store.by_name(full_name)
         if repo is None:
@@ -751,16 +751,23 @@ class RepositoryController(DatabaseConnectionMixin):
         async with self.connection():
             record = await AsyncRepoWebhookSecret.for_repository(repo.id or 0)
         if record is None:
-            return {
-                "repository": repo.full_name,
-                "configured": False,
-                "hint": (
+            return WebhookStatusView(
+                repository=repo.full_name,
+                configured=False,
+                hint=(
                     "No webhook secret is registered, so deliveries for this "
                     "repository are refused. Run: webhook rotate-secret --name "
                     f"{repo.full_name}"
                 ),
-            }
-        return {"repository": repo.full_name, "configured": True, **record.describe()}
+            )
+        return WebhookStatusView(
+            repository=repo.full_name,
+            configured=True,
+            state=record.state,
+            webhook_id=record.webhook_id,
+            pending=record.pending,
+            updated_at=record.updated_at,
+        )
 
     async def reveal_secret(self, full_name: str) -> str:
         """The repository's secret, for the one moment an operator can see it.
@@ -820,8 +827,8 @@ class RepositoryController(DatabaseConnectionMixin):
             results.append(
                 {
                     "repository": repo.full_name,
-                    "state": status.get("state", "unknown"),
-                    "webhook_id": status.get("webhook_id"),
+                    "state": status.state or "unknown",
+                    "webhook_id": status.webhook_id,
                 }
             )
         return results

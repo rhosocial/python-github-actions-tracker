@@ -160,7 +160,13 @@ async def cmd_is_initialized(args: argparse.Namespace) -> None:
     backend = AsyncPostgresBackend(connection_config=config)
     try:
         await backend.connect()
-        missing = await missing_tables(backend)
+        # The introspection answers are gated on the server version, exactly as
+        # the DDL paths above prepare for.
+        await backend.introspect_and_adapt()
+        from ...config import get_settings
+
+        schema = schema_identifier(get_settings().database.schema_name) or ""
+        missing = await missing_tables(backend, schema=schema)
         if missing:
             print(
                 f"Database '{config.database}' is missing {len(missing)} table(s); "

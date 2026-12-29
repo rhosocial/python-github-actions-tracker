@@ -34,18 +34,20 @@ def _token_value(args: argparse.Namespace) -> str:
 
     A file keeps the value out of ``ps`` and out of shell history; stdin is the
     same guarantee for a container entrypoint, which writes the environment
-    value into a pipe instead of onto a command line.
+    value into a pipe instead of onto a command line. The three flags belong to
+    the subcommand that calls this (``ensure`` declares them), so they are read
+    directly: an argument parser already decided which names exist.
     """
-    if getattr(args, "token_stdin", False):
+    if args.token_stdin:
         value = sys.stdin.readline().strip()
-    elif getattr(args, "token_file", None):
+    elif args.token_file:
         try:
             value = Path(args.token_file).read_text(encoding="utf-8").strip()
         except OSError as exc:
             print(f"Error: cannot read token file: {exc}", file=sys.stderr)
             raise SystemExit(2) from exc
     else:
-        value = (getattr(args, "token", None) or "").strip()
+        value = (args.token or "").strip()
     if not value:
         print(
             "Error: no token given (use --token, --token-file or --token-stdin)",
@@ -61,8 +63,11 @@ async def _add(args: argparse.Namespace, service: object) -> None:
         name=args.name,
         token=args.token,
         scope=args.scope,
-        probe_repo=getattr(args, "probe_repo", None),
-        github_name=getattr(args, "github_name", None),
+        # Every name below is declared by this subcommand's parser: reading it
+        # directly means a typo is an argparse error, not a silently dropped
+        # option.
+        probe_repo=args.probe_repo,
+        github_name=args.github_name,
     )
     print(f"Credential '{_PAT_KIND}/{record.name}' added.")
     if record.owner_login:
@@ -91,8 +96,8 @@ async def _ensure(args: argparse.Namespace, service: object) -> None:
         name=args.name,
         token=_token_value(args),
         scope=args.scope,
-        probe_repo=getattr(args, "probe_repo", None),
-        github_name=getattr(args, "github_name", None),
+        probe_repo=args.probe_repo,
+        github_name=args.github_name,
     )
     action = "added" if created else "rotated"
     print(f"Credential '{_PAT_KIND}/{record.name}' {action} and verified.")
@@ -129,7 +134,7 @@ async def _show(args: argparse.Namespace, service: object) -> None:
     print(
         format_output(
             await service.capabilities(  # type: ignore[attr-defined]
-                args.name, probe_repo=getattr(args, "probe_repo", None)
+                args.name, probe_repo=args.probe_repo
             ),
             args.format,
             args.verbose,
@@ -142,7 +147,7 @@ async def _rotate(args: argparse.Namespace, service: object) -> None:
     record = await service.rotate_token(  # type: ignore[attr-defined]
         name=args.name,
         token=args.token,
-        probe_repo=getattr(args, "probe_repo", None),
+        probe_repo=args.probe_repo,
     )
     print(f"Credential '{_PAT_KIND}/{record.name}' rotated; bindings kept.")
 
@@ -155,7 +160,7 @@ async def _refresh(args: argparse.Namespace, service: object) -> None:
     token.
     """
     record = await service.refresh_token(  # type: ignore[attr-defined]
-        args.name, probe_repo=getattr(args, "probe_repo", None)
+        args.name, probe_repo=args.probe_repo
     )
     print(f"Credential '{_PAT_KIND}/{record.name}' re-probed.")
     if record.owner_login:
@@ -200,14 +205,14 @@ async def run(args: argparse.Namespace, container: Any) -> None:
 
     from ....credentials import default_provider_kind
 
-    kind = getattr(args, "credential_kind", None) or default_provider_kind()
+    kind = args.credential_kind or default_provider_kind()
     handlers = _HANDLERS.get(kind)
     if handlers is None:
         known = ", ".join(sorted(_HANDLERS))
         print(f"Error: unknown credential kind '{kind}' (known: {known})", file=sys.stderr)
         raise SystemExit(2)
 
-    handler = handlers.get(getattr(args, "credential_command", None) or "")
+    handler = handlers.get(args.credential_command or "")
     if handler is None:
         print(
             f"Usage: credential {kind} {{{'|'.join(sorted(handlers))}}}",

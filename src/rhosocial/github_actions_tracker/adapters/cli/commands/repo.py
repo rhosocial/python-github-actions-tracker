@@ -87,9 +87,9 @@ async def _subscribe(args: argparse.Namespace, service: object) -> None:
     print(f"Subscribed to '{repo.full_name}'{bound}.")
 
     state = await service.webhook_status(repo.full_name)  # type: ignore[attr-defined]
-    if not state.get("configured"):
+    if not state.configured:
         return
-    if state["state"] == "pushed":
+    if state.state == "pushed":
         print("  Webhook secret: pushed to the GitHub hook.")
     elif supplied:
         print("  Webhook secret: registered from the file you supplied.")

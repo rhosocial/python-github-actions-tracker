@@ -63,7 +63,7 @@ from rhosocial.agentplane.extras.pydantic import PydanticInput
 from rhosocial.agentplane.surfaces.async_ import acommand_surface, arest_surface
 
 from .adapters.cli.commands.status import status_payload
-from .adapters.cli.formatters import format_run_status
+from .adapters.cli.formatters import RunStatusView, format_run_status
 from .adapters.mcp.descriptions import TOOL_DESCRIPTIONS
 from .adapters.mcp.scopes import (
     CREDENTIAL_SCOPE,
@@ -2486,17 +2486,14 @@ def build_webhook_application(
     auth = authorization if authorization is not None else container.authorization
     hook = webhook if webhook is not None else getattr(container, "webhook", None)
     store = database if database is not None else getattr(container, "database", None)
-    settings = getattr(container, "settings", None)
-    auth_settings = getattr(settings, "auth", None)
-    limit = (
-        max_body_bytes
-        if max_body_bytes is not None
-        else getattr(auth_settings, "webhook_max_body_bytes", None)
-    )
+    # ``Container.settings`` and ``Settings.auth`` are declared, and the auth
+    # block carries both limits; the defaults live in the config class, so no
+    # second copy of "25 MiB unless configured" belongs here.
+    settings = container.settings
+    auth_settings = settings.auth
+    limit = max_body_bytes if max_body_bytes is not None else auth_settings.webhook_max_body_bytes
     timeout = (
-        read_timeout
-        if read_timeout is not None
-        else getattr(auth_settings, "webhook_read_timeout_seconds", None)
+        read_timeout if read_timeout is not None else auth_settings.webhook_read_timeout_seconds
     )
     return AsyncApplication(
         title="GitHub Actions Tracker",
@@ -2572,7 +2569,7 @@ class ShowRunStatus(AsyncAction):
     def __init__(self, query: Any) -> None:
         self._query = query
 
-    async def run(self, ctx: ActionContext) -> dict[str, Any]:
+    async def run(self, ctx: ActionContext) -> RunStatusView:
         data: StatusInput = ctx.input
         status = await self._query.get_run_status(
             repository=data.repo,
@@ -2595,7 +2592,10 @@ def status_spec(container: Any) -> ActionSpec:
         cli=CliBinding(
             command=("status",),
             help="Get run status",
-            render=lambda payload: format_run_status(payload, "text"),
+            # The shell hands the renderer the rendered payload, which is a
+            # mapping: validating it back into the view is the one place the
+            # dictionary boundary exists, and the formatter reads attributes.
+            render=lambda payload: format_run_status(RunStatusView.model_validate(payload), "text"),
         ),
     )
 

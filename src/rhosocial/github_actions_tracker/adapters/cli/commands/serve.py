@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from rhosocial.activerecord.backend.impl.postgres.async_support import run_coroutine
 
 if TYPE_CHECKING:
-    from ....config import StepUpSettings
+    from ....config import Settings, StepUpSettings
 
 log = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ def _preflight_identity(settings: Any, services: tuple[str, ...]) -> None:
     raise SystemExit(1)
 
 
-def _preflight_database(settings: Any) -> None:
+def _preflight_database(settings: Settings) -> None:
     """Fail fast, and clearly, when the database is not reachable at startup.
 
     Every listener needs the database before it can serve: the controllers read
@@ -151,26 +151,20 @@ def _preflight_database(settings: Any) -> None:
     from ....database import connection_failure_message
 
     async def probe() -> None:
-        from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBackend
-
         from ....database import Database
 
-        # One direct connection, not a pool: the pool warms min_size backends
-        # eagerly with the driver's own long timeout, which would hang the
-        # preflight for minutes before reporting an unreachable database.
-        config = Database.connection_config(settings)
-        config.connect_timeout = 5
-        backend = AsyncPostgresBackend(connection_config=config)
-        try:
-            await backend.connect()
-        finally:
-            await backend.disconnect()
+        # The pool path, not a backend of its own: see ``Database.probe`` -- one
+        # connection, the same coordinates the listeners will use, and bounds
+        # that keep an unreachable database from holding the preflight open.
+        await Database.probe(settings)
 
     try:
         run_coroutine(probe())
-    except BackendConnectionError as exc:
+    except (BackendConnectionError, TimeoutError) as exc:
         # One message, on stderr, no traceback: the failure is external to the
-        # process, so a stack trace adds nothing the operator can act on.
+        # process, so a stack trace adds nothing the operator can act on. A
+        # timeout is the same failure one layer up -- the database did not
+        # answer within the preflight's budget.
         import sys
 
         print(connection_failure_message(settings, exc), file=sys.stderr)

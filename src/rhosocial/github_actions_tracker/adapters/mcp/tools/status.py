@@ -140,7 +140,10 @@ async def _capture_payload(container: Any) -> dict[str, Any] | None:
     reported inside the payload rather than raised -- health is a report, and
     the rest of ``ci_status`` is still worth answering.
     """
-    queue = getattr(container, "capture_queue", None)
+    # ``Container.capture_queue`` is declared, and ``None`` is its answer for a
+    # deployment without a queue: asking for it directly keeps "not wired" a
+    # value rather than a missing attribute.
+    queue = container.capture_queue
     if queue is None:
         return None
     try:
@@ -166,13 +169,13 @@ def _pool_payload(container: Any) -> dict[str, Any] | None:
     zero -- a pool no request could ever leave. Reported here because this is the
     one call a caller makes to ask "is the service well".
     """
-    database = getattr(container, "database", None)
-    pool = getattr(database, "pool", None) if database is not None else None
-    if pool is None:
+    database = container.database
+    if database is None:
         return None
+    pool = database.pool
     try:
         stats = pool.get_stats()
-        max_size = int(getattr(pool.config, "max_size", 0) or 0)
+        max_size = int(pool.config.max_size or 0)
     except Exception as exc:  # noqa: BLE001 - a report, never an error
         return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
 
@@ -216,10 +219,11 @@ async def _storage_snapshot(container: Any) -> dict[str, Any] | None:
     two as related, and they are not.
 
     ``None`` when the reader is not wired (a container built for a unit test),
-    because the absence of the field is the honest answer: nothing here is
-    capable of measuring storage, rather than measuring it and finding zero.
+    because ``Container.capacity`` being ``None`` is the honest answer: nothing
+    here is capable of measuring storage, rather than measuring it and finding
+    zero.
     """
-    advisor = getattr(container, "capacity", None)
+    advisor = container.capacity
     if advisor is None:
         return None
     return (await advisor.advise()).as_dict()

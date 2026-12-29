@@ -68,7 +68,7 @@ def build_permissions_web_app(
         if not allowed(request):
             return pages.error(request, "forbidden", status=403)
 
-        settings = getattr(container, "settings", None)
+        settings = container.settings
         manifest = TrackerManifest(settings=settings)
         locale = getattr(request.state, "locale", DEFAULT_LOCALE)
         rows = []
@@ -86,11 +86,14 @@ def build_permissions_web_app(
                 }
             )
 
-        identity = getattr(settings, "identity", None)
-        service = getattr(settings, "service", None)
+        # ``Settings.identity`` and ``Settings.service`` are declared blocks; the
+        # page asks them directly instead of probing an object for attributes it
+        # is guaranteed to carry.
+        identity = settings.identity
+        service = settings.service
         related = {
-            "Issuer": getattr(identity, "issuer", "") if identity is not None else "",
-            "Sign-in": getattr(service, "login_url", "") if service is not None else "",
+            "Issuer": identity.issuer,
+            "Sign-in": service.login_url,
             "Console": "",
         }
         return pages.render(
