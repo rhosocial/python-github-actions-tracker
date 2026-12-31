@@ -11,7 +11,7 @@
 | 接受新字段、新事件 | `services/github/payloads.py`（`GithubPayloads`） | 在别处出现 GitHub 字段名 |
 | 改变一次投递做什么 | 某个 `Controller` | 知道是哪种协议发起的 |
 | 加 REST、MCP、CLI 接口 | `adapters/` | import `models` |
-| 存一个新事实 | `models/` + `schema/model.py` | 读 payload，或写 GitHub 的键名 |
+| 存一个新事实 | `models/` + `models/impl/postgres/model.py` | 读 payload，或写 GitHub 的键名 |
 | 改变答案长什么样 | `views.py` | 重新决定流程 |
 
 ## 目录地图
@@ -21,6 +21,8 @@ adapters/      每协议一个 App：MCP、REST、CLI
 controllers/   流程，也是唯一写 ORM 查询的地方
 services/      能力，按协议封装；github/ 里有唯一的 payload 翻译器
 models/        叶子：表映射、关系、状态机、行级校验
+models/impl/postgres/  方言声明：model.py（表数据）、schema.py（命名查询）、
+               migration.py（部署顺序）、partitions.py、identity.py
 views.py       适配层最终输出的数据结构
 config.py      从 RHOSOCIAL_GHAT_* 环境变量读设置
 database.py    连接池与每次数据库操作的连接作用域
@@ -41,12 +43,13 @@ container.py   组合根
 # models 保持叶子层（应无输出）
 rg -n 'from \.\.(?!models)' -P -g '*.py' src/rhosocial/github_actions_tracker/models
 
-# 模型里没有 payload 解析，也没有模块级函数
+# 模型里没有 payload 解析，行模块里也没有模块级函数
 rg -n '_from_remote' -g '*.py' src/rhosocial/github_actions_tracker/models
-rg -n '^(async )?def ' -g '*.py' src/rhosocial/github_actions_tracker/models
+rg -n '^(async )?def ' -g '!**/impl/**' -g '*.py' src/rhosocial/github_actions_tracker/models
 
-# 适配层不直接触碰 models
-rg -n '^\s*from \.+models' -g '*.py' src/rhosocial/github_actions_tracker/adapters
+# 适配层不直接触碰行模型（models/impl 是部署侧 DDL）
+rg -n --pcre2 '^\s*from \.+models(?!\.impl)' -g '*.py' \
+    src/rhosocial/github_actions_tracker/adapters
 ```
 
 ## 增加一种 GitHub 能力
@@ -68,7 +71,7 @@ rg -n '^\s*from \.+models' -g '*.py' src/rhosocial/github_actions_tracker/adapte
 2. 扩展 `GithubPayloads` 的方法，使其返回按**模型列名**组织的值（`head_sha` → `commit_sha`），
    不按 GitHub 的写法。
 3. 增加控制器入口来保存该值：`store_*` 接收 payload，先交给服务翻译，再解析父对象，最后调用模型的值入口。
-4. 如果模型需要新增列，就在 `schema/model.py` 中添加并重建 schema——这个项目没有原地迁移。
+4. 如果模型需要新增列，就在 `models/impl/postgres/model.py` 中添加并重建 schema——这个项目没有原地迁移。
 
 文件：`services/github/payloads.py`、`controllers/run.py`（或相应的行层），需要新列时还有
 `models/<entity>.py`。
@@ -80,7 +83,7 @@ rg -n '^\s*from \.+models' -g '*.py' src/rhosocial/github_actions_tracker/adapte
 
 1. `models/<entity>.py`——同步类与 `Async` 类，共用同一个 `__table_name__`。
 2. 关系：双向声明，`inverse_of` 写对端属性名，并到对端类补上另一条。
-3. `schema/model.py`——表、外键（有历史的用 `RESTRICT`）、唯一约束，存日志还要分区列。
+3. `models/impl/postgres/model.py`——表、外键（有历史的用 `RESTRICT`）、唯一约束，存日志还要分区列。
 4. 行级校验写在 `models/validators.py` 或模型自己身上，而不是 payload。
 5. `services/github/payloads.py`——payload 形状与值翻译。
 6. `controllers/<flow>.py`——解析父对象、按序写入的 `store_*` 入口。

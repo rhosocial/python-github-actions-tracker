@@ -9,7 +9,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 
 1. **GitHub 是 run 状态的源头，数据库是它的缓存与历史**：run 级问题（存在性、状态、列表、latest）每次都回源 GitHub，接口不可访问就报错，绝不降级返回缓存；响应与本地不同则写回。服务实例无状态
 2. **用户自带令牌**：每个用户提供自己的 GitHub Fine-grained PAT，系统加密存储，不维护中心令牌池。进程没有 ambient PAT 时，按 `ghat_repository_bindings` 逐仓库解析；未绑定即匿名读
-3. **单向分层**：`adapters（MCP / REST / CLI）→ controllers → services → models`，只允许向下调用。例外是三个横切包：`authorization/`（认证快照，见"谁可以读模型"）被适配层在控制器之前调用、`credentials/` 由 controller 使用、`schema/` 只被启动检查与部署命令使用；它们各自只有一个 import `models` 的文件，且都只读不写
+3. **单向分层**：`adapters（MCP / REST / CLI）→ controllers → services → models`，只允许向下调用。例外是两个横切包：`authorization/`（认证快照，见"谁可以读模型"）被适配层在控制器之前调用、`credentials/` 由 controller 使用；它们各自只有一个 import `models` 的文件，且都只读不写。建表定义随模型一起放在 `models/impl/postgres/`，只有启动检查与部署命令读它，没有任何运行中的请求路径建表
 4. **被动式双通道**：webhook 推送只降低延迟、补历史，不是权威来源。无后台轮询、无定时任务、无队列
 5. **探针分开**：`/livez` 只证明进程活着（**零 I/O**，失败才该重启）；`/readyz` 证明这个实例现在能接请求（**一次数据库往返**，失败只摘流）。`/health`、`/healthz` 是 `/readyz` 的别名。数据库只进 readiness；GitHub 两个都不进（第三方抖动不该摘掉全部实例，探针还会烧配额，GitHub 可达性归 `ci_status`）
 
@@ -70,7 +70,7 @@ GitHub Actions 运行、作业、步骤与日志的跟踪与自动化服务。�
 - `local` 模式**不发布** RFC 9728 文档：没有外部发行者可发现，`/.well-known/...` 回答
   `404`，401 挑战不带 `resource_metadata`。
 - 业务代码不得静态 import `rhosocial.user`；需要处只允许**动态 import**（`authorization/local.py`、
-  `adapters/web/local_login.py`、`schema/identity.py`），缺包时给出明确错误而不是 import 崩溃。
+  `adapters/web/local_login.py`、`models/impl/postgres/identity.py`），缺包时给出明确错误而不是 import 崩溃。
 - 身份表随本项目的 provision 计划一起建（库的命名查询 + `schema=GHAT_DB_SCHEMA`），
   外键也随之限定；`db init` 可重复执行。
 - Keycloak 集成测试保持 opt-in（`AP_KEYCLOAK_E2E=1`），CI 不依赖 Keycloak。
@@ -172,7 +172,7 @@ BPMN 意义上的 User Task：它描述"做什么（一个动作）、对谁做�
 
 ### 分区维护：库拥有语法，本项目拥有口径
 
-`schema/partitions.py` 曾是手写的：拼 `CREATE TABLE ... PARTITION OF` 字符串、自己
+`models/impl/postgres/partitions.py` 曾是手写的：拼 `CREATE TABLE ... PARTITION OF` 字符串、自己
 `BEGIN`/`COMMIT`、自己查 `pg_inherits`。这三件事现在都在
 `python-activerecord-postgres` 的 partition 包里（`PostgresPartitionPlan` +
 `AsyncPostgresPartitionMaintenance`，随 release 线分发），本项目只保留它故意不拥有的部分：
@@ -493,8 +493,8 @@ p90 决定：`trigger_workflow` / `rerun_run` 返回 `typical_duration_seconds`�
 | 规则 | 守住它的测试 |
 |---|---|
 | **禁止 unit of work**：没有跨模型事务、没有"这些模型一起提交"的 scope、没有提交后延迟任务，也没有为它们服务的锁与诊断 | `tests/core/test_no_unit_of_work.py` |
-| 适配层不得在运行时 import `models` | `tests/adapters/test_no_model_access.py` |
-| `services/` 不得在运行时 import `models`（它只封装能力） | 同上 |
+| 适配层不得在运行时 import 行模型 `models`（`models/impl` 的部署侧 DDL 除外：它被 `db` / `schema` 命令与启动检查使用） | `tests/adapters/test_no_model_access.py` |
+| `services/` 不得在运行时 import `models` 行模型（它只封装能力） | 同上 |
 | 只有 `MODEL_READERS` 列出的包可以读模型（`controllers`、`credentials`、`authorization`，以及 `models`/`core`/`database`/`views` 这些叶子） | 同上（`test_only_the_listed_packages_import_the_models`） |
 | `authorization/` 不得 import `controllers/` 或 `adapters/`（它被这两层调用，不能反向依赖） | 同上（`test_the_authorization_package_imports_neither_layer_above_it`） |
 | 必须能 `save()` 一次就是一次完整写；一条投递中途失败就停在那里，由下一次读修复 | 代码评审 + `tests/core/test_webhook_idempotence.py` |
@@ -701,28 +701,28 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 
 建表（含索引、schema、扩展、分区）**不在运行时代码里发生**，也不由本应用渲染 SQL 文本：
 
-- 定义在 `schema/named_queries.py`：可导入模块里的普通函数，第一个参数是**该后端方言**，返回
+- 定义在 `models/impl/postgres/schema.py`：可导入模块里的普通函数，第一个参数是**该后端方言**，返回
   **PostgreSQL 类型化 DDL 语句**（`CreateTableStatement` / `PostgresCreateIndexExpression` /
   `PostgresCreateExtensionStatement` / `PostgresCreatePartitionStatement` / `DropTableStatement`）。
   语法与选项全部走该后端自己的 DDL，不新造跨后端抽象，也不复活模型级 `create_table` 一类入口。
-- 应用由 `schema/provisioning.py` 决定：哪些语句、什么顺序、带什么参数，经
+- 应用由 `models/impl/postgres/migration.py` 决定：哪些语句、什么顺序、带什么参数，经
   `resolve_named_expression` 解析同一批点名后执行；`db init` / `db reset` / 测试夹具 / 部署脚本
   都只走这一条。
 - 部署用 backend CLI 应用，**不经过应用代码**：
 
   ```sh
   python -m rhosocial.activerecord.backend.impl.postgres named-expression \
-      rhosocial.github_actions_tracker.schema.named_queries.create_table \
+      rhosocial.github_actions_tracker.models.impl.postgres.schema.create_table \
       --force --param table=ghat_users --param schema=ghat
   ```
 
   `--force` 是必需的（CLI 默认拒绝非 SELECT 语句）；`--list` / `--describe` / `--dry-run` 用来读
   定义而不执行。`rhosocial-github-actions-tracker-db schema --commands` 按顺序打印整批命令，
   `--statements` 打印渲染后的 SQL（供评审），两者都不执行。
-- 本项目的 schema 只有**一份**：`schema/model.py` 是数据，命名查询是它的 PostgreSQL 拼写，
+- 本项目的 schema 只有**一份**：`models/impl/postgres/model.py` 是数据，命名查询是它的 PostgreSQL 拼写，
   不存在第二份渲染供人对照。
 - **唯一待在运行时的是月度分区**：写入落在哪个月取决于该次执行的触发时间（回填、跨月都可能），
-  部署时无法预知，因此仍由 `schema/partitions.py` 在需要时创建（库的类型化分区维护）。
+  部署时无法预知，因此仍由 `models/impl/postgres/partitions.py` 在需要时创建（库的类型化分区维护）。
   这是有意的例外，不是漏网的 DDL。
 
 ## 测试规范
@@ -750,7 +750,9 @@ MCP 客户端支持 URL 模式的 elicitation 时（`mcp` SDK 2.x，`mode="url"`
 
 ```
 src/rhosocial/github_actions_tracker/
-├── models/          # M：表映射、状态机、payload 解析（叶子）
+├── models/          # M：表映射、状态机、payload 解析（叶子）；impl/postgres/ 是建表定义
+│   └── impl/postgres/  # 方言声明：schema.py（命名查询）、migration.py（部署顺序）、
+│                       # model.py（表数据）、partitions.py、identity.py
 ├── services/        # S：能力封装，目前只有 github/（协议 + REST 客户端）
 ├── controllers/     # C：一组流程 + 它用到的行操作（run/repository/webhook/task）
 ├── identity/        # 身份 Provider（收割后来自 agentplane；仓内是可抽取的雏形）
@@ -767,6 +769,7 @@ src/rhosocial/github_actions_tracker/
     └── cli/         #   main.py + commands/ + db.py
 ```
 
-`credentials/`（凭据 provider，自带表）、`authorization/`（认证快照，见上文"谁可以读模型"）
-与 `schema/`（DDL）是横切能力包：`credentials` 与 `authorization` 各只有一个 import
-`models` 的文件，且都只读不写。
+`credentials/`（凭据 provider，自带表）与 `authorization/`（认证快照，见上文"谁可以读模型"）
+是两个横切能力包：各只有一个 import `models` 的文件，且都只读不写。建表定义不是横切包——它随
+模型一起住在 `models/impl/postgres/`（定义与模型同属 ActiveRecord 一侧），只有启动检查与部署
+命令读它。

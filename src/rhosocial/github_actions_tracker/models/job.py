@@ -75,7 +75,8 @@ class Job(IdentityMixin, UtcTimestampMixin, DefaultTimestampMixin, ActiveRecord)
     #: attempt determines exactly one run, so carrying it here would make
     #: ``attempt_id -> run_id`` a functional dependency whose determinant is not
     #: a superkey -- a BCNF violation, and one that leaves the two foreign keys
-    #: free to disagree. See :mod:`rhosocial.github_actions_tracker.schema.model`.
+    #: free to disagree. See
+    #: :mod:`rhosocial.github_actions_tracker.models.impl.postgres.model`.
     attempt_id: int = 0
     name: str = ""
     status: str = "queued"

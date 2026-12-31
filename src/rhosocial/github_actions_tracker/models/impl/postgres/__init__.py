@@ -1,14 +1,17 @@
-# src/rhosocial/github_actions_tracker/schema/__init__.py
-"""The database schema: one declaration, one set of named queries, one applier.
+# src/rhosocial/github_actions_tracker/models/impl/postgres/__init__.py
+"""This project's schema, for the one supported vendor backend.
 
-Three pieces, and each has exactly one job:
+PostgreSQL is the only backend this release supports, so the schema lives here
+-- one vendor directory under ``models/impl``, and a second vendor would be a
+sibling package. Three pieces, and each has exactly one job:
 
-* :mod:`schema.model` -- **what** the schema is, as dialect-neutral data;
-* :mod:`schema.named_queries` -- **how** PostgreSQL spells it: plain functions
-  that take the dialect and return typed DDL statements, addressable by dotted
-  name so the backend CLI can apply them;
-* :mod:`schema.provisioning` -- **which** of them a deploy applies, in what
-  order.
+* :mod:`models.impl.postgres.model` -- **what** the schema is, as
+  dialect-neutral data;
+* :mod:`models.impl.postgres.schema` -- **how** PostgreSQL spells it: plain
+  functions that take the dialect and return typed DDL statements, addressable
+  by dotted name so the backend CLI can apply them;
+* :mod:`models.impl.postgres.migration` -- **which** of them a deploy applies,
+  in what order.
 
 Nothing here creates a table on its own. That is deliberate: the ActiveRecord
 line has no cross-backend ``create_table`` / ``drop_table`` conveniences, so an
@@ -59,10 +62,10 @@ PROVIDER_TABLES: tuple[str, ...] = tuple(table.name for table in SCHEMA.provider
 #: "operator error: type trigram does not exist" instead of a degraded feature,
 #: so the enabling is provisioning's to do (``enable_extension``).
 #:
-#: Spelled here rather than imported from :mod:`schema.named_queries`: this
-#: module imports no submodule, so the backend CLI's ``--list`` heuristic can
-#: still tell ``schema.named_queries`` (a module path) from
-#: ``schema, named_queries`` (a package attribute). Keep the two lists equal.
+#: Spelled here rather than imported from :mod:`models.impl.postgres.schema`:
+#: this package imports no submodule of the renderer, so the backend CLI's
+#: ``--list`` heuristic can still tell the module path from an attribute of the
+#: package. Keep the two lists equal.
 REQUIRED_EXTENSIONS: tuple[str, ...] = ("pg_trgm",)
 
 _SCHEMA_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")

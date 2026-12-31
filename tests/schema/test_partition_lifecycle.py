@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from rhosocial.github_actions_tracker.schema import partitions
-from rhosocial.github_actions_tracker.schema.model import partition_name
+from rhosocial.github_actions_tracker.models.impl.postgres import partitions
+from rhosocial.github_actions_tracker.models.impl.postgres.model import partition_name
 
 FIRST = date(2026, 5, 1)
 THIRD = date(2026, 7, 1)
@@ -115,10 +115,10 @@ class TestTheTrigramIndex:
         method and the operator class, so nothing has to be written by hand.
         This is the proof that the statement works against a real server.
         """
-        from rhosocial.github_actions_tracker.schema import named_queries
+        from rhosocial.github_actions_tracker.models.impl.postgres import schema
 
         backend = _backend()
-        statement = named_queries.create_index(backend.dialect, "idx_job_logs_trgm")
+        statement = schema.create_index(backend.dialect, "idx_job_logs_trgm")
         await backend.execute(statement.to_sql()[0])
 
         rows = await backend.execute(
@@ -136,10 +136,10 @@ class TestTheTrigramIndex:
         the assertion matches on the *definition* (a GIN index over
         ``log_content``) rather than on a name the server rewrites.
         """
-        from rhosocial.github_actions_tracker.schema import named_queries
+        from rhosocial.github_actions_tracker.models.impl.postgres import schema
 
         backend = _backend()
-        statement = named_queries.create_index(backend.dialect, "idx_job_logs_trgm")
+        statement = schema.create_index(backend.dialect, "idx_job_logs_trgm")
         await backend.execute(statement.to_sql()[0])
         await partitions.ensure_month(backend, FIRST)
 

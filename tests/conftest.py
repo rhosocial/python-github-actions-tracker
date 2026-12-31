@@ -59,8 +59,8 @@ from rhosocial.github_actions_tracker.models import (
     AsyncWorkflow,
     AsyncWorkflowRun,
 )
-from rhosocial.github_actions_tracker.schema import TABLES
-from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
+from rhosocial.github_actions_tracker.models.impl.postgres import TABLES
+from rhosocial.github_actions_tracker.models.impl.postgres.migration import Provisioning
 
 #: Every async model bound by the :func:`bound` fixture.
 #: The session-scoped backend :func:`bound_schema` reuses. None until the
@@ -893,7 +893,7 @@ async def bound_schema(
         # constraint instead of the missing month.
         from datetime import date
 
-        from rhosocial.github_actions_tracker.schema.partitions import ensure_spanning
+        from rhosocial.github_actions_tracker.models.impl.postgres.partitions import ensure_spanning
 
         await ensure_spanning(backend, date(2026, 1, 1), date(2027, 12, 1))
         _SESSION_BACKEND = backend

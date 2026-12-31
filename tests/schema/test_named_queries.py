@@ -2,13 +2,13 @@
 """The schema is defined once, as named queries, and they express all of it.
 
 This test turns "the PostgreSQL dialect can express this schema" from a claim
-into a check. It reads :mod:`schema.model`, resolves the *named* statements a
+into a check. It reads :mod:`models.impl.postgres.model`, resolves the *named* statements a
 deploy applies -- the same dotted names the backend CLI takes -- and asserts that
 each construct the model declares reaches SQL.
 
 What is asserted is the definition deploy applies, not a parallel text: the
 statements come from ``resolve_named_expression``, which is what the CLI calls,
-and from :class:`schema.provisioning.Provisioning`, which is what ``db init``
+and from :class:`models.impl.postgres.migration.Provisioning`, which is what ``db init``
 calls. If a construct the model declares cannot be rendered, the resolver raises
 and that is what fails here.
 """
@@ -25,17 +25,17 @@ from rhosocial.activerecord.backend.expression.statements.ddl_table import (
 from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 from rhosocial.activerecord.backend.named_expression import resolve_named_expression
 
-from rhosocial.github_actions_tracker.schema import named_queries
-from rhosocial.github_actions_tracker.schema.identity import IdentityTables
-from rhosocial.github_actions_tracker.schema.model import (
-    SCHEMA,
-    ColumnType,
-    OnDelete,
-)
-from rhosocial.github_actions_tracker.schema.provisioning import (
+from rhosocial.github_actions_tracker.models.impl.postgres import schema
+from rhosocial.github_actions_tracker.models.impl.postgres.identity import IdentityTables
+from rhosocial.github_actions_tracker.models.impl.postgres.migration import (
     MODULE,
     MONTHS_AHEAD,
     Provisioning,
+)
+from rhosocial.github_actions_tracker.models.impl.postgres.model import (
+    SCHEMA,
+    ColumnType,
+    OnDelete,
 )
 
 #: The optional identity tables, appended to the plan when the library exists.
@@ -46,7 +46,7 @@ LIBRARY_MODULE = IdentityTables.QUERIES
 
 #: The dialect the statements are rendered for. A standalone one, as the CLI's
 #: ``--list`` mode builds: rendering needs no connection.
-DIALECT = PostgresDialect(named_queries.POSTGRES_VERSION)
+DIALECT = PostgresDialect(schema.POSTGRES_VERSION)
 
 #: Every table this schema defines, core and provider alike, in creation order:
 #: ``ghat_users`` first because two tables carry a ``user_id`` foreign key to it.
@@ -73,9 +73,9 @@ EXPECTED_TABLES = (
 )
 
 
-def _rendered(schema: str = "") -> list[str]:
+def _rendered(schema_name: str = "") -> list[str]:
     """Return the statements provisioning applies, in order."""
-    return [sql for sql, _params in Provisioning(DIALECT, schema).statements()]
+    return [sql for sql, _params in Provisioning(DIALECT, schema_name).statements()]
 
 
 def _created_tables(statements: list[str]) -> list[str]:
@@ -171,10 +171,10 @@ def test_every_column_type_renders(column_type: ColumnType, expected: str) -> No
     A type that exists in the model but not in the renderer would only surface
     when a migration-free rebuild hit it in production.
     """
-    from rhosocial.github_actions_tracker.schema.model import Column
+    from rhosocial.github_actions_tracker.models.impl.postgres.model import Column
 
     column = Column("probe", column_type, nullable=False)
-    builder = named_queries.PostgresSchema(DIALECT)
+    builder = schema.PostgresSchema(DIALECT)
 
     # The vocabulary builds the type node; a missing mapping raises here.
     node = builder.data_type(column)
@@ -195,9 +195,9 @@ def test_every_column_type_renders(column_type: ColumnType, expected: str) -> No
 
 
 def test_varchar_length_is_honoured() -> None:
-    from rhosocial.github_actions_tracker.schema.model import Column
+    from rhosocial.github_actions_tracker.models.impl.postgres.model import Column
 
-    builder = named_queries.PostgresSchema(DIALECT)
+    builder = schema.PostgresSchema(DIALECT)
     statement = CreateTableStatement(
         DIALECT,
         table=TableNode(DIALECT, "t"),
@@ -218,7 +218,7 @@ def test_varchar_length_is_honoured() -> None:
 
 
 def _statement_for(table_name: str) -> str:
-    return named_queries.create_table(DIALECT, table_name).to_sql()[0]
+    return schema.create_table(DIALECT, table_name).to_sql()[0]
 
 
 def test_the_log_tables_are_partitioned_by_their_execution_time() -> None:
@@ -394,13 +394,13 @@ def test_a_schema_name_qualifies_every_object() -> None:
 
 def test_an_unknown_table_is_an_error_not_an_empty_statement() -> None:
     with pytest.raises(KeyError):
-        named_queries.create_table(DIALECT, "ghat_nonexistent")
+        schema.create_table(DIALECT, "ghat_nonexistent")
 
 
 def test_a_bad_month_is_an_error_at_the_boundary() -> None:
     """The CLI passes text; a month that is not a month must not name a partition."""
     with pytest.raises(ValueError):
-        named_queries.create_partition(DIALECT, "ghat_step_logs", "2026", "13")
+        schema.create_partition(DIALECT, "ghat_step_logs", "2026", "13")
 
 
 def test_drop_order_covers_every_table_and_legacy_name() -> None:

@@ -10,7 +10,7 @@ from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 
 from rhosocial.github_actions_tracker.config import DatabaseSettings
 from rhosocial.github_actions_tracker.database import _startup_options
-from rhosocial.github_actions_tracker.schema import named_queries, schema_identifier
+from rhosocial.github_actions_tracker.models.impl.postgres import schema, schema_identifier
 
 
 def _settings(schema: str) -> SimpleNamespace:
@@ -26,8 +26,8 @@ def test_a_private_schema_is_selected_once_as_a_startup_option() -> None:
 
 
 def test_public_keeps_the_servers_default_path() -> None:
-    for schema in ("public", "", "   "):
-        assert _startup_options(_settings(schema)) == {"timezone": "UTC"}
+    for schema_name in ("public", "", "   "):
+        assert _startup_options(_settings(schema_name)) == {"timezone": "UTC"}
 
 
 def test_the_schema_named_query_creates_the_schema_before_the_tables() -> None:
@@ -40,8 +40,8 @@ def test_the_schema_named_query_creates_the_schema_before_the_tables() -> None:
     assert schema_identifier("public") is None
     assert schema_identifier("") is None
 
-    dialect = PostgresDialect(named_queries.POSTGRES_VERSION)
-    assert named_queries.create_schema(dialect, "ghat").to_sql()[0] == (
+    dialect = PostgresDialect(schema.POSTGRES_VERSION)
+    assert schema.create_schema(dialect, "ghat").to_sql()[0] == (
         'CREATE SCHEMA IF NOT EXISTS "ghat"'
     )
 

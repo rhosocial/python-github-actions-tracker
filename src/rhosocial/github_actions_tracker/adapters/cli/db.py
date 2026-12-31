@@ -14,9 +14,9 @@ from rhosocial.activerecord.backend.impl.postgres.async_support import run_corou
 from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBackend
 from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
 
-from ...schema import TABLES, missing_tables, schema_identifier
-from ...schema.partitions import shift_months
-from ...schema.provisioning import Provisioning
+from ...models.impl.postgres import TABLES, missing_tables, schema_identifier
+from ...models.impl.postgres.migration import Provisioning
+from ...models.impl.postgres.partitions import shift_months
 
 
 def get_connection_config() -> PostgresConnectionConfig:
@@ -65,10 +65,10 @@ async def cmd_init(args: argparse.Namespace) -> None:
     name that does not exist yet. ``--no-create-database`` assumes it does.
 
     The tables are not created here by this package: they are the named queries in
-    :mod:`...schema.named_queries`, applied in the order
-    :class:`...schema.provisioning.Provisioning` decides. That is the same list a
-    deploy gets from ``db schema --commands`` and runs through the backend CLI, so
-    there is one definition rather than one per entry point.
+    :mod:`...models.impl.postgres.schema`, applied in the order
+    :class:`...models.impl.postgres.migration.Provisioning` decides. That is the
+    same list a deploy gets from ``db schema --commands`` and runs through the
+    backend CLI, so there is one definition rather than one per entry point.
     """
     if not args.no_create_database:
         await cmd_ensure_database(args)
@@ -128,9 +128,9 @@ def cmd_schema(args: argparse.Namespace) -> None:
     from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 
     from ...config import get_settings
-    from ...schema import named_queries
+    from ...models.impl.postgres import schema as postgres_schema
 
-    dialect = PostgresDialect(named_queries.POSTGRES_VERSION)
+    dialect = PostgresDialect(postgres_schema.POSTGRES_VERSION)
     schema = schema_identifier(get_settings().database.schema_name) or ""
     plan = Provisioning(dialect, schema)
     if args.statements:
@@ -255,7 +255,7 @@ async def cmd_partitions(args: argparse.Namespace) -> None:
     ``--ensure`` is idempotent so it needs no guard -- because dropping a month is
     irreversible and ``--drop-before`` is the one action here that deletes data.
     """
-    from ...schema import partitions
+    from ...models.impl.postgres import partitions
 
     backend = AsyncPostgresBackend(connection_config=get_connection_config())
     created: tuple[str, ...] = ()

@@ -9,7 +9,7 @@ That reached the surface as ``IntegrityError`` in the ledger's "capture failed".
 
 Two duties follow, and each is pinned here on its own:
 
-* :meth:`schema.provisioning.Provisioning.create_all` -- what ``db init`` and
+* :meth:`models.impl.postgres.migration.Provisioning.create_all` -- what ``db init`` and
   the deploy's init script apply -- leaves a schema that is writable *now*, so a
   fresh deployment's first capture cannot fail on a partition;
 * the write path creates the month *it* writes in, because a log can belong to a
@@ -26,8 +26,8 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from rhosocial.github_actions_tracker.schema import partitions
-from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
+from rhosocial.github_actions_tracker.models.impl.postgres import partitions
+from rhosocial.github_actions_tracker.models.impl.postgres.migration import Provisioning
 
 #: A month no boot would prepare: months behind "now", so it can only exist
 #: because a write created it.
@@ -61,7 +61,7 @@ async def freshly_initialized(bound):
     yield backend
     from datetime import date
 
-    from rhosocial.github_actions_tracker.schema.partitions import ensure_spanning
+    from rhosocial.github_actions_tracker.models.impl.postgres.partitions import ensure_spanning
 
     await ensure_spanning(backend, date(2026, 1, 1), date(2027, 12, 1))
 

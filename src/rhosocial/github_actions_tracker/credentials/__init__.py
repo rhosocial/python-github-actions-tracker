@@ -6,14 +6,15 @@ core can resolve any binding it finds in ``ghat_repository_bindings``. Adding a
 provider means adding its package here; nothing in ``core`` changes.
 
 The dependency runs one way: a provider owns the lifecycle of its own table (and
-imports the schema definition for that table from :mod:`schema.model`), and this
-package never imports the core's services.
+imports the schema definition for that table from
+:mod:`models.impl.postgres.model`), and this package never imports the core's
+services.
 
 The credential row itself is a model like any other -- ``PatCredential`` /
 ``AsyncPatCredential`` live in :mod:`models.pat_credential`, because the table
-is defined in ``schema/model.py`` beside every other one. Both are re-exported
-here so provider code and existing importers keep working; the canonical home
-is ``models``.
+is defined in ``models/impl/postgres/model.py`` beside every other one. Both are
+re-exported here so provider code and existing importers keep working; the
+canonical home is ``models``.
 """
 
 from __future__ import annotations

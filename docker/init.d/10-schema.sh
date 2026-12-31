@@ -8,7 +8,7 @@
 # when `rhosocial-github-actions-tracker-db is-initialized` reports no schema.
 #
 # The schema is a set of **named queries** -- plain functions in
-# `rhosocial.github_actions_tracker.schema.named_queries` that take the
+# `rhosocial.github_actions_tracker.models.impl.postgres.schema` that take the
 # PostgreSQL dialect and return typed DDL statements. They are applied here by
 # the backend's own CLI, which is the documented way to run them; the application
 # never renders or executes DDL itself. Every statement is `IF NOT EXISTS`, so

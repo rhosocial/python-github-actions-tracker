@@ -1,4 +1,4 @@
-# src/rhosocial/github_actions_tracker/schema/partitions.py
+# src/rhosocial/github_actions_tracker/models/impl/postgres/partitions.py
 """Keeping the monthly partitions of the log tables in the state the writes need.
 
 PostgreSQL never creates a future partition by itself: the parent table is
@@ -70,6 +70,7 @@ from rhosocial.activerecord.backend.impl.postgres.partition import (
     PostgresPartitionPlan,
     RangePolicy,
 )
+from rhosocial.activerecord.backend.partition.types import PartitionInfo as LibPartitionInfo
 
 from .model import partition_name
 
@@ -265,7 +266,7 @@ def _plans(months: Iterable[date]) -> list[PostgresPartitionPlan]:
 # -- reading the catalogue ----------------------------------------------------
 
 
-def _row_of(table: str, info) -> PartitionInfo:
+def _row_of(table: str, info: LibPartitionInfo) -> PartitionInfo:
     """The library's catalogue row, in this service's vocabulary.
 
     The bucket is the month the row's own bound starts in. The library parses

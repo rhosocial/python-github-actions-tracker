@@ -38,7 +38,8 @@ from rhosocial.activerecord.base.field_proxy import FieldProxy
 from rhosocial.activerecord.field.timestamp import DefaultTimestampMixin, UtcTimestampMixin
 from rhosocial.activerecord.model import ActiveRecord, AsyncActiveRecord
 
-#: The column width of both identity halves, declared in ``schema/model.py``.
+#: The column width of both identity halves, declared in
+#: ``models/impl/postgres/model.py``.
 MAX_IDENTITY_LENGTH = 255
 
 

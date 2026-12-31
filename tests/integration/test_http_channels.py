@@ -56,8 +56,8 @@ from rhosocial.github_actions_tracker.models import (
     AsyncWorkflow,
     AsyncWorkflowRun,
 )
+from rhosocial.github_actions_tracker.models.impl.postgres.migration import Provisioning
 from rhosocial.github_actions_tracker.models.webhook_secret import STATE_UNKNOWN
-from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
 
 #: The gate: unset in the default suite, ``1`` in the CI channels job.
 REQUIRES_POSTGRES = "GHAT_E2E_POSTGRES"

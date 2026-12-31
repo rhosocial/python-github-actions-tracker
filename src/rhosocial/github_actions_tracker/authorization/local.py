@@ -7,8 +7,8 @@ module binds the tracker to the shared standalone identity of
 ``rhosocial-user``:
 
 * ``users`` / ``user_infos`` / ``password_auths`` / ``local_tokens`` are the
-  tables (provisioned by :mod:`schema.identity` through the library's own
-  named queries);
+  tables (provisioned by :mod:`models.impl.postgres.identity` through the
+  library's own named queries);
 * a username and password sign a browser in, and the signed cookie is the
   session (``rhosocial.user.identity.session``);
 * an opaque local token is what REST and MCP accept (``identity.token``);

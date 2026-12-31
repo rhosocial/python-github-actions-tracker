@@ -4,19 +4,22 @@
 import 方向只有一个——**别的层可以 import `models`，`models` 不 import 任何别的层**。
 
 本文的关系图与关系表**逐条对应代码里的关系声明**（`models/*.py` 中的
-`BelongsTo` / `HasOne` / `OrderedHasMany`），并且与 `schema/model.py` 中的外键、
-唯一约束一致。核对方法见文末。
+`BelongsTo` / `HasOne` / `OrderedHasMany`），并且与 `models/impl/postgres/model.py`
+中的外键、唯一约束一致。核对方法见文末。
 
 ## 一、通用约定
 
 1. **`models` 是叶子层，只依赖自己和 ORM。** 不 import 本项目的任何其他模块
-   （服务层、适配器、`github`、`credentials`、`infrastructure`、`schema`）。
+   （服务层、适配器、`github`、`credentials`、`infrastructure`）。
 
    ```
-   服务层 / 适配器 / github / credentials / infrastructure / schema
+   服务层 / 适配器 / github / credentials / infrastructure
                                   ↓
-                               models
+                               models ──► models/impl/postgres（建表定义）
    ```
+
+   方言声明也在这一层：`models/impl/postgres/` 是表定义的唯一一份（数据在 `model.py`，
+   PostgreSQL 的拼写在其旁边），因此它 import `models` 自己的模型，而不是反过来。
 
    这不是风格偏好：这一层能不能被单独读懂、单独测试、单独复用，全看它是否
    自足。由此推出三条做法：
@@ -48,7 +51,7 @@ import 方向只有一个——**别的层可以 import `models`，`models` 不 
    决胜项，且顺序落在 SQL 里（`jobs()`、`steps_query()`、`with_()` 预加载都一致）。
    项目曾有自己的 `models/relations.py`（批加载后 Python 排序）：预加载那条路
    当时是无序的，现在不是了。
-6. **没有迁移**：schema 变形状即重建数据库（见 `schema/model.py` 顶部说明）。
+6. **没有迁移**：schema 变形状即重建数据库（见 `models/impl/postgres/model.py` 顶部说明）。
 7. **凭据由服务解析，不由模型解析。** `Repository` 上曾有 `resolve_token` /
    `require_token`，它们要问 provider 注册表，于是把 `models` 拖进了凭据层。现在这两个
    动作在 `credentials/resolver.py`，模型只保存 `ghat_repository_bindings` 里的
@@ -110,7 +113,7 @@ run 的"当前状态"不是一列，而是查询时由数据库从最新 attempt
 `update_run` 调用 `RunAttempt.record`）写完 attempt 后把这五个值同步到内存对象，读路径
 用 `find_one(..., derived=True)` / `find_all(..., derived=True)` 让数据库一次算出来。
 
-12 张表全部有对应模型。`ghat_pat_credentials` 的表定义在 `schema/model.py`
+12 张表全部有对应模型。`ghat_pat_credentials` 的表定义在 `models/impl/postgres/model.py`
 （`PAT_SCHEMA`），模型在 `models/pat_credential.py`——provider（`credentials/pat`）
 持有**生命周期**（resolve / probe / rotate / deactivate），不持有存放位置。
 
@@ -304,7 +307,7 @@ RunData.store_job → AsyncJob.record(attempt, …) → store_steps → AsyncSte
 1. `JobLog.job` 的 `inverse_of` 曾写成 `"log"`，而对端属性是 `job_log`。现两端
    （同步与异步双胞胎）均为 `inverse_of="job_log"`，注释里的 `:attr:`Job.log`` /
    `:attr:`AsyncJob.log`` 也一并改为 `job_log`。
-2. `schema/model.py` 中 `ghat_jobs` 的注释曾写 "see ``WorkflowRun.jobs``"，该属性
+2. `models/impl/postgres/model.py` 中 `ghat_jobs` 的注释曾写 "see ``WorkflowRun.jobs``"，该属性
    不存在，已改为 ``WorkflowRun.jobs_of_attempt``。
 
 ## 八、如何核对本文
@@ -317,7 +320,7 @@ rg -n 'ClassVar\[(Async)?(HasOne|HasMany|BelongsTo)|= (Async)?(HasOne|HasMany|Be
 rg -n '__table_name__|^class ' src/rhosocial/github_actions_tracker/models
 
 # 外键、唯一约束与删除行为（应覆盖 §5）
-rg -n 'name="ct_|foreign_keys=|unique_constraints=' src/rhosocial/github_actions_tracker/schema/model.py
+rg -n 'name="ct_|foreign_keys=|unique_constraints=' src/rhosocial/github_actions_tracker/models/impl/postgres/model.py
 
 # 叶子层：不得从本项目其他模块 import（必须输出 0，见 §一.1）
 rg -n 'from \.\.(?!models)' -g '*.py' src/rhosocial/github_actions_tracker/models -P

@@ -479,7 +479,7 @@ class Container:
         """
         if self.database is None:
             return "not checked (no database)"
-        from .schema import missing_tables, schema_identifier
+        from .models.impl.postgres import missing_tables, schema_identifier
 
         # The schema the deploy placed its tables in, spelled the same way
         # provisioning spells it: `schema_identifier` answers `None` for

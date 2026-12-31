@@ -12,7 +12,7 @@ must pass.
 | accept a new payload field or event | `services/github/payloads.py` (`GithubPayloads`) | appear as a GitHub field name anywhere else |
 | change what a delivery does | a `Controller` | know which protocol asked |
 | add REST, MCP or CLI surface | `adapters/` | import `models` |
-| store a new fact | `models/` + `schema/model.py` | read a payload, or name a GitHub key |
+| store a new fact | `models/` + `models/impl/postgres/model.py` | read a payload, or name a GitHub key |
 | change what an answer looks like | `views.py` | re-decide a flow |
 
 ## The map
@@ -22,6 +22,8 @@ adapters/      one App per protocol: MCP, REST, CLI
 controllers/   flows, and the only place ORM queries are written
 services/      abilities, wrapped by protocol; github/ holds the one payload translator
 models/        the leaf: table mapping, relations, state machines, row validation
+models/impl/postgres/  the DDL declarations: model.py (data), schema.py (named
+               queries), migration.py (deploy order), partitions.py, identity.py
 views.py       what the adapters shape
 config.py      settings from RHOSOCIAL_GHAT_* environment variables
 database.py    the connection pool and the per-request scope
@@ -42,12 +44,13 @@ The commands that check this:
 # models stay a leaf (must print nothing)
 rg -n 'from \.\.(?!models)' -P -g '*.py' src/rhosocial/github_actions_tracker/models
 
-# no payload parsing and no module-level functions in models
+# no payload parsing and no module-level functions in the row modules
 rg -n '_from_remote' -g '*.py' src/rhosocial/github_actions_tracker/models
-rg -n '^(async )?def ' -g '*.py' src/rhosocial/github_actions_tracker/models
+rg -n '^(async )?def ' -g '!**/impl/**' -g '*.py' src/rhosocial/github_actions_tracker/models
 
-# adapters do not touch models directly
-rg -n '^\s*from \.+models' -g '*.py' src/rhosocial/github_actions_tracker/adapters
+# adapters do not touch row models directly (models/impl is deploy-side DDL)
+rg -n --pcre2 '^\s*from \.+models(?!\.impl)' -g '*.py' \
+    src/rhosocial/github_actions_tracker/adapters
 ```
 
 ## Add a GitHub capability
@@ -72,7 +75,7 @@ Test: the controller's flow suite with the fake; no network in CI.
    column (`head_sha` → `commit_sha`), not by GitHub's spelling.
 3. Add the controller entry that stores it: `store_*` accepts the payload, calls the
    service, resolves the parent, then calls the model's value entry.
-4. If the model needs a new column, add it in `schema/model.py` and rebuild the schema —
+4. If the model needs a new column, add it in `models/impl/postgres/model.py` and rebuild the schema —
    there is no in-place migration.
 
 Files: `services/github/payloads.py`, `controllers/run.py` (or the relevant row layer),
@@ -88,7 +91,7 @@ A new level in the cascade touches both halves of every model:
    `__table_name__`.
 2. Relations: declare both directions with `inverse_of`, and add the pair to the other
    side's class.
-3. `schema/model.py` — the table, its foreign key (`RESTRICT` for anything with history),
+3. `models/impl/postgres/model.py` — the table, its foreign key (`RESTRICT` for anything with history),
    the unique constraint, and the partition column if it stores logs.
 4. Row validation in `models/validators.py` or on the model itself — never a payload.
 5. `services/github/payloads.py` — the payload shape and the value translator.

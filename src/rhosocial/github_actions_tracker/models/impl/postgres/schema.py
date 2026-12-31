@@ -1,4 +1,4 @@
-# src/rhosocial/github_actions_tracker/schema/named_queries.py
+# src/rhosocial/github_actions_tracker/models/impl/postgres/schema.py
 """The schema as named expressions, built with the PostgreSQL backend's own DDL.
 
 Every function here is a named expression: its first parameter is the
@@ -12,7 +12,7 @@ The statements are fetched by dotted name, which is the backend's own interface
 for it::
 
     python -m rhosocial.activerecord.backend.impl.postgres named-expression \
-        rhosocial.github_actions_tracker.schema.named_queries.create_table \
+        rhosocial.github_actions_tracker.models.impl.postgres.schema.create_table \
         --force --param table=ghat_users --param schema=ghat
 
 ``--force`` is required because a DDL statement is not a ``SELECT``; without it
@@ -24,15 +24,15 @@ SQL without executing it.
 has no cross-backend ``create_table`` / ``drop_table`` /
 ``create_table_statement`` conveniences: an application that creates tables
 binds the *specific* backend's dialect and lets it render the statement. This
-module is that binding for PostgreSQL, and :mod:`schema.provisioning` is the one
+module is that binding for PostgreSQL, and :mod:`models.impl.postgres.migration` is the one
 place that applies it.
 
 **Nothing here decides when.** Applying these is deploy work (the container's
 init scripts, CI, an operator). The running service issues no DDL except the
 monthly partitions the write path needs, which cannot be decided at deploy time
--- see :mod:`schema.partitions`.
+-- see :mod:`models.impl.postgres.partitions`.
 
-Types come from :mod:`schema.model`, which stays dialect-neutral data. The
+Types come from :mod:`models.impl.postgres.model`, which stays dialect-neutral data. The
 translation from that data to statement nodes lives in :class:`PostgresSchema`.
 """
 
@@ -64,7 +64,7 @@ class PostgresSchema:
 
     One instance is bound to the dialect that will render (and the schema that
     will hold the objects); every method then answers with a statement node. The
-    methods are the vocabulary :mod:`schema.model` is expressed in -- if a new
+    methods are the vocabulary :mod:`models.impl.postgres.model` is expressed in -- if a new
     column needs a construct beyond it, the model gains a field and this class
     gains a method, which is what keeps "can the backend express the schema" a
     checkable question.
@@ -131,7 +131,7 @@ class PostgresSchema:
         """``CREATE TABLE IF NOT EXISTS`` for one table of :data:`SCHEMA`.
 
         Args:
-            name: The table name, as :mod:`schema.model` declares it.
+            name: The table name, as :mod:`models.impl.postgres.model` declares it.
 
         Raises:
             KeyError: No table has that name; a typo must not silently apply
@@ -209,7 +209,7 @@ class PostgresSchema:
         """``CREATE TABLE ... PARTITION OF`` for one table and one month.
 
         The bounds are month-aligned dates and the partition is named after the
-        month (:func:`schema.model.partition_name`), so naming a month is the
+        month (:func:`models.impl.postgres.model.partition_name`), so naming a month is the
         whole interface -- a caller cannot create a partition that disagrees with
         the name it will be found under.
 
@@ -247,7 +247,7 @@ class PostgresSchema:
         """``DROP TABLE IF EXISTS ... CASCADE`` for one table.
 
         ``CASCADE`` on purpose: a teardown drops the dependants first
-        (:meth:`schema.model.Schema.drop_order`), and a retired table this schema
+        (:meth:`models.impl.postgres.model.Schema.drop_order`), and a retired table this schema
         no longer declares still has to go without asking about its keys.
         """
         from rhosocial.activerecord.backend.expression.statements.ddl_table import (

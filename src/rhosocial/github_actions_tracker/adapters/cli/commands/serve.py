@@ -109,7 +109,7 @@ def _preflight_identity(settings: Any, services: tuple[str, ...]) -> None:
     webhook-only process is not held to that requirement.
     """
     from ....config import LocalIdentitySettings
-    from ....schema.identity import IdentityTables
+    from ....models.impl.postgres.identity import IdentityTables
 
     identity = settings.identity
     if identity.uses_oauth or services == ("webhook",):

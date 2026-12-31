@@ -1,6 +1,6 @@
 """Declare the ``(repository_id, path)`` key on an existing ``ghat_workflows``.
 
-The project keeps no migrations. ``schema/model.py`` now declares this key, so a
+The project keeps no migrations. ``models/impl/postgres/model.py`` now declares this key, so a
 database created from today's tree has it; a database created earlier keeps the
 columns and constraints it was built with, because every table is applied with
 ``CREATE TABLE IF NOT EXISTS`` and nothing reports the drift. This script is the

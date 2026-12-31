@@ -682,7 +682,7 @@ async def test_a_failed_job_delivery_enqueues_its_log(bound) -> None:
 
 async def test_the_queue_table_has_no_place_for_log_text(bound) -> None:
     """A queue row is ids, state and timestamps -- the log lives in its own table."""
-    from rhosocial.github_actions_tracker.schema.model import SCHEMA
+    from rhosocial.github_actions_tracker.models.impl.postgres.model import SCHEMA
 
     table = next(item for item in SCHEMA.tables if item.name == "ghat_capture_jobs")
     names = {column.name for column in table.columns}

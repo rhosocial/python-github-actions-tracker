@@ -1,27 +1,27 @@
-# src/rhosocial/github_actions_tracker/schema/provisioning.py
-"""Apply the schema's named queries -- the one place DDL is applied.
+# src/rhosocial/github_actions_tracker/models/impl/postgres/migration.py
+"""The schema's migration, ordered -- the one place DDL is applied.
 
-The definitions live in :mod:`schema.named_queries`; this module decides **which
-of them, in what order, with what parameters** and either executes them or
-renders the backend-CLI commands a deploy runs instead. Two properties follow
+The definitions live in :mod:`models.impl.postgres.schema`; this module decides
+**which of them, in what order, with what parameters** and either executes them
+or renders the backend-CLI commands a deploy runs instead. Two properties follow
 from that split, and both are the point of it:
 
 * the schema has **one** definition. A statement applied by the container's init
   script, by CI, by ``db init`` and by the test fixture is the same statement,
   because all four resolve the same dotted names through the same resolver;
-* the running service issues no DDL. Provisioning is deploy work: the boot path
-  only asks whether the tables exist (:func:`schema.missing_tables`), and the one
-  exception -- the monthly partitions the write path needs -- is documented in
-  :mod:`schema.partitions`, because a month a backfill writes into cannot be
-  known at deploy time.
+* the running service issues no DDL. Applying it is deploy work: the boot path
+  only asks whether the tables exist (:func:`models.impl.postgres.missing_tables`),
+  and the one exception -- the monthly partitions the write path needs -- is
+  documented in :mod:`models.impl.postgres.partitions`, because a month a backfill
+  writes into cannot be known at deploy time.
 
 Order is written down rather than inferred: a schema diff is easier to review
 when the sequence is explicit, and a foreign key only exists once its parent
-table does. Tables come from :data:`schema.model.SCHEMA`'s own creation order,
-then their indexes (a partitioned parent must exist before an index can be
-declared on it), then the current and next month's partitions -- the state
-``db init`` has always left behind, so a first capture cannot fail on a missing
-partition.
+table does. Tables come from :data:`models.impl.postgres.model.SCHEMA`'s own
+creation order, then their indexes (a partitioned parent must exist before an
+index can be declared on it), then the current and next month's partitions -- the
+state ``db init`` has always left behind, so a first capture cannot fail on a
+missing partition.
 """
 
 from __future__ import annotations
@@ -33,13 +33,13 @@ from typing import Any
 
 from rhosocial.activerecord.backend.named_expression import resolve_named_expression
 
-from . import named_queries
+from . import schema
 from .identity import IdentityTables
 from .model import SCHEMA
 
 #: The module every definition is resolved from; ``<MODULE>.<function>`` is the
 #: dotted name the backend CLI takes.
-MODULE = named_queries.__name__
+MODULE = schema.__name__
 
 #: The backend CLI that applies a named expression. ``--force`` is part of the
 #: contract, not a convenience: the CLI refuses a non-``SELECT`` statement
@@ -141,7 +141,7 @@ class Provisioning:
         if self._schema_name:
             plan.append(NamedStatement("create_schema", {"name": self._schema_name}))
         plan.extend(
-            NamedStatement("enable_extension", {"name": name}) for name in named_queries.EXTENSIONS
+            NamedStatement("enable_extension", {"name": name}) for name in schema.EXTENSIONS
         )
         plan.extend(
             NamedStatement("create_table", {"table": name, **self._schema_param()})

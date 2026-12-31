@@ -1,4 +1,4 @@
-# src/rhosocial/github_actions_tracker/schema/identity.py
+# src/rhosocial/github_actions_tracker/models/impl/postgres/identity.py
 """The standalone identity's tables, as the library's own named queries.
 
 A ``local`` deployment signs people in through ``rhosocial-user``, whose tables
@@ -9,7 +9,7 @@ owns their shape, and there is one definition of it -- its named queries in
 this deployment apply, with which schema".
 
 Why through this class at all, instead of importing the library in
-:mod:`schema.provisioning`:
+:mod:`models.impl.postgres.migration`:
 
 * the dependency is **optional**, and the deploy path (``db init``,
   ``db schema --commands``) must keep working on an installation that never

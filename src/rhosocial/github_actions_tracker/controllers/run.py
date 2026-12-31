@@ -62,7 +62,7 @@ async def _ensure_partition(attempt: AsyncRunAttempt) -> None:
     """
     if attempt.github_created_at is None:
         return
-    from ..schema.partitions import ensure_for
+    from ..models.impl.postgres.partitions import ensure_for
 
     try:
         await ensure_for(AsyncStepLog.backend(), attempt.github_created_at)

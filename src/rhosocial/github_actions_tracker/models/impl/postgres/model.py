@@ -1,11 +1,12 @@
-# src/rhosocial/github_actions_tracker/schema/model.py
+# src/rhosocial/github_actions_tracker/models/impl/postgres/model.py
 """The schema as data: tables, columns, constraints, indexes.
 
 This module holds *what* the schema is, with no dialect and no SQL text.
-:mod:`schema.named_queries` renders it through the Postgres backend's own DDL --
-typed statements a deploy applies by dotted name, which is also what a reviewer
-reads when reviewing a change. A second, plain-text rendering used to sit beside
-it and was deleted with partitioning: it could not express ``PARTITION BY``, and
+:mod:`models.impl.postgres.schema` renders it through the Postgres backend's own
+DDL -- typed statements a deploy applies by dotted name, which is also what a
+reviewer reads when reviewing a change. A second, plain-text rendering used to
+sit beside it and was deleted with partitioning: it could not express
+``PARTITION BY``, and
 two renderings that cannot always agree are worse than one.
 
 Keeping the intent as data is what settles the question of whether the

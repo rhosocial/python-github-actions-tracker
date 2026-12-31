@@ -1,9 +1,10 @@
 # src/rhosocial/github_actions_tracker/models/pat_credential.py
 """The credential table, sync and async twins -- one model like any other.
 
-This row lives here because its table is defined in ``schema/model.py``
-(``PAT_SCHEMA``) beside every other table, rendered by the same renderers and
-created by the same ``db init``. Keeping the model in the provider while the
+This row lives here because its table is defined in
+``models/impl/postgres/model.py`` (``PAT_SCHEMA``) beside every other table,
+rendered by the same renderers and created by the same ``db init``. Keeping the
+model in the provider while the
 schema lived in core gave one table two homes, so the map in this directory's
 README did not cover it.
 

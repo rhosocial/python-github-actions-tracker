@@ -32,7 +32,7 @@ DYNAMIC_IMPORT_SITES = frozenset(
     {
         Path("authorization/local.py"),
         Path("adapters/web/local_login.py"),
-        Path("schema/identity.py"),
+        Path("models/impl/postgres/identity.py"),
     }
 )
 

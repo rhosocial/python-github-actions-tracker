@@ -10,7 +10,7 @@ undefined" -- the library states that obligation in
 inspect the schema for it.
 
 The schema declares only ``(repository_id, workflow_id)`` unique
-(``schema/model.py``). So the by-path half rests on nothing, and this project
+(``models/impl/postgres/model.py``). So the by-path half rests on nothing, and this project
 makes duplicates reachable on purpose: ``workflow_id = 0`` marks a row whose
 GitHub id is not learned yet, so a path can hold one unresolved row and one
 resolved row at the same time.

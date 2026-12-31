@@ -43,8 +43,8 @@ from rhosocial.github_actions_tracker.config import (
     get_settings,
 )
 from rhosocial.github_actions_tracker.container import Container
-from rhosocial.github_actions_tracker.schema.identity import IdentityTables
-from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
+from rhosocial.github_actions_tracker.models.impl.postgres.identity import IdentityTables
+from rhosocial.github_actions_tracker.models.impl.postgres.migration import Provisioning
 from rhosocial.github_actions_tracker.views import CaptureQueuePage, CaptureQueueSummary
 
 IDENTITY_NAMES = tuple(
@@ -429,9 +429,9 @@ def test_the_identity_tables_are_provisioned_in_the_deployment_schema() -> None:
     pytest.importorskip("rhosocial.user.ddl.queries")
     from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 
-    from rhosocial.github_actions_tracker.schema import named_queries
+    from rhosocial.github_actions_tracker.models.impl.postgres import schema
 
-    provisioning = Provisioning(PostgresDialect(named_queries.POSTGRES_VERSION), "ghat")
+    provisioning = Provisioning(PostgresDialect(schema.POSTGRES_VERSION), "ghat")
     sql = "\n".join(statement for statement, _params in provisioning.statements())
     commands = "\n".join(provisioning.commands())
 

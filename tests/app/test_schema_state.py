@@ -18,8 +18,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 
-from rhosocial.github_actions_tracker.schema import TABLES, missing_tables
-from rhosocial.github_actions_tracker.schema.identity import IdentityTables
+from rhosocial.github_actions_tracker.models.impl.postgres import TABLES, missing_tables
+from rhosocial.github_actions_tracker.models.impl.postgres.identity import IdentityTables
 
 #: The tables a complete deployment owns: this schema's, plus the optional
 #: identity's when the library that declares them is installed.

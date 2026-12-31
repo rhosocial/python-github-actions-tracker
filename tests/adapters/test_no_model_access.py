@@ -19,6 +19,12 @@ is the newest one, added for the request-authentication snapshot -- it reads the
 webhook secrets a delivery is verified against, and only it. Everything else
 stays out, so "which packages may read a row" is one list a reviewer can read
 rather than a habit.
+
+``models/impl/postgres`` is **not** a row: it holds the schema's typed DDL
+declarations, which a deploy (``db init``, the container's init script, the CLI's
+``schema`` commands) applies and the boot check reads the catalogue through. The
+rule below is about reading rows, so the dialect subpackage is exempt by name
+(:data:`DIALECT`) and by nothing else.
 """
 
 from __future__ import annotations
@@ -29,6 +35,9 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[2] / "src" / "rhosocial" / "github_actions_tracker"
 PACKAGE = "rhosocial.github_actions_tracker"
 MODELS = f"{PACKAGE}.models"
+
+#: The dialect subpackage: typed DDL declarations, applied by a deploy, not rows.
+DIALECT = f"{MODELS}.impl"
 
 #: Top-level packages and modules whose files may import the models at runtime.
 #: Anything not named here must reach a row through one of these.
@@ -89,7 +98,13 @@ class _ImportCollector(ast.NodeVisitor):
 def _imports_in(source: str, package: str, prefixes: tuple[str, ...]) -> list[str]:
     collector = _ImportCollector(package, prefixes)
     collector.visit(ast.parse(source))
-    return collector.found
+    return [record for record in collector.found if not _is_dialect(record)]
+
+
+def _is_dialect(record: str) -> bool:
+    """Whether an import record names the dialect subpackage, not a row module."""
+    module = record.split(": ", 1)[1]
+    return module == DIALECT or module.startswith(f"{DIALECT}.")
 
 
 def _model_imports_in(source: str, package: str) -> list[str]:
@@ -169,6 +184,28 @@ def test_the_scanner_accepts_an_indirect_import() -> None:
     found = _model_imports_in(source, "rhosocial.github_actions_tracker.adapters.mcp.tools")
 
     assert found == []
+
+
+def test_the_dialect_subpackage_is_deploy_side_not_row_access() -> None:
+    """DDL declarations are a deploy concern; the rule is about reading rows.
+
+    A deploy imports ``models.impl.postgres`` to render and apply the schema,
+    and the boot check imports it to ask whether the tables exist. Neither reads
+    a row, so neither is what the allowlist governs. A row module reached the
+    same way is still caught, which is the half that keeps the exemption from
+    swallowing the rule.
+    """
+    deploy_source = (
+        "from ...models.impl.postgres.migration import Provisioning\n"
+        "def apply():\n"
+        "    from ...models.impl.postgres import missing_tables\n"
+    )
+
+    assert _model_imports_in(deploy_source, "rhosocial.github_actions_tracker.adapters.cli") == []
+    assert _model_imports_in(
+        "from ...models.attempt import AsyncRunAttempt\n",
+        "rhosocial.github_actions_tracker.adapters.cli",
+    ) == ["line 1: rhosocial.github_actions_tracker.models.attempt"]
 
 
 def test_the_authorization_package_imports_neither_layer_above_it() -> None:

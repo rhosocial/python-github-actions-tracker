@@ -20,7 +20,7 @@ from rhosocial.activerecord.backend.impl.postgres.backend import AsyncPostgresBa
 from rhosocial.activerecord.backend.impl.postgres.config import PostgresConnectionConfig
 
 from rhosocial.github_actions_tracker.database import PostgresServer
-from rhosocial.github_actions_tracker.schema.provisioning import Provisioning
+from rhosocial.github_actions_tracker.models.impl.postgres.migration import Provisioning
 
 REQUIRES_POSTGRES = "GHAT_E2E_POSTGRES"
 

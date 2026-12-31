@@ -1,7 +1,7 @@
 # tests/schema/test_partitions.py
 """The partition vocabulary: which month is which, and what a name means.
 
-These are the database-free half of :mod:`schema.partitions`. The month
+These are the database-free half of :mod:`models.impl.postgres.partitions`. The month
 arithmetic and the naming are where a subtle error would be invisible -- a
 partition created for the wrong month, or named differently by two callers, both
 look like a database that simply has no data -- so they are pinned here rather
@@ -19,8 +19,8 @@ from datetime import date
 
 import pytest
 
-from rhosocial.github_actions_tracker.schema.model import SCHEMA, partition_name
-from rhosocial.github_actions_tracker.schema.partitions import (
+from rhosocial.github_actions_tracker.models.impl.postgres.model import SCHEMA, partition_name
+from rhosocial.github_actions_tracker.models.impl.postgres.partitions import (
     PARTITIONED_TABLES,
     _bucket_from_bound,
     month_start,

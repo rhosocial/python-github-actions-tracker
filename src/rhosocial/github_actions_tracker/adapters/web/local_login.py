@@ -12,7 +12,7 @@ Three things are deliberately not duplicated here:
   cookie format belong to ``rhosocial.user.identity.web`` / ``.session`` --
   every application that mounts the surface serves the same page and the same
   refusal codes;
-* the tables behind it belong to :mod:`schema.identity`;
+* the tables behind it belong to :mod:`models.impl.postgres.identity`;
 * the database checks belong to
   :class:`~rhosocial.github_actions_tracker.authorization.local.LocalIdentity`,
   which owns the one account source and the one token verifier.

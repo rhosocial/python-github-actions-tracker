@@ -1,10 +1,10 @@
 # src/rhosocial/github_actions_tracker/credentials/pat/schema.py
 """Schema contribution of the PAT provider.
 
-The table is defined once, in :mod:`schema.model` (``PAT_SCHEMA``), so the
-provider and the whole-schema provisioning see one definition. This module is the
-seam the provider registry reads: it names the table this provider owns and the
-**named queries** that create it.
+The table is defined once, in :mod:`models.impl.postgres.model` (``PAT_SCHEMA``),
+so the provider and the whole-schema migration see one definition. This module is
+the seam the provider registry reads: it names the table this provider owns and
+the **named queries** that create it.
 
 It deliberately carries no rendered SQL. A second rendering of the same table
 could only ever be *nearly* the same schema -- and the deploy applies the named
@@ -14,8 +14,8 @@ nobody runs.
 
 from __future__ import annotations
 
-from ...schema.model import PAT_SCHEMA
-from ...schema.provisioning import NamedStatement
+from ...models.impl.postgres.migration import NamedStatement
+from ...models.impl.postgres.model import PAT_SCHEMA
 
 #: The table this provider owns.
 TABLE = PAT_SCHEMA
