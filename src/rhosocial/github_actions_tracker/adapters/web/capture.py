@@ -212,6 +212,15 @@ def build_capture_web_app(
         )
         return response
 
+    @app.get("/")
+    async def index(request: Request) -> Response:
+        """Send the mount root to the queue page.
+
+        ``/admin/`` is this app's root, and it has no landing content of its
+        own: the queue is the one page here.
+        """
+        return RedirectResponse(f"{request.url.path}capture", status_code=307)
+
     @app.get("/capture", response_class=HTMLResponse)
     async def capture_queue(request: Request, state: str | None = None) -> Response:
         """One page of the queue, with summary cards and a state filter."""

@@ -21,6 +21,22 @@ class ErrorSpec:
 
 
 ERROR_SPECS: dict[str, ErrorSpec] = {
+    "forbidden": ErrorSpec("You do not have access to this page.", status=403, title="Forbidden"),
+    "unauthenticated": ErrorSpec("Sign in to continue.", status=401, title="Sign-in required"),
+    "reauthentication_required": ErrorSpec(
+        "Confirm your identity again to continue.",
+        status=403,
+        title="Confirmation required",
+    ),
+    "csrf_mismatch": ErrorSpec(
+        "The form expired or does not match this session; reload and try again.",
+        status=403,
+        title="Request rejected",
+    ),
+    "task_not_found": ErrorSpec("That task does not exist.", status=404, title="Not found"),
+    "task_not_live": ErrorSpec(
+        "That task is no longer open.", status=409, title="Task already closed"
+    ),
     "capture.forbidden": ErrorSpec(
         "The capture queue is admin-only.", status=403, title="Forbidden"
     ),

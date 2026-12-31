@@ -125,10 +125,19 @@ class _Pages:
         return HTMLResponse(page, status_code=status, headers=headers)
 
     def error(
-        self, request: Request, code: str, *, status: int = 400, **params: Any
+        self, request: Request, code: str, *, status: int | None = None, **params: Any
     ) -> HTMLResponse:
+        """Render one structured error page for a stable code.
+
+        ``status`` overrides the code's declared status when a caller has a
+        reason to say something different; a code with no declaration still
+        falls back to the internal-error page, reference and all.
+        """
         locale = getattr(request.state, "locale", DEFAULT_LOCALE)
-        status, title, message, _values = resolve_error(code, translations(locale).gettext, params)
+        resolved, title, message, _values = resolve_error(
+            code, translations(locale).gettext, params
+        )
+        final = resolved if status is None else status
         page = (
             _environment(locale)
             .get_template("web_error.html")
@@ -137,11 +146,11 @@ class _Pages:
                 gettext=translations(locale).gettext,
                 title=title,
                 message=message,
-                status=status,
+                status=final,
                 **self._shell(""),
             )
         )
-        return HTMLResponse(page, status_code=status)
+        return HTMLResponse(page, status_code=final)
 
     # -- identity --------------------------------------------------------------
 

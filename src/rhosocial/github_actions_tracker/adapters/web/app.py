@@ -12,9 +12,11 @@ otherwise swallow them.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from starlette.responses import RedirectResponse
 
 from .capture import AdminCheck, build_capture_web_app
 from .permissions import build_permissions_web_app
@@ -23,6 +25,29 @@ from .shell import build_web_shell
 
 #: Where the queue console lives inside this app.
 ADMIN_PREFIX = "/admin"
+
+#: The page groups mounted under ``ADMIN_PREFIX``.
+PAGE_GROUPS = (f"{ADMIN_PREFIX}/tasks", f"{ADMIN_PREFIX}/manage", f"{ADMIN_PREFIX}/permissions")
+
+
+class TrailingSlashRedirect:
+    """Send an unslashed page-group name to the group's own URL.
+
+    A Starlette mount only matches with its trailing slash, and ``/admin/tasks``
+    without one is otherwise a bare 404. The operator who types the name should
+    land on the page, so the unslashed name is its own route.
+    """
+
+    def __init__(self, path: str) -> None:
+        self._path = path.rstrip("/")
+
+    def handler(self) -> Callable[[Request], RedirectResponse]:
+        """The FastAPI endpoint for this path: a 307 that keeps the method."""
+
+        def endpoint(request: Request) -> RedirectResponse:
+            return RedirectResponse(f"{self._path}/", status_code=307)
+
+        return endpoint
 
 
 def create_web_app(
@@ -78,9 +103,14 @@ def create_web_app(
     if login_surface is not None:
         app.include_router(login_surface.router())
 
+    # The page groups match only with their trailing slash; the unslashed name
+    # is a route of its own so an operator who types it lands on the page.
+    for group in PAGE_GROUPS:
+        app.add_route(group, TrailingSlashRedirect(group).handler(), include_in_schema=False)
+
     if task_store is not None:
         app.mount(
-            "/admin/tasks",
+            "/admin/tasks/",
             build_task_web_app(
                 container,
                 store=task_store,
@@ -91,7 +121,7 @@ def create_web_app(
             ),
         )
         app.mount(
-            "/admin/manage",
+            "/admin/manage/",
             build_manage_web_app(
                 container,
                 authorize=authorize,
@@ -102,7 +132,7 @@ def create_web_app(
             ),
         )
     app.mount(
-        "/admin/permissions",
+        "/admin/permissions/",
         build_permissions_web_app(
             container,
             authorize=authorize,
@@ -112,7 +142,7 @@ def create_web_app(
         ),
     )
     app.mount(
-        ADMIN_PREFIX,
+        ADMIN_PREFIX + "/",
         build_capture_web_app(
             container,
             authorize=authorize,

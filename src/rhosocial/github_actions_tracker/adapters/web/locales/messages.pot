@@ -30,7 +30,7 @@ msgid "GitHub Actions run tracking"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:43
-msgid "Delegated links are one-time · roles are checked on every request"
+msgid "Access is re-checked on every request"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:47
@@ -216,7 +216,7 @@ msgid "Link unavailable"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_invalid.html:10
-msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
+msgid "Access is re-checked on every request"
 msgstr ""
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_result.html:3

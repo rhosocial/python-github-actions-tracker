@@ -30,8 +30,8 @@ msgstr "Langue"
 msgid "GitHub Actions run tracking"
 msgstr "Suivi des exécutions GitHub Actions"
 
-msgid "Delegated links are one-time · roles are checked on every request"
-msgstr "Les liens délégués sont à usage unique · les rôles sont vérifiés à chaque requête"
+msgid "Access is re-checked on every request"
+msgstr "Les rôles sont revérifiés à chaque requête"
 
 msgid "Capture queue"
 msgstr "File de capture"
@@ -151,8 +151,8 @@ msgstr "Demande refusée"
 msgid "Link unavailable"
 msgstr "Lien indisponible"
 
-msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
-msgstr ""
+msgid "Access is re-checked on every request"
+msgstr "Les rôles sont revérifiés à chaque requête"
 "Les liens délégués sont à usage unique et expirent rapidement. "
 "Demandez-en un nouveau."
 

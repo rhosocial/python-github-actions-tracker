@@ -14,6 +14,7 @@ import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from rhosocial.agentplane import ActionContext, Principal
@@ -409,3 +410,32 @@ def test_a_disabled_local_user_is_refused_even_with_a_valid_session() -> None:
         response = client.get("/admin/capture")
 
     assert response.status_code == 403
+
+
+def _admin_principal() -> Principal:
+    return Principal(
+        "alice",
+        frozenset({ADMIN_SCOPE}),
+        claims={"iss": "https://issuer.example", "sub": "alice"},
+    )
+
+
+@pytest.mark.parametrize("path", ["/admin/tasks", "/admin/manage", "/admin/permissions"])
+def test_a_mount_without_its_trailing_slash_redirects(path: str) -> None:
+    """A page group is reachable at its name, with or without the slash."""
+    app = _console_app(_admin_principal())
+    with TestClient(app) as client:
+        response = client.get(path, follow_redirects=False)
+
+    assert response.status_code == 307
+    assert response.headers["location"].endswith(path + "/"), response.headers
+
+
+def test_the_admin_root_points_at_the_queue() -> None:
+    """`/admin/` has no content of its own: it names the one page here."""
+    app = _console_app(_admin_principal())
+    with TestClient(app) as client:
+        response = client.get("/admin/", follow_redirects=False)
+
+    assert response.status_code == 307
+    assert response.headers["location"].endswith("/admin/capture"), response.headers

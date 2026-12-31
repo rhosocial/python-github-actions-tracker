@@ -35,8 +35,8 @@ msgid "GitHub Actions run tracking"
 msgstr "GitHub Actions 运行跟踪"
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/base.html:42
-msgid "Delegated links are one-time · roles are checked on every request"
-msgstr "委托链接仅可使用一次 · 每次请求都会重新检查角色"
+msgid "Access is re-checked on every request"
+msgstr "每个请求都会重新校验角色"
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/capture_queue.html:4
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/capture_queue.html:5
@@ -198,8 +198,8 @@ msgid "Link unavailable"
 msgstr "链接不可用"
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_invalid.html:9
-msgid "Delegated links are single-use and expire quickly. Ask for a fresh one."
-msgstr "委托链接仅可使用一次且很快过期。请重新获取一个。"
+msgid "Access is re-checked on every request"
+msgstr "每个请求都会重新校验角色"
 
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:4
 #: src/rhosocial/github_actions_tracker/adapters/web/templates/delegated_view.html:26
