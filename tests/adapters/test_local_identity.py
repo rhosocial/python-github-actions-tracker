@@ -141,11 +141,11 @@ async def site(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
     import rhosocial.user.identity.token  # noqa: F401
     from rhosocial.activerecord.backend.impl.sqlite.backend import AsyncSQLiteBackend
     from rhosocial.activerecord.backend.impl.sqlite.config import SQLiteConnectionConfig
-    from rhosocial.user.identity.models import AsyncUser
-    from rhosocial.user.identity.password import AsyncPasswordAuth, set_password_async
-    from rhosocial.user.identity.profile import AsyncProfileRecord, AsyncUserInfo
-    from rhosocial.user.identity.token import AsyncLocalToken, AsyncLocalTokenIssuer
-    from rhosocial.user.schema import create_all_async
+    from rhosocial.user.models.identity.models import AsyncUser
+    from rhosocial.user.models.identity.password import AsyncPasswordAuth, set_password_async
+    from rhosocial.user.models.identity.profile import AsyncProfileRecord, AsyncUserInfo
+    from rhosocial.user.models.identity.token import AsyncLocalToken, AsyncLocalTokenIssuer
+    from rhosocial.user.models.impl.postgres.schema import create_all_async
 
     models = (AsyncUser, AsyncUserInfo, AsyncPasswordAuth, AsyncLocalToken)
     _set_local(monkeypatch)
@@ -443,7 +443,7 @@ def test_the_identity_tables_are_provisioned_in_the_deployment_schema() -> None:
     assert 'REFERENCES "ghat"."users"("id") ON DELETE CASCADE' in sql
     assert sql.count('REFERENCES "ghat"."users"("id")') >= 3
 
-    assert "rhosocial.user.ddl.queries.create_table" in commands
+    assert "rhosocial.user.models.impl.postgres.schema.create_table" in commands
     assert "--param table=users --param schema=ghat" in commands
     assert "--param table=local_tokens --param schema=ghat" in commands
 

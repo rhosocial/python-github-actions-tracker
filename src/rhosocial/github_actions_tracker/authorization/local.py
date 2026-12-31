@@ -44,7 +44,7 @@ from ..config import ConfigurationError, LocalIdentitySettings, Settings
 logger = logging.getLogger(__name__)
 
 #: The issuer a standalone credential names itself with.  Not a URL: there is no
-#: authorization server here.  Mirrors ``rhosocial.user.identity.token.LOCAL_ISSUER``
+#: authorization server here.  Mirrors ``rhosocial.user.models.identity.token.LOCAL_ISSUER``
 #: so this deployment's identity key (``(local, <user id>)``) is the same pair
 #: the library's own principal carries.
 LOCAL_ISSUER = "local"
