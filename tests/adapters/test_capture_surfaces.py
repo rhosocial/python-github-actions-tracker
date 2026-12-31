@@ -219,7 +219,7 @@ def test_the_capture_page_states_every_instant_with_its_zone() -> None:
     with TestClient(app) as client:
         html = client.get("/capture").text
 
-    # The same contract as the delegated pages: a machine-readable UTC instant
+    # The same contract as the task pages: a machine-readable UTC instant
     # and a fallback that names the zone.
     expected = '<time datetime="2026-12-17T09:30:00+00:00">2026-12-17 09:30 UTC</time>'
     # The oldest wait, the row's creation and its finish: every instant on the

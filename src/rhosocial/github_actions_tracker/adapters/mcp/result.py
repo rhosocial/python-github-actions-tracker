@@ -153,13 +153,14 @@ SAFE_WRITE = ToolAnnotations(
 def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
     """Map an exception onto ``(code, hint, action_url)``."""
     if isinstance(exc, RepositoryNotRegisteredError):
-        # Tracked, but this user has no access row: the fix is the user's own
-        # delegated link, not the operator's subscription page.
+        # Tracked, but this user has no access row: the fix is a user task on
+        # their own access, not the operator's subscription page.
         return (
             "repository_not_registered",
             "This repository is tracked but not registered for you. Ask the user "
-            "whether to register it; if yes, call request_repo_management, wait "
-            "for the link to be redeemed, then retry.",
+            "whether to register it; if yes, call task_request with "
+            "action='repo_register' and target {'repository': '<owner/name>'}, "
+            "show the returned URL, call task_wait, then retry.",
             None,
         )
     if isinstance(exc, RepositoryNotFoundError):
@@ -174,17 +175,18 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
         return (
             "credential_missing",
             "No usable credential is bound to this repository. If the alias belongs "
-            "to the user, issue `delegated_request(purpose='update_pat', ...)` to "
-            "replace it; if they have no alias yet, use `add_pat`; otherwise ask an "
-            "operator to bind one. Never ask the user for a token in chat.",
+            "to the user, call task_request with action='pat_update' and target "
+            "{'credential_name': '<alias>'}; if they have no alias yet, use "
+            "action='pat_add'; otherwise ask an operator to bind one. Never ask the "
+            "user for a token in chat.",
             None,
         )
     if isinstance(exc, TokenInvalidError):
         return (
             "credential_invalid",
             "GitHub rejected the bound token. Ask the user to rotate it via "
-            "`delegated_request(purpose='update_pat', ...)`; do not ask for the "
-            "token value in chat.",
+            "task_request with action='pat_update'; do not ask for the token "
+            "value in chat.",
             None,
         )
     if isinstance(exc, RunInProgressError):
@@ -201,8 +203,8 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
             "credential_insufficient",
             "The bound token lacks the permission this operation needs. Ask the "
             "user to grant it on GitHub, then rotate the token through "
-            "`delegated_request(purpose='update_pat', ...)`; do not look for "
-            "another credential yourself.",
+            "task_request with action='pat_update'; do not look for another "
+            "credential yourself.",
             None,
         )
     if isinstance(exc, AttemptNotFoundError):
@@ -309,7 +311,7 @@ def _code_for(exc: GhatError) -> tuple[str, str, str | None]:
                 "github_forbidden",
                 "GitHub refused the request for this credential. The token may lack "
                 "the required permission; ask the user to grant it and rotate the "
-                "token through `delegated_request(purpose='update_pat', ...)`.",
+                "token through task_request with action='pat_update'.",
                 None,
             )
         if status == 409:

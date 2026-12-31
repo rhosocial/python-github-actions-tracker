@@ -19,12 +19,12 @@ ADMIN_SCOPE = "ghat.admin:admin"
 TASK_WRITE_SCOPE = "ghat.tasks:write"
 #: Reading one task's state: ``task_wait`` and ``task_status``.
 TASK_READ_SCOPE = "ghat.tasks:read"
-#: Rotating one's own stored PAT through a delegated confirmation link.
+#: Rotating one's own stored PAT through a user task the person completes.
 CREDENTIAL_SCOPE = "ghat.credentials:write"
 #: Registering/unregistering one's own access to a tracked repository through a
-#: delegated confirmation link.
+#: user task the person completes.
 REPOSITORY_WRITE_SCOPE = "ghat.repos:write"
-#: Observing the public state of a delegated link (the neutral ``wait`` scope:
+#: Observing the public state of a task (the neutral ``wait`` scope:
 #: a user who may only register repositories must still be able to wait).
 #: Granted to a verified GitHub webhook delivery.
 WEBHOOK_SCOPE = "ghat.webhooks:deliver"
@@ -34,7 +34,7 @@ SCOPES: list[str] = [
     # Reading the service's own status and the tracked repositories.
     "ghat.status:read",
     "ghat.repos:read",
-    # Managing one's own access to a repository (through a delegated link).
+    # Managing one's own access to a repository (through a user task).
     REPOSITORY_WRITE_SCOPE,
     # Reading runs, jobs and logs.
     "ghat.runs:read",

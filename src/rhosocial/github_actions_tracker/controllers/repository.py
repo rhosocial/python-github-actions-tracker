@@ -408,8 +408,8 @@ class RepositoryController(DatabaseConnectionMixin):
         Raises:
             RepositoryNotFoundError: The repository is not tracked at all.
             RepositoryNotRegisteredError: It is tracked, but not registered
-                for this user -- the caller's next step is the delegated
-                registration link, not an operator subscription.
+                for this user -- the caller's next step is a user task on
+                their own access, not an operator subscription.
         """
         repo = await self._store.by_name(repository)
         if repo is None:
@@ -417,7 +417,7 @@ class RepositoryController(DatabaseConnectionMixin):
         if not await self._store.is_registered(user_id, repo):
             raise RepositoryNotRegisteredError(
                 f"Repository '{repo.full_name}' is not registered for this user; "
-                "ask the user whether to register it (request_repo_management)"
+                'ask the user whether to register it (task_request "repo_register")'
             )
         return repo
 

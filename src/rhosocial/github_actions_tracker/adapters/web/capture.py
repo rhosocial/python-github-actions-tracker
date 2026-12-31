@@ -4,9 +4,9 @@
 Why a page of its own rather than a route on the REST listener: the REST
 surface authenticates a bearer header, which a browser navigating to a page
 cannot send, and its JSON is not a console. The only other browser-facing app in
-this repository is the delegated-link confirmation app -- a one-time, purpose-
-bound flow, not an admin console -- so this is a small FastAPI app that reuses
-the same web templates directory and the framework's CSRF primitives.
+this repository are the task and self-service pages, not an admin console --
+so this is a small FastAPI app that reuses the same web templates directory
+and the framework's CSRF primitives.
 
 The page renders the shared view models (``CaptureQueueSummary`` /
 ``CaptureJobView``) that MCP and REST also render: one queue, one shape.
@@ -17,7 +17,7 @@ Two gates, both injected from the deployment:
   yet, so the default refuses everyone rather than pretending the page is the
   authentication.
 * the write forms are CSRF-protected by a double-submit cookie (the same
-  ``CsrfConfig`` the delegated pages use): the token is not a secret, it only
+  ``CsrfConfig`` the task pages use): the token is not a secret, it only
   proves the form came from a page this browser loaded.
 """
 
@@ -51,7 +51,7 @@ from .i18n import (
 )
 from .security import SecurityHeaders
 
-#: Where this adapter's templates live; the same directory the delegated pages use.
+#: Where this adapter's templates live; the same directory the task pages use.
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 #: One stylesheet for every browser page this adapter serves.

@@ -15,7 +15,7 @@ manifest validator refuses anything that is not ``http(s)``, and a made-up
 address would send the management plane somewhere that does not answer.
 
 The document is assembled once per web application (see
-:func:`~rhosocial.github_actions_tracker.agentplane_app.build_delegated_web_app`),
+:func:`~rhosocial.github_actions_tracker.adapters.web.app.create_web_app`),
 not per request: it changes only when the process's settings do.
 """
 
@@ -130,8 +130,8 @@ class TrackerManifest:
         is configured. ``web_host`` / ``web_port`` are a bind address, not a
         published URL, so they are never turned into one here.
         """
-        delegated = self.declared_url(getattr(self.service_settings(), "task_web_url", ""))
-        return delegated or self.public_base_url()
+        task_base = self.declared_url(getattr(self.service_settings(), "task_web_url", ""))
+        return task_base or self.public_base_url()
 
     def resource_url(self) -> str:
         """The MCP resource this deployment publishes, when it names one.

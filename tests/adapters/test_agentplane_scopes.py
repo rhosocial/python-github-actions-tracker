@@ -24,7 +24,7 @@ def test_every_scope_is_agentplane_shaped() -> None:
 
 def test_every_mcp_tool_has_a_scope() -> None:
     # The read tools are declared in TOOL_DESCRIPTIONS; the table also covers
-    # the delegated-link tools, which are declared by their ActionSpecs.
+    # the task tools, which are declared by their ActionSpecs.
     assert set(TOOL_DESCRIPTIONS) <= set(TOOL_SCOPES)
 
 

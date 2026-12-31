@@ -1,7 +1,7 @@
 # src/rhosocial/github_actions_tracker/adapters/web/security.py
 """The response policy every browser-facing page carries.
 
-The two web applications in this adapter (the delegated-link pages and the
+The web applications in this adapter (the task and self-service pages and the
 capture-queue console) load only their own scripts, stylesheets and fonts, so
 the policy can be stated once and asserted by name. It is enforced: the pages
 carry no inline script, style or event handler, and every asset is same-origin.

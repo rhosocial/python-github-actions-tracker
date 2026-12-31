@@ -2804,7 +2804,7 @@ def require_step_up(
     required_acr: str | None = None,
     step_up_url: str = "",
 ) -> Callable[[ActionContext], Awaitable[None]]:
-    """Build the step-up check the delegated pages run before deciding.
+    """Build the step-up check the task pages run before deciding.
 
     The evidence is carried by the access token the resource server already
     verifies: ``auth_time`` says when the person actually authenticated, and
@@ -2812,8 +2812,8 @@ def require_step_up(
     cookie does not answer either question, so a stale token cannot approve.
 
     ``step_up`` is the deployment's block of those coordinates
-    (``GHAT_DELEGATED_STEP_UP_MAX_AGE``, ``GHAT_DELEGATED_STEP_UP_ACR``,
-    ``GHAT_STEP_UP_URL``); the explicit arguments are for a page that needs a
+    (``GHAT_STEP_UP_MAX_AGE``, ``GHAT_STEP_UP_ACR``, ``GHAT_STEP_UP_URL``);
+    the explicit arguments are for a page that needs a
     different policy than the rest of the deployment, and without them the
     settings win. This factory never reads the environment itself.
     """

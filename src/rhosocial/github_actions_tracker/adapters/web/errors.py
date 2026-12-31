@@ -54,11 +54,6 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "language.unsupported": ErrorSpec(
         "Unsupported language.", status=400, title="Unsupported language"
     ),
-    "delegated.invalid": ErrorSpec(
-        "This link is invalid, expired or already used.",
-        status=410,
-        title="Link unavailable",
-    ),
     "common.internal_error": ErrorSpec(
         "An internal error occurred. Reference: %(request_id)s.",
         status=500,

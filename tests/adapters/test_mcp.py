@@ -189,7 +189,7 @@ def test_error_result_points_at_settings_for_subscription() -> None:
 def test_repository_errors_do_not_send_a_user_to_the_operator_rest_path(monkeypatch) -> None:
     """A browser user cannot open the bearer-only REST settings path.
 
-    The actionable next step is a delegated link or an operator command, so no
+    The actionable next step is a user task or an operator command, so no
     ``action_url`` is published for repository/credential errors.
     """
     monkeypatch.delenv("GHAT_PUBLIC_BASE_URL", raising=False)
@@ -248,7 +248,7 @@ def test_credential_insufficient_reports_required_and_missing() -> None:
 
 
 def test_error_result_never_asks_for_a_token() -> None:
-    """Every credential error must route the user through a delegated link."""
+    """Every credential error must route the user through a user task."""
     set_request_origin("https", "tracker.example.com")
     for exc in (
         TokenInvalidError("expired"),
@@ -257,9 +257,9 @@ def test_error_result_never_asks_for_a_token() -> None:
         payload = error_result(exc)
         hint = payload["error"]["hint"].lower()
         assert "ask the user" in hint or "ask an operator" in hint
-        # The fix is a delegated link or an operator action; the caller must
-        # never be told to go find a credential itself.
-        assert "delegated_request" in hint or "operator" in hint
+        # The fix is a user task or an operator action; the caller must never
+        # be told to go find a credential itself.
+        assert "task_request" in hint or "operator" in hint
         assert "provide a token" not in hint
         assert "paste" not in hint
     set_request_origin("")

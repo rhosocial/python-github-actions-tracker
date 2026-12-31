@@ -6,7 +6,8 @@ happened to it": the row that moves ``pending -> completed`` overwrites the
 state that produced the move. The trail is written next to the task, never
 inside it.
 
-Three rules shape the table, the same ones the delegated trail had:
+Three rules shape the table, the same ones an append-only confirmation trail
+always has:
 
 * **Append-only.** A row records something that happened. A correction is
   another event, not an edit.

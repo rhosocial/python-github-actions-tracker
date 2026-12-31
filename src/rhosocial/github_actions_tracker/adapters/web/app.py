@@ -68,8 +68,8 @@ def create_web_app(
 
     Args:
         container: The composition root the pages act through.
-        store: Ignored; kept so a caller built against the retired delegated
-            pages still constructs. Task pages use ``task_store``.
+        store: Ignored; kept so an older caller still constructs. Task pages
+            use ``task_store``.
         task_store: The user-task store. ``None`` keeps the task pages unmounted;
             a deployment without one still serves the manage page and the queue.
         identity_resolver: Async ``request -> Principal | None``; defaults to
