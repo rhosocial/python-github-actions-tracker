@@ -455,3 +455,27 @@ msgstr "Inicio de sesión"
 
 msgid "Console"
 msgstr "Consola"
+
+msgid "Sign-in required"
+msgstr "Inicio de sesión requerido"
+
+msgid "Task already closed"
+msgstr "Tarea ya cerrada"
+
+msgid "You do not have access to this page."
+msgstr "No tienes acceso a esta página."
+
+msgid "Sign in to continue."
+msgstr "Inicia sesión para continuar."
+
+msgid "Confirm your identity again to continue."
+msgstr "Confirma tu identidad de nuevo para continuar."
+
+msgid "The form expired or does not match this session; reload and try again."
+msgstr "El formulario caducó o no coincide con esta sesión; recarga e inténtalo de nuevo."
+
+msgid "That task does not exist."
+msgstr "Esa tarea no existe."
+
+msgid "That task is no longer open."
+msgstr "Esa tarea ya no está abierta."

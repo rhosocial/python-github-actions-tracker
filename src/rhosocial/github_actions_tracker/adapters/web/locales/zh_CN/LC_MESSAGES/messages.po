@@ -518,3 +518,27 @@ msgstr "登录"
 
 msgid "Console"
 msgstr "控制台"
+
+msgid "Sign-in required"
+msgstr "需要登录"
+
+msgid "Task already closed"
+msgstr "任务已结束"
+
+msgid "You do not have access to this page."
+msgstr "你没有访问此页面的权限。"
+
+msgid "Sign in to continue."
+msgstr "请先登录以继续。"
+
+msgid "Confirm your identity again to continue."
+msgstr "请再次确认你的身份以继续。"
+
+msgid "The form expired or does not match this session; reload and try again."
+msgstr "表单已过期或与本会话不匹配；请刷新后重试。"
+
+msgid "That task does not exist."
+msgstr "该任务不存在。"
+
+msgid "That task is no longer open."
+msgstr "该任务已不再开放。"

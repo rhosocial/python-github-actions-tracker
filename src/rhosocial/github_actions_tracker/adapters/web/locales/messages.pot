@@ -461,3 +461,33 @@ msgstr ""
 
 msgid "Console"
 msgstr ""
+
+msgid "Forbidden"
+msgstr ""
+
+msgid "Sign-in required"
+msgstr ""
+
+msgid "Not found"
+msgstr ""
+
+msgid "Task already closed"
+msgstr ""
+
+msgid "You do not have access to this page."
+msgstr ""
+
+msgid "Sign in to continue."
+msgstr ""
+
+msgid "Confirm your identity again to continue."
+msgstr ""
+
+msgid "The form expired or does not match this session; reload and try again."
+msgstr ""
+
+msgid "That task does not exist."
+msgstr ""
+
+msgid "That task is no longer open."
+msgstr ""

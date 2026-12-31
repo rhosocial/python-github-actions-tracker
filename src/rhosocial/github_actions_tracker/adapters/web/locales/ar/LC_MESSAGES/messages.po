@@ -455,3 +455,27 @@ msgstr "تسجيل الدخول"
 
 msgid "Console"
 msgstr "الوحدة"
+
+msgid "Sign-in required"
+msgstr "يلزم تسجيل الدخول"
+
+msgid "Task already closed"
+msgstr "المهمة مغلقة بالفعل"
+
+msgid "You do not have access to this page."
+msgstr "لا تملك صلاحية الوصول إلى هذه الصفحة."
+
+msgid "Sign in to continue."
+msgstr "سجّل الدخول للمتابعة."
+
+msgid "Confirm your identity again to continue."
+msgstr "أكّد هويتك مرة أخرى للمتابعة."
+
+msgid "The form expired or does not match this session; reload and try again."
+msgstr "انتهت صلاحية النموذج أو أنه لا يطابق هذه الجلسة؛ أعد التحميل وحاول مجددًا."
+
+msgid "That task does not exist."
+msgstr "هذه المهمة غير موجودة."
+
+msgid "That task is no longer open."
+msgstr "لم تعد هذه المهمة مفتوحة."

@@ -457,3 +457,27 @@ msgstr "Вход"
 
 msgid "Console"
 msgstr "Консоль"
+
+msgid "Sign-in required"
+msgstr "Требуется вход"
+
+msgid "Task already closed"
+msgstr "Задача уже закрыта"
+
+msgid "You do not have access to this page."
+msgstr "У вас нет доступа к этой странице."
+
+msgid "Sign in to continue."
+msgstr "Войдите, чтобы продолжить."
+
+msgid "Confirm your identity again to continue."
+msgstr "Подтвердите свою личность ещё раз, чтобы продолжить."
+
+msgid "The form expired or does not match this session; reload and try again."
+msgstr "Форма устарела или не соответствует этой сессии; перезагрузите страницу и повторите попытку."
+
+msgid "That task does not exist."
+msgstr "Такой задачи не существует."
+
+msgid "That task is no longer open."
+msgstr "Эта задача больше не открыта."

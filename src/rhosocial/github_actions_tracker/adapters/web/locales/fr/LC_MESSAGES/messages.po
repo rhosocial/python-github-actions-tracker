@@ -459,3 +459,27 @@ msgstr "Connexion"
 
 msgid "Console"
 msgstr "Console"
+
+msgid "Sign-in required"
+msgstr "Connexion requise"
+
+msgid "Task already closed"
+msgstr "Tâche déjà close"
+
+msgid "You do not have access to this page."
+msgstr "Vous n'avez pas accès à cette page."
+
+msgid "Sign in to continue."
+msgstr "Connectez-vous pour continuer."
+
+msgid "Confirm your identity again to continue."
+msgstr "Confirmez à nouveau votre identité pour continuer."
+
+msgid "The form expired or does not match this session; reload and try again."
+msgstr "Le formulaire a expiré ou ne correspond pas à cette session ; rechargez et réessayez."
+
+msgid "That task does not exist."
+msgstr "Cette tâche n'existe pas."
+
+msgid "That task is no longer open."
+msgstr "Cette tâche n'est plus ouverte."
