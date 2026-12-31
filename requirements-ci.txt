@@ -1,0 +1,42 @@
+# requirements-ci.txt
+#
+# Everything `.github/workflows/test.yml` installs, in one command:
+#
+#     python -m pip install -r requirements-ci.txt
+#
+# The package itself goes in as an editable install with its `dev` extras, so
+# the test tools (pytest, pytest-asyncio, aiosqlite, pyyaml, ruff, black,
+# isort, mypy) stay declared in pyproject.toml and are not repeated here. Its
+# runtime dependencies come with it: `rhosocial-agentplane[mcp]` brings the
+# MCP SDK and PyJWT, which the MCP shell imports and the framework's extra
+# already requires, so they are named below only to keep the pins explicit
+# rather than to add a second install of them.
+#
+# The siblings are not on an index yet, so they are installed from git, at the
+# ref this project is developed against right now. The two activerecord refs
+# must move together: a core/postgres mismatch fails with ImportError, and the
+# tests that exercise declaration-driven DDL run against the line above the
+# last release (tests/adapters/test_cli_orm.py runs its live cases here rather
+# than skipping them).
+#
+# A ref of `feature/backend-suggestions` is a deliberate choice, not a default:
+# a published release does not carry it yet. When it does, replace the two
+# lines with the released version and leave the rest of this file alone.
+
+-e .[dev]
+
+# The ORM core and the PostgreSQL backend it is deployed on.
+rhosocial-activerecord @ git+https://github.com/rhosocial/python-activerecord.git@feature/backend-suggestions
+rhosocial-activerecord-postgres @ git+https://github.com/rhosocial/python-activerecord-postgres.git@feature/backend-suggestions
+
+# The standalone (`local`) identity runtime the protocol-channel tests boot a
+# server in. `agentplane` declares it as an optional extra and this project
+# does not depend on it at runtime, but the tests do: without it those modules
+# skip, and a run that skipped them is not a run of this suite.
+rhosocial-user @ git+https://github.com/rhosocial/python-user.git
+
+# The MCP shell's transport and token handling, at the floor the framework
+# extra already states -- restated here so a change to that extra shows up as a
+# conflict in this file instead of as an import error halfway through the suite.
+mcp>=2.3,<3
+pyjwt[crypto]>=2.10.1

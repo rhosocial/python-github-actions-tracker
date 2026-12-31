@@ -1,26 +1,32 @@
 # .github/workflows/test.yml
 #
-# Tests and static checks, in two jobs:
+# The tests and the static checks, on one interpreter and one PostgreSQL
+# service container.
 #
-#   test      the unit suite: a service-container PostgreSQL (each test gets a
-#             freshly truncated schema) plus a fake GitHub client, on the one
-#             interpreter the image ships;
-#   channels  the protocol channels: the real server binary booted against a
-#             real PostgreSQL (service container) and driven over HTTP —
-#             still no network and no GitHub, the deliveries are synthetic.
+# Triggers: `main` and `release/**` run automatically on a push and on a pull
+# request. Every other branch -- a feature or a fix under development -- runs by
+# hand from the Actions tab:
 #
-# Dependency sources: the three siblings are checked out from source because the
-# versions this project needs are not on PyPI yet.
+#     gh workflow run test.yml --ref <branch>
 #
-#   rhosocial-activerecord, rhosocial-activerecord-postgres  public, both pinned
-#       to feature/backend-suggestions, the same refs the Dockerfile installs.
-#       That line carries the declaration-driven DDL/migration system, the
-#       column-constraint fixes and the model CLI `ghat orm` forwards to (#138).
-#       The two refs must move together: a core/postgres mismatch fails with
-#       ImportError. tests/adapters/test_cli_orm.py runs its live cases here
-#       rather than skipping them.
-#   rhosocial-agentplane  public. The framework's [mcp] extra brings the SDK,
-#       PyJWT and httpx.
+# Dependency sources: requirements-ci.txt holds the git refs for the siblings,
+# because the versions this project needs are not on an index yet, and the
+# editable install with the dev extras. One `pip install -r` therefore resolves
+# the same branches CI, the image and a developer use. What the shell imports
+# from the framework's `[mcp]` extra (the MCP SDK, PyJWT) arrives through that
+# extra; it is not installed a second time here.
+#
+# One job, not three. The unit suite (in-process, against PostgreSQL), the
+# standalone model checks and the protocol channels (the real `serve all`
+# binary driven over HTTP) all need the same server and the same install;
+# splitting them into separate jobs re-resolves the sibling git refs once per
+# job to save a couple of minutes of wall clock.
+#
+# The suite starts with the step that needs no server, in a step that is given
+# no GHAT_* database variables at all: the standalone identity surface builds a
+# SQLite file in a tmp directory, and the page/asset checks render templates.
+# Those keep proving they run on their own, and a test that quietly starts
+# depending on the container shows up there instead of passing by accident.
 
 name: Test and lint
 
@@ -28,11 +34,11 @@ on:
   push:
     branches:
       - main
-      - 'release/v**'
+      - 'release/**'
   pull_request:
     branches:
       - main
-      - 'release/v**'
+      - 'release/**'
   workflow_dispatch:
 
 concurrency:
@@ -46,30 +52,28 @@ permissions:
 
 jobs:
   test:
-    name: Python ${{ matrix.python-version }}
+    name: Python 3.14 on ubuntu-latest
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # One interpreter, and it is the one that matters: the image ships
-        # 3.15 and local development runs 3.15, so a failure here is a failure
-        # in production. pyproject.toml still declares >=3.10 for anyone who
-        # installs the package -- that floor is a promise about installation,
-        # and testing three more interpreters to keep it honest is not a cost
-        # this service is willing to pay.
-        python-version: ['3.15']
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: github_actions_tracker
           POSTGRES_PASSWORD: github_actions_tracker
-          POSTGRES_DB: github_actions_tracker_test
+          # The protocol-channel modules build their schema in this database. The
+          # unit fixture creates `ghat_test` itself, through the maintenance
+          # connection -- the same bootstrap a deployment runs, so the suite
+          # exercises "the database did not exist" rather than assuming it.
+          POSTGRES_DB: test_db
         ports:
           - 5432:5432
+        # GitHub waits for this before the first step runs; the explicit wait
+        # further down repeats it from the job's own side, with the address and
+        # credentials the tests use, so "the container is healthy" and "these
+        # tests can connect" are not assumed to be the same statement.
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U github_actions_tracker -d test_db"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -78,19 +82,17 @@ jobs:
       - name: Check out this repository
         uses: actions/checkout@v4
 
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python 3.14
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: '3.14'
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: requirements-ci.txt
 
-      - name: Install dependencies
-        # Siblings are declared as git+https in pyproject.toml, so one install
-        # resolves the same branches CI, the image and a developer use.
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,local-identity]"
+      - name: Install the package and its siblings
+        # One command for everything: the project with its dev extras plus the
+        # sibling refs, which requirements-ci.txt pins.
+        run: python -m pip install -r requirements-ci.txt
 
       - name: Lint
         run: ruff check src tests
@@ -101,140 +103,100 @@ jobs:
       - name: Check import order
         run: isort --check-only src tests
 
-      - name: Test
-        # The suite binds the models to the service-container PostgreSQL below
-        # and rebuilds its schema between tests, so the interpreter is the only
-        # variable. No network and no GitHub: the client is faked.
+      - name: Tests that need no server
+        # No database environment reaches this step, on purpose. If a test listed
+        # here ever needs the container, it fails here rather than borrowing
+        # settings from a neighbouring step.
+        run: |
+          pytest -q \
+            tests/adapters/test_local_identity.py \
+            tests/adapters/test_task_page_static.py \
+            tests/adapters/test_permissions_page_static.py \
+            tests/adapters/test_web_i18n.py \
+            tests/adapters/test_web_assets.py \
+            tests/app/test_workflow_files.py
+
+      - name: Install the PostgreSQL client
+        # `pg_isready` below is the client's, so the wait is observable from the
+        # job with the same address and credentials the tests will use -- a
+        # health check inside the container proves less than that.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U github_actions_tracker -d test_db; then
+              echo "the service container is accepting connections"
+              exit 0
+            fi
+            echo "attempt ${attempt}: not accepting connections yet"
+            sleep 2
+          done
+          echo "::error::PostgreSQL did not accept connections within 60 seconds"
+          exit 1
+
+      - name: Name the service container in a scenarios file
+        # tests/pg.py reads a YAML scenarios file named by
+        # GHAT_TEST_PG_SCENARIO_FILE and looks up the `postgres_18` entry, the
+        # convention the sibling backend suite shares. The file is generated in
+        # $RUNNER_TEMP and exported through $GITHUB_ENV: a committed scenario
+        # would make every run reach for a server that may not be there, and a
+        # committed password is worse than no default at all.
+        run: |
+          scenarios="$RUNNER_TEMP/postgres_scenarios.yaml"
+          cat > "$scenarios" <<'YAML'
+          scenarios:
+            postgres_18:
+              host: 127.0.0.1
+              port: 5432
+              username: github_actions_tracker
+              password: github_actions_tracker
+              sslmode: disable
+          YAML
+          {
+            echo "GHAT_TEST_PG_SCENARIO_FILE=$scenarios"
+            echo "GHAT_TEST_PG_SCENARIO=postgres_18"
+          } >> "$GITHUB_ENV"
+
+      - name: Prove the suite can see that server
+        # A scenario the loader cannot read is a skip, and a wall of skips still
+        # reports green. Resolving it before the suite runs turns that into a
+        # failure that names the cause.
+        run: |
+          python - <<'PY'
+          import sys
+
+          sys.path.insert(0, "tests")
+          from pg import resolve_scenario
+
+          scenario = resolve_scenario()
+          if not scenario:
+              raise SystemExit("no PostgreSQL scenario resolved: the suite would skip")
+          print(f"the suite will connect to {scenario.get('host')}:{scenario.get('port')}")
+          PY
+
+      - name: Run the suite
+        # PostgreSQL in, PostgreSQL out: the unit suite is in-process against it
+        # and the channels boot the real server against it. Still no network and
+        # no GitHub -- the client is faked and the deliveries are synthetically
+        # signed -- so a failure here is this code, not somebody's rate limit.
         run: pytest tests -q
         env:
-          # "No server" must fail here rather than skip: a wall of skips would
-          # mean the job stopped covering anything and still reports green.
-          GHAT_TEST_PG_REQUIRED: '1'
-          GHAT_DB_HOST: localhost
+          # The application's own variable names, which the test fixtures read:
+          # a CI job configures the database once and the tests inherit it.
+          GHAT_DB_HOST: 127.0.0.1
           GHAT_DB_PORT: '5432'
           GHAT_DB_USER: github_actions_tracker
           GHAT_DB_PASSWORD: github_actions_tracker
-          GHAT_DB_SSLMODE: prefer
-
-  channels:
-    name: Protocol channels (real server, PostgreSQL)
-    # The unit suite exercises the FastAPI app in-process against PostgreSQL.
-    # job boots the real server binary against a real PostgreSQL and speaks
-    # HTTP to it, which is what covers the lifespan pool, the per-request
-    # binding middleware and the webhook receiver as an endpoint — the seams
-    # that only a live server can prove. Gated tests live in tests/integration
-    # and are skipped everywhere else.
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: github_actions_tracker
-          POSTGRES_PASSWORD: github_actions_tracker
-          POSTGRES_DB: test_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - name: Check out this repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.15
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.15'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Install dependencies
-        # Siblings are declared as git+https in pyproject.toml, so one install
-        # resolves the same branches CI, the image and a developer use.
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,local-identity]"
-
-      - name: Initialize the database schema
-        # No migrations: the DDL is the single source of truth, so the schema
-        # is created, not migrated.
-        run: python -m rhosocial.github_actions_tracker.adapters.cli.db init
-        env:
-          GHAT_DB_HOST: localhost
-          GHAT_DB_PORT: '5432'
-          GHAT_DB_USER: github_actions_tracker
-          GHAT_DB_PASSWORD: github_actions_tracker
-          GHAT_DB_NAME: test_db
-          # The integration suite rebuilds public; the bootstrap must agree.
-          GHAT_DB_SCHEMA: public
-
-      - name: Run the channel tests
-        run: pytest tests/integration -q
-        env:
+          GHAT_DB_SSLMODE: disable
+          # The protocol-channel modules in tests/integration are gated on this.
+          # Unset, they skip -- and a run that never booted the server those
+          # modules exist to check is not a run of this suite.
           GHAT_E2E_POSTGRES: '1'
-          GHAT_E2E_DB_HOST: localhost
+          GHAT_E2E_DB_HOST: 127.0.0.1
           GHAT_E2E_DB_PORT: '5432'
           GHAT_E2E_DB_USER: github_actions_tracker
           GHAT_E2E_DB_PASSWORD: github_actions_tracker
           GHAT_E2E_DB_NAME: test_db
-
-  models:
-    name: models stand alone (PostgreSQL 18)
-    # The layer's independence is a test, not a claim: this job gives it a real
-    # server and nothing else -- no service layer, no GitHub client, no
-    # credential provider. tests/models/test_standalone.py builds a private
-    # schema inside that server and drops it again.
-    #
-    # The address arrives through the same GHAT_DB_* variables the
-    # application reads, so this job configures the database exactly once. No
-    # scenarios file is involved: that is a local convenience, and depending on
-    # one would make the check mean "runs on the author's machine".
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: github_actions_tracker
-          POSTGRES_PASSWORD: github_actions_tracker
-          POSTGRES_DB: test_db
-        ports:
-          - 5432:5432
-        # GitHub waits for this before the first step, which is the
-        # "started successfully, then test" ordering the check relies on.
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - name: Check out this repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.15
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.15'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,local-identity]"
-
-      - name: Run the standalone model tests
-        # GHAT_TEST_PG_REQUIRED turns "no server" into a failure: a skip
-        # here would mean the check quietly stopped covering anything.
-        run: |
-          pytest tests/models/test_standalone.py tests/controllers/test_run_controller_postgres.py -q -rs
-        env:
-          GHAT_TEST_PG_REQUIRED: '1'
-          GHAT_DB_HOST: localhost
-          GHAT_DB_PORT: '5432'
-          GHAT_DB_USER: github_actions_tracker
-          GHAT_DB_PASSWORD: github_actions_tracker
-          GHAT_DB_SSLMODE: prefer
