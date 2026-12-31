@@ -481,3 +481,105 @@ msgstr "Такой задачи не существует."
 
 msgid "That task is no longer open."
 msgstr "Эта задача больше не открыта."
+
+msgid "All tasks"
+msgstr "Все задачи"
+
+msgid "Complete"
+msgstr "Завершить"
+
+msgid "Credentials"
+msgstr "Учётные данные"
+
+msgid "Deadline:"
+msgstr "Срок:"
+
+msgid "Decline"
+msgstr "Отклонить"
+
+msgid "Expires"
+msgstr "Истекает"
+
+msgid "GitHub token"
+msgstr "Токен GitHub"
+
+msgid "Manage"
+msgstr "Управление"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "No credentials yet."
+msgstr "Учётных данных пока нет."
+
+msgid "No repositories registered yet."
+msgstr "Репозитории ещё не зарегистрированы."
+
+msgid "Nothing is waiting for you."
+msgstr "Вас ничего не ждёт."
+
+msgid "Operation"
+msgstr "Операция"
+
+msgid "Repositories"
+msgstr "Репозитории"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "State"
+msgstr "Состояние"
+
+msgid "Target"
+msgstr "Цель"
+
+msgid "Task"
+msgstr "Задача"
+
+msgid "Tasks"
+msgstr "Задачи"
+
+msgid "The token you type is stored for your account and used only to reach GitHub. It is never shown again and never leaves this page."
+msgstr "Введённый токен хранится для вашей учётной записи и используется только для доступа к GitHub. Он больше не отображается и не покидает эту страницу."
+
+msgid "Things an assistant asked you to do. Each one is a single action on a single target, and it grants nothing: the work happens here, in your session."
+msgstr "Задачи, которые помощник просит вас выполнить. Каждая — одно действие над одной целью, и она ничего не разрешает: работа происходит здесь, в вашей сессии."
+
+msgid "This text comes from the assistant and has not been verified. Read what the action will do before submitting."
+msgstr "Этот текст предоставил помощник, он не проверен. Прочитайте, что сделает действие, прежде чем отправлять."
+
+msgid "What"
+msgstr "Что"
+
+msgid "What will happen"
+msgstr "Что произойдёт"
+
+msgid "Why"
+msgstr "Почему"
+
+msgid "Why you are asked"
+msgstr "Почему вас об этом просят"
+
+msgid "You gain access to this repository: it appears in your list and you can read and trigger its CI."
+msgstr "Вы получаете доступ к этому репозиторию: он появится в вашем списке, вы сможете читать его CI и запускать его."
+
+msgid "Your access to this repository is removed. The repository itself and its history stay tracked."
+msgstr "Ваш доступ к этому репозиторию отзывается. Сам репозиторий и его история продолжают отслеживаться."
+
+msgid "Your credentials and repositories. Each form does one thing to one target; the secret is typed here and never shown again."
+msgstr "Ваши учётные данные и репозитории. Каждая форма делает одно с одной целью; секрет вводится здесь и больше не отображается."
+
+msgid "add"
+msgstr "добавить"
+
+msgid "register"
+msgstr "зарегистрировать"
+
+msgid "result:"
+msgstr "результат:"
+
+msgid "rotate"
+msgstr "заменить"
+
+msgid "source:"
+msgstr "источник:"

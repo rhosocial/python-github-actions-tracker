@@ -491,3 +491,105 @@ msgstr ""
 
 msgid "That task is no longer open."
 msgstr ""
+
+msgid "All tasks"
+msgstr ""
+
+msgid "Complete"
+msgstr ""
+
+msgid "Credentials"
+msgstr ""
+
+msgid "Deadline:"
+msgstr ""
+
+msgid "Decline"
+msgstr ""
+
+msgid "Expires"
+msgstr ""
+
+msgid "GitHub token"
+msgstr ""
+
+msgid "Manage"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "No credentials yet."
+msgstr ""
+
+msgid "No repositories registered yet."
+msgstr ""
+
+msgid "Nothing is waiting for you."
+msgstr ""
+
+msgid "Operation"
+msgstr ""
+
+msgid "Repositories"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "State"
+msgstr ""
+
+msgid "Target"
+msgstr ""
+
+msgid "Task"
+msgstr ""
+
+msgid "Tasks"
+msgstr ""
+
+msgid "The token you type is stored for your account and used only to reach GitHub. It is never shown again and never leaves this page."
+msgstr ""
+
+msgid "Things an assistant asked you to do. Each one is a single action on a single target, and it grants nothing: the work happens here, in your session."
+msgstr ""
+
+msgid "This text comes from the assistant and has not been verified. Read what the action will do before submitting."
+msgstr ""
+
+msgid "What"
+msgstr ""
+
+msgid "What will happen"
+msgstr ""
+
+msgid "Why"
+msgstr ""
+
+msgid "Why you are asked"
+msgstr ""
+
+msgid "You gain access to this repository: it appears in your list and you can read and trigger its CI."
+msgstr ""
+
+msgid "Your access to this repository is removed. The repository itself and its history stay tracked."
+msgstr ""
+
+msgid "Your credentials and repositories. Each form does one thing to one target; the secret is typed here and never shown again."
+msgstr ""
+
+msgid "add"
+msgstr ""
+
+msgid "register"
+msgstr ""
+
+msgid "result:"
+msgstr ""
+
+msgid "rotate"
+msgstr ""
+
+msgid "source:"
+msgstr ""

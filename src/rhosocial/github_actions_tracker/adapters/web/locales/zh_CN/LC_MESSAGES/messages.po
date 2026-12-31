@@ -542,3 +542,105 @@ msgstr "该任务不存在。"
 
 msgid "That task is no longer open."
 msgstr "该任务已不再开放。"
+
+msgid "All tasks"
+msgstr "所有任务"
+
+msgid "Complete"
+msgstr "完成"
+
+msgid "Credentials"
+msgstr "凭据"
+
+msgid "Deadline:"
+msgstr "期限："
+
+msgid "Decline"
+msgstr "拒绝"
+
+msgid "Expires"
+msgstr "到期"
+
+msgid "GitHub token"
+msgstr "GitHub 令牌"
+
+msgid "Manage"
+msgstr "管理"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "No credentials yet."
+msgstr "还没有凭据。"
+
+msgid "No repositories registered yet."
+msgstr "还没有登记仓库。"
+
+msgid "Nothing is waiting for you."
+msgstr "没有等待你处理的事项。"
+
+msgid "Operation"
+msgstr "操作"
+
+msgid "Repositories"
+msgstr "仓库"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Target"
+msgstr "目标"
+
+msgid "Task"
+msgstr "任务"
+
+msgid "Tasks"
+msgstr "任务"
+
+msgid "The token you type is stored for your account and used only to reach GitHub. It is never shown again and never leaves this page."
+msgstr "你输入的令牌只保存在你的账号下，仅用于访问 GitHub；此后不再显示，也不会离开本页面。"
+
+msgid "Things an assistant asked you to do. Each one is a single action on a single target, and it grants nothing: the work happens here, in your session."
+msgstr "助手请求你完成的事项。每条只针对一个目标执行一个动作，且不授予任何权限：操作就在你自己的会话里完成。"
+
+msgid "This text comes from the assistant and has not been verified. Read what the action will do before submitting."
+msgstr "这段文字由助手提供，尚未核实。提交前请阅读该操作将做什么。"
+
+msgid "What"
+msgstr "做什么"
+
+msgid "What will happen"
+msgstr "将会发生什么"
+
+msgid "Why"
+msgstr "为什么"
+
+msgid "Why you are asked"
+msgstr "为什么请你处理"
+
+msgid "You gain access to this repository: it appears in your list and you can read and trigger its CI."
+msgstr "你将获得此仓库的访问权：它会出现在你的列表里，你可以读取并触发它的 CI。"
+
+msgid "Your access to this repository is removed. The repository itself and its history stay tracked."
+msgstr "你对这个仓库的访问会被移除；仓库本身及其历史仍会被跟踪。"
+
+msgid "Your credentials and repositories. Each form does one thing to one target; the secret is typed here and never shown again."
+msgstr "你的凭据与仓库。每张表单只对一个目标做一件事；密钥在这里输入，之后不再显示。"
+
+msgid "add"
+msgstr "添加"
+
+msgid "register"
+msgstr "登记"
+
+msgid "result:"
+msgstr "结果："
+
+msgid "rotate"
+msgstr "轮换"
+
+msgid "source:"
+msgstr "来源："

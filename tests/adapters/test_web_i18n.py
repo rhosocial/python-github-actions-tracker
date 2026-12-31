@@ -328,3 +328,33 @@ def test_the_stylesheet_mirrors_itself_instead_of_hard_coding_left() -> None:
     assert "text-align: left" not in css
     assert "inset-inline-start" in css
     assert "inset-inline-end" in css
+
+
+#: A template's literal ``gettext("...")`` call.
+GETTEXT_LITERAL = re.compile(r"gettext\([\"']([^\"']+)[\"']\)")
+
+#: The templates this adapter ships.
+TEMPLATES_DIR = LOCALES_DIR.parent / "templates"
+
+
+def test_every_literal_a_template_asks_for_is_in_the_catalogues() -> None:
+    """A page string must reach the template catalogue and every language.
+
+    The task and manage pages were once written without running the extractor,
+    so their body stayed English under a translated shell. This fails on that
+    shape: the string is asked for by a template, it is not in the pot, and it
+    is therefore in no catalogue.
+    """
+    used: set[str] = set()
+    for path in TEMPLATES_DIR.rglob("*.html"):
+        used.update(GETTEXT_LITERAL.findall(path.read_text(encoding="utf-8")))
+    assert used
+
+    template = _messages(LOCALES_DIR / "messages.pot")
+    absent = sorted(message for message in used if message not in template)
+    assert absent == [], f"run pybabel extract; missing from the pot: {absent}"
+
+    for code in TRANSLATED_LOCALES:
+        catalogue = _messages(_catalog_path(code))
+        missing = sorted(message for message in used if not catalogue.get(message))
+        assert missing == [], (code, missing)

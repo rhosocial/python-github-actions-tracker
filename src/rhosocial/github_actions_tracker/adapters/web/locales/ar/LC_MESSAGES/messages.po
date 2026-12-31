@@ -479,3 +479,105 @@ msgstr "هذه المهمة غير موجودة."
 
 msgid "That task is no longer open."
 msgstr "لم تعد هذه المهمة مفتوحة."
+
+msgid "All tasks"
+msgstr "كل المهام"
+
+msgid "Complete"
+msgstr "إتمام"
+
+msgid "Credentials"
+msgstr "بيانات الاعتماد"
+
+msgid "Deadline:"
+msgstr "الموعد النهائي:"
+
+msgid "Decline"
+msgstr "رفض"
+
+msgid "Expires"
+msgstr "ينتهي"
+
+msgid "GitHub token"
+msgstr "رمز GitHub"
+
+msgid "Manage"
+msgstr "إدارة"
+
+msgid "Name"
+msgstr "الاسم"
+
+msgid "No credentials yet."
+msgstr "لا توجد بيانات اعتماد بعد."
+
+msgid "No repositories registered yet."
+msgstr "لم تُسجَّل أي مستودعات بعد."
+
+msgid "Nothing is waiting for you."
+msgstr "لا شيء في انتظارك."
+
+msgid "Operation"
+msgstr "العملية"
+
+msgid "Repositories"
+msgstr "المستودعات"
+
+msgid "Save"
+msgstr "حفظ"
+
+msgid "State"
+msgstr "الحالة"
+
+msgid "Target"
+msgstr "الهدف"
+
+msgid "Task"
+msgstr "المهمة"
+
+msgid "Tasks"
+msgstr "المهام"
+
+msgid "The token you type is stored for your account and used only to reach GitHub. It is never shown again and never leaves this page."
+msgstr "يُخزَّن الرمز الذي تكتبه لحسابك ويُستخدم للوصول إلى GitHub فقط. لا يُعرض مرة أخرى ولا يغادر هذه الصفحة."
+
+msgid "Things an assistant asked you to do. Each one is a single action on a single target, and it grants nothing: the work happens here, in your session."
+msgstr "أمور طلبها منك المساعد. كل واحدة إجراء واحد على هدف واحد، ولا تمنح أي صلاحية: يحدث العمل هنا، في جلستك."
+
+msgid "This text comes from the assistant and has not been verified. Read what the action will do before submitting."
+msgstr "هذا النص من المساعد ولم يُتحقق منه. اقرأ ما سيفعله الإجراء قبل الإرسال."
+
+msgid "What"
+msgstr "ماذا"
+
+msgid "What will happen"
+msgstr "ما سيحدث"
+
+msgid "Why"
+msgstr "لماذا"
+
+msgid "Why you are asked"
+msgstr "لماذا طُلب منك ذلك"
+
+msgid "You gain access to this repository: it appears in your list and you can read and trigger its CI."
+msgstr "ستحصل على صلاحية الوصول إلى هذا المستودع: سيظهر في قائمتك ويمكنك قراءة تكامله المستمر وتشغيله."
+
+msgid "Your access to this repository is removed. The repository itself and its history stay tracked."
+msgstr "تُزال صلاحية وصولك إلى هذا المستودع. يبقى المستودع نفسه وسجله قيد التتبع."
+
+msgid "Your credentials and repositories. Each form does one thing to one target; the secret is typed here and never shown again."
+msgstr "بيانات اعتمادك ومستودعاتك. كل نموذج يفعل شيئًا واحدًا بهدف واحد؛ يُكتب السر هنا ولا يُعرض مجددًا."
+
+msgid "add"
+msgstr "إضافة"
+
+msgid "register"
+msgstr "تسجيل"
+
+msgid "result:"
+msgstr "النتيجة:"
+
+msgid "rotate"
+msgstr "تدوير"
+
+msgid "source:"
+msgstr "المصدر:"

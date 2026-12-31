@@ -483,3 +483,105 @@ msgstr "Cette tâche n'existe pas."
 
 msgid "That task is no longer open."
 msgstr "Cette tâche n'est plus ouverte."
+
+msgid "All tasks"
+msgstr "Toutes les tâches"
+
+msgid "Complete"
+msgstr "Terminer"
+
+msgid "Credentials"
+msgstr "Identifiants"
+
+msgid "Deadline:"
+msgstr "Échéance :"
+
+msgid "Decline"
+msgstr "Refuser"
+
+msgid "Expires"
+msgstr "Expire"
+
+msgid "GitHub token"
+msgstr "Jeton GitHub"
+
+msgid "Manage"
+msgstr "Gérer"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "No credentials yet."
+msgstr "Aucun identifiant pour l'instant."
+
+msgid "No repositories registered yet."
+msgstr "Aucun dépôt enregistré pour l'instant."
+
+msgid "Nothing is waiting for you."
+msgstr "Rien ne vous attend."
+
+msgid "Operation"
+msgstr "Opération"
+
+msgid "Repositories"
+msgstr "Dépôts"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "State"
+msgstr "État"
+
+msgid "Target"
+msgstr "Cible"
+
+msgid "Task"
+msgstr "Tâche"
+
+msgid "Tasks"
+msgstr "Tâches"
+
+msgid "The token you type is stored for your account and used only to reach GitHub. It is never shown again and never leaves this page."
+msgstr "Le jeton que vous saisissez est stocké pour votre compte et sert uniquement à joindre GitHub. Il n'est plus jamais affiché et ne quitte jamais cette page."
+
+msgid "Things an assistant asked you to do. Each one is a single action on a single target, and it grants nothing: the work happens here, in your session."
+msgstr "Des choses qu'un assistant vous a demandées. Chacune est une action unique sur une cible unique, et n'accorde rien : le travail se fait ici, dans votre session."
+
+msgid "This text comes from the assistant and has not been verified. Read what the action will do before submitting."
+msgstr "Ce texte vient de l'assistant et n'a pas été vérifié. Lisez ce que l'action va faire avant de soumettre."
+
+msgid "What"
+msgstr "Quoi"
+
+msgid "What will happen"
+msgstr "Ce qui va se passer"
+
+msgid "Why"
+msgstr "Pourquoi"
+
+msgid "Why you are asked"
+msgstr "Pourquoi on vous le demande"
+
+msgid "You gain access to this repository: it appears in your list and you can read and trigger its CI."
+msgstr "Vous obtenez l'accès à ce dépôt : il apparaît dans votre liste et vous pouvez lire et déclencher sa CI."
+
+msgid "Your access to this repository is removed. The repository itself and its history stay tracked."
+msgstr "Votre accès à ce dépôt est retiré. Le dépôt lui-même et son historique restent suivis."
+
+msgid "Your credentials and repositories. Each form does one thing to one target; the secret is typed here and never shown again."
+msgstr "Vos identifiants et dépôts. Chaque formulaire fait une seule chose sur une seule cible ; le secret se saisit ici et n'est plus jamais affiché."
+
+msgid "add"
+msgstr "ajouter"
+
+msgid "register"
+msgstr "enregistrer"
+
+msgid "result:"
+msgstr "résultat :"
+
+msgid "rotate"
+msgstr "renouveler"
+
+msgid "source:"
+msgstr "source :"
