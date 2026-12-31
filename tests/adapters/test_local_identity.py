@@ -134,11 +134,11 @@ def _set_local(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest_asyncio.fixture
 async def site(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
     """A standalone deployment: two accounts, a token and every surface."""
-    pytest.importorskip("rhosocial.user.identity.token")
-    import rhosocial.user.identity.models  # noqa: F401  (registers users)
-    import rhosocial.user.identity.password  # noqa: F401
-    import rhosocial.user.identity.profile  # noqa: F401
-    import rhosocial.user.identity.token  # noqa: F401
+    pytest.importorskip("rhosocial.user.models.identity.token")
+    import rhosocial.user.models.identity.models  # noqa: F401  (registers users)
+    import rhosocial.user.models.identity.password  # noqa: F401
+    import rhosocial.user.models.identity.profile  # noqa: F401
+    import rhosocial.user.models.identity.token  # noqa: F401
     from rhosocial.activerecord.backend.impl.sqlite.backend import AsyncSQLiteBackend
     from rhosocial.activerecord.backend.impl.sqlite.config import SQLiteConnectionConfig
     from rhosocial.user.models.identity.models import AsyncUser
@@ -426,7 +426,7 @@ async def test_the_local_prm_is_a_404_without_touching_the_database(site: Any) -
 
 
 def test_the_identity_tables_are_provisioned_in_the_deployment_schema() -> None:
-    pytest.importorskip("rhosocial.user.ddl.queries")
+    pytest.importorskip("rhosocial.user.models.impl.postgres.schema")
     from rhosocial.activerecord.backend.impl.postgres.dialect import PostgresDialect
 
     from rhosocial.github_actions_tracker.models.impl.postgres import schema

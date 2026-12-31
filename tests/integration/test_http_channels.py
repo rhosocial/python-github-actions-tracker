@@ -81,7 +81,7 @@ pytestmark = pytest.mark.skipif(
 #: environment that cannot install it skips rather than booting a server that
 #: exits at preflight.
 pytest.importorskip(
-    "rhosocial.user.ddl.queries",
+    "rhosocial.user.models.impl.postgres.schema",
     reason="the E2E server runs local mode, which needs the optional rhosocial-user",
 )
 
@@ -231,16 +231,16 @@ def _identity_models() -> tuple[type, ...]:
     import importlib
 
     for name in (
-        "rhosocial.user.identity.models",
-        "rhosocial.user.identity.profile",
-        "rhosocial.user.identity.password",
-        "rhosocial.user.identity.token",
+        "rhosocial.user.models.identity.models",
+        "rhosocial.user.models.identity.profile",
+        "rhosocial.user.models.identity.password",
+        "rhosocial.user.models.identity.token",
     ):
         importlib.import_module(name)
-    models = importlib.import_module("rhosocial.user.identity.models")
-    profile = importlib.import_module("rhosocial.user.identity.profile")
-    password = importlib.import_module("rhosocial.user.identity.password")
-    token = importlib.import_module("rhosocial.user.identity.token")
+    models = importlib.import_module("rhosocial.user.models.identity.models")
+    profile = importlib.import_module("rhosocial.user.models.identity.profile")
+    password = importlib.import_module("rhosocial.user.models.identity.password")
+    token = importlib.import_module("rhosocial.user.models.identity.token")
     return (
         models.AsyncUser,
         profile.AsyncUserInfo,
@@ -253,8 +253,8 @@ async def _issue_token(seed: _Seed) -> str:
     """Create one local user and one token, and return the raw value."""
     import importlib
 
-    profile = importlib.import_module("rhosocial.user.identity.profile")
-    token = importlib.import_module("rhosocial.user.identity.token")
+    profile = importlib.import_module("rhosocial.user.models.identity.profile")
+    token = importlib.import_module("rhosocial.user.models.identity.token")
     from rhosocial.github_actions_tracker.adapters.mcp.scopes import SCOPES
 
     user = await profile.AsyncProfileRecord.create(

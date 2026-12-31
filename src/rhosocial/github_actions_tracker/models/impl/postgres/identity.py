@@ -5,7 +5,7 @@ A ``local`` deployment signs people in through ``rhosocial-user``, whose tables
 (``users``, ``user_infos``, ``password_auths``, ``local_tokens``) must exist in
 the same schema this service owns.  They are **not** declared here: the library
 owns their shape, and there is one definition of it -- its named queries in
-``rhosocial.user.ddl.queries``.  This module only answers "which of them does
+``rhosocial.user.models.impl.postgres.schema``.  This module only answers "which of them does
 this deployment apply, with which schema".
 
 Why through this class at all, instead of importing the library in
@@ -35,10 +35,10 @@ __all__ = ["IdentityTables"]
 #: order is creation order: ``users`` must be registered before the tables that
 #: reference it.
 MODULES: tuple[str, ...] = (
-    "rhosocial.user.identity.models",
-    "rhosocial.user.identity.profile",
-    "rhosocial.user.identity.password",
-    "rhosocial.user.identity.token",
+    "rhosocial.user.models.identity.models",
+    "rhosocial.user.models.identity.profile",
+    "rhosocial.user.models.identity.password",
+    "rhosocial.user.models.identity.token",
 )
 
 #: The tables of the standalone identity, parents first.
@@ -60,7 +60,7 @@ class IdentityTables:
 
     MODULES = MODULES
     TABLES = TABLE_NAMES
-    QUERIES = "rhosocial.user.ddl.queries"
+    QUERIES = "rhosocial.user.models.impl.postgres.schema"
 
     @classmethod
     def available(cls) -> bool:

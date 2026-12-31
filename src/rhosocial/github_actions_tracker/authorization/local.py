@@ -53,10 +53,10 @@ LOCAL_ISSUER = "local"
 #: literal ``from rhosocial.user`` statement appears in this package: the
 #: dependency is optional and the guard test can see that it is dynamic.
 LIBRARY_MODULES: tuple[str, ...] = (
-    "rhosocial.user.identity.profile",
-    "rhosocial.user.identity.password",
+    "rhosocial.user.models.identity.profile",
+    "rhosocial.user.models.identity.password",
     "rhosocial.user.identity.session",
-    "rhosocial.user.identity.token",
+    "rhosocial.user.models.identity.token",
 )
 
 
@@ -115,9 +115,9 @@ class LocalIdentity:
 
         try:
             modules = {name: importlib.import_module(name) for name in LIBRARY_MODULES}
-            profile = modules["rhosocial.user.identity.profile"]
+            profile = modules["rhosocial.user.models.identity.profile"]
             session = modules["rhosocial.user.identity.session"]
-            token = modules["rhosocial.user.identity.token"]
+            token = modules["rhosocial.user.models.identity.token"]
         except ImportError as exc:
             raise ConfigurationError(
                 "local mode runs the standalone identity, but the optional "
